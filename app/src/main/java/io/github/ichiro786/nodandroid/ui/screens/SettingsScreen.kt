@@ -33,10 +33,7 @@ private val futureSections = listOf(
         "Notifications and quiet hours" to "Planned for Phase 6. Check-ins appear in Chat while Nod is connected.",
         "Automatic preparation" to "Planned for Phase 6.",
     ),
-    "Models" to listOf(
-        "Providers and model selection" to "Planned for Phase 1.",
-        "Claude plan sign-in" to "Computer only.",
-    ),
+    "Models" to emptyList(),
     "Voice & audio" to listOf(
         "Microphone in Chat" to "Planned for Phase 2.",
         "Voice and spoken replies" to "Planned for Phase 6.",
@@ -67,6 +64,8 @@ internal fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    modelSummary: String?,
+    onOpenModels: () -> Unit,
 ) {
     var editing by remember(home.origin) { mutableStateOf(false) }
     var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
@@ -149,6 +148,10 @@ internal fun SettingsScreen(
         futureSections.forEach { (section, rows) ->
             item {
                 SettingsGroup(section) {
+                    if (section == "Models") {
+                        SettingsRow("Providers and model selection",
+                            modelSummary ?: "Chat model, backups and schedules", Icons.Default.Settings, onOpenModels)
+                    }
                     rows.forEachIndexed { index, (title, detail) ->
                         if (index > 0) HorizontalDivider(color = colors.background, thickness = 2.dp)
                         SettingsRow(title, detail, if (detail.startsWith("Computer only")) Icons.Default.Lock else Icons.Default.Info)

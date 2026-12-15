@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,16 +50,43 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape): Modifier {
         .then(backdrop)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SettingsHeader(hazeState: HazeState, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .frosted(hazeState, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+internal fun SettingsHeader(
+    hazeState: HazeState,
+    onBack: () -> Unit,
+    title: String = "Settings",
+    step: Int? = null,
+    backEnabled: Boolean = true,
+    backLabel: String = "Back",
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .frosted(hazeState, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onBack, enabled = backEnabled) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) }
+            if (step == null) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            } else {
+                Spacer(Modifier.weight(1f))
+                Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (step != null) SetupProgress(step)
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SetupProgress(step: Int) {
+    LinearWavyProgressIndicator(
+        progress = { step / 2f },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.secondaryContainer,
+    )
 }

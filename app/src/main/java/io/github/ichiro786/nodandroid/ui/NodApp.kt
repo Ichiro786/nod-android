@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.data.Connection
+import io.github.ichiro786.nodandroid.data.ModelSetup
 import io.github.ichiro786.nodandroid.data.NodRepository
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.settings.Appearance
@@ -42,6 +45,7 @@ internal sealed interface NodRoute {
     @Serializable data object Activity : NodRoute
     @Serializable data object Trust : NodRoute
     @Serializable data object Settings : NodRoute
+    @Serializable data object Models : NodRoute
 }
 
 internal enum class NodTab(val title: String, val route: NodRoute) {
@@ -66,10 +70,17 @@ internal fun NodApp(
         PairScreen(home, repository)
         return
     }
+    val models = repository.models ?: return
+    val modelState by models.state.collectAsStateWithLifecycle()
+    if (modelState.setup != ModelSetup.None) {
+        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
+        return
+    }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val selected = NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
     val settings = entry?.destination?.hasRoute<NodRoute.Settings>() == true
+    val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
     var schedule by rememberSaveable { mutableStateOf(false) }
@@ -92,6 +103,8 @@ internal fun NodApp(
     )
     // Destination content reads current state even when NavHost keeps the same graph.
     val currentAppearance by rememberUpdatedState(appearance)
+    val currentModels by rememberUpdatedState(models)
+    val currentModelState by rememberUpdatedState(modelState)
     val padding by rememberUpdatedState(
         PaddingValues(
             start = safe.calculateStartPadding(layoutDirection) + 16.dp,
@@ -127,20 +140,32 @@ internal fun NodApp(
                         TrustScreen(padding, openSettings) { switchTab(NodTab.Activity) }
                     }
                     composable<NodRoute.Settings> {
+                        LaunchedEffect(currentModels) {
+                            if (currentModelState.snapshot == null) currentModels.load()
+                        }
                         SettingsScreen(home, repository,
                             appearance = currentAppearance,
                             padding = padding,
                             onThemeModeChange = onThemeModeChange,
                             onAmoledChange = onAmoledChange,
                             onDynamicColorChange = onDynamicColorChange,
+                            modelSummary = currentModelState.snapshot?.let {
+                                it.describe(it.selection) ?: "No chat model selected"
+                            },
+                            onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
                         )
+                    }
+                    composable<NodRoute.Models> {
+                        key(currentModels) {
+                            ModelsScreen(currentModels, currentModelState, onboarding = false, onExit = { nav.popBackStack() })
+                        }
                     }
                 }
             }
 
             if (settings) {
                 SettingsHeader(haze, onBack = { nav.popBackStack() })
-            } else {
+            } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -151,7 +176,7 @@ internal fun NodApp(
                     })
                 }
             }
-            home.error?.let { error ->
+            home.error?.takeUnless { inModels }?.let { error ->
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = safe.calculateTopPadding() + topSpace)
                     .padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.errorContainer) {
@@ -161,7 +186,7 @@ internal fun NodApp(
                     }
                 }
             }
-            if (!settings) FloatingPillNav(
+            if (!settings && !inModels) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,

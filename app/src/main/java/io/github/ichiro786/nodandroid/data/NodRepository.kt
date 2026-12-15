@@ -94,6 +94,8 @@ internal class NodRepository(private val store: PairingStore) {
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
+    var models: ModelsRepository? = null
+        private set
     private var foreground = false
     private var stream: Job? = null
     private var refreshJob: Job? = null
@@ -129,7 +131,7 @@ internal class NodRepository(private val store: PairingStore) {
                 data = data.copy(pairing = false, pairErrors = pairingProbeError((e as? HttpFailure)?.code))
                 return@launch
             }
-            save(next)
+            save(next, newPairing = api == null)
         }
     }
 
@@ -151,22 +153,24 @@ internal class NodRepository(private val store: PairingStore) {
         scope.launch { save(null) }
     }
 
-    private suspend fun save(next: NodApi?) {
+    private suspend fun save(next: NodApi?, newPairing: Boolean = false) {
         try {
             store.save(next?.pair)
-            switch(next)
+            switch(next, newPairing)
         } catch (_: Exception) {
             data = data.copy(pairing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
         }
     }
 
-    private fun switch(next: NodApi?) {
+    private fun switch(next: NodApi?, newPairing: Boolean = false) {
         session.cancel()
         session = MainScope()
         api = next
+        models = next?.let { ModelsRepository(it, session, newPairing) }
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin)
         if (foreground) retry()
+        if (newPairing) models?.load()
     }
 
     fun visible(value: Boolean) {
