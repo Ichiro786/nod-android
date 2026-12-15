@@ -30,6 +30,8 @@ import com.mikepenz.markdown.m3.Markdown
 import io.github.ichiro786.nodandroid.data.*
 
 internal const val desktop = "Finish this on your computer"
+internal const val paymentNotice = "This payment needs your computer: enter the card security code there"
+internal fun approvalNotice(title: String) = "This approval needs your computer: ${title.ifBlank { "an action Nod can’t confirm here" }}"
 private const val unsupportedMessage = "Open this on your computer"
 
 @Composable
@@ -50,8 +52,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val systemLinks = LocalUriHandler.current
     val links = object : UriHandler {
         override fun openUri(uri: String) {
-            val id = home.origin?.let { discoveryId(uri, it) }
-            if (id != null) openDiscovery(id) else systemLinks.openUri(uri)
+            val origin = home.origin
+            val id = origin?.let { discoveryId(uri, it) }
+            // Server links such as /settings/models are relative; resolve them against the paired server.
+            val target = if (origin != null) runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull() else uri
+            if (id != null) openDiscovery(id) else if (target != null) try {
+                systemLinks.openUri(target)
+            } catch (_: Exception) {
+                // No app can open this link; ignore rather than crash the chat.
+            }
         }
     }
     var reply by rememberSaveable { mutableStateOf<String?>(null) }
@@ -99,11 +108,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
-            if (home.verification.isNotEmpty()) item { Notice(desktop) }
-            items(home.streams.active.values.toList().asReversed()) { stream ->
-                if (stream.turn in home.verification || sensitive.containsMatchIn(stream.text)) Notice(desktop)
-                else ReplyText(stream.text, links)
+            if (home.verification.isNotEmpty()) item { Notice(paymentNotice) }
+            home.failedTurn?.let { turn ->
+                item(key = "failed:${turn.id}") {
+                    Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
+                }
             }
+            items(home.streams.active.values.toList().asReversed()) { stream -> ReplyText(stream.text, links) }
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 Column(Modifier.fillMaxWidth().animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val date = message.dateLabel()
@@ -113,12 +124,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    when {
-                        message.turnId in home.verification || message.restricted -> Notice(desktop)
-                        message.unsupported -> Notice(unsupportedMessage)
-                        home.verification.isNotEmpty() && message.approval != null -> Notice(desktop)
-                        message.approval != null -> ApprovalCard(message, home, repository)
-                        message.role == "user" -> {
+                    when (message.row) {
+                        ChatRow.Unsupported -> Notice(unsupportedMessage)
+                        ChatRow.ComputerOnly -> {
+                            if (message.text.isNotBlank()) ReplyText(message.text, links)
+                            Notice(approvalNotice(message.approval?.title.orEmpty()))
+                        }
+                        ChatRow.Approval -> ApprovalCard(message, home, repository)
+                        ChatRow.User -> {
                             Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f), shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
                                 color = colors.primary) {
                                 val lines = message.attachments.map { it.name } + (message.displayText ?: message.text)
@@ -132,10 +145,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                             }
                         }
-                        else -> {
+                        ChatRow.Reply -> {
                             val card = remember(message) { message.card() }
                             val content: @Composable () -> Unit = {
-                                val text = message.text.ifBlank { message.suggestions?.intro.orEmpty() }
+                                val text = message.replyText
                                 if (text.isNotBlank()) ReplyText(text, links)
                                 if (card != null) Presentation(card, repository)
                                 message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
@@ -183,7 +196,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val preview = run?.messageText ?: run?.messagePreview
                     when {
                         preview.isNullOrBlank() -> Text(if (brief.enabled) "No brief posted yet." else "This brief is paused.")
-                        sensitive.containsMatchIn(preview) || home.verification.isNotEmpty() -> Notice(desktop)
                         else -> ReplyText(preview, links)
                     }
                 }
@@ -206,22 +218,26 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
         }
         val pending = messages.indexOfFirst { it.pending && it.id !in home.answered }
-        if (home.working || home.needsYou) {
-            val running = maxOf(home.tasks.count { it.status == "working" }, home.turns.size, if (home.working) 1 else 0)
-            val waiting = maxOf(home.tasks.count { it.status == "needs_you" }, messages.count { it.pending }, home.verification.size,
-                if (home.needsYou) 1 else 0)
+        val waiting = messages.count { it.pending && it.id !in home.answered } + home.verification.size
+        val waitingTasks = home.tasks.count { it.status == "needs_you" }
+        if (home.working || waiting + waitingTasks > 0) {
+            // Counts only this chat's own turn and items waiting in this conversation.
+            val running = if (home.working) maxOf(home.turns.size, 1) else 0
             Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(Modifier.frosted(haze, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChatMark()
-                    Text(listOfNotNull("$running running".takeIf { running > 0 }, "$waiting ${if (waiting == 1) "needs" else "need"} you".takeIf { waiting > 0 })
+                    val needs = waiting + waitingTasks
+                    Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
                         .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
-                    if (home.working) TextButton(repository::stop, enabled = home.online && "stop" !in home.submitting,
+                    if (home.stoppable) TextButton(repository::stop, enabled = "stop" !in home.submitting,
                         contentPadding = PaddingValues(4.dp)) { Text("Stop") }
-                    Button({
+                    if (needs > 0) Button({
                         if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(home.streams.active.size + pending) }
+                        else if (pending >= 0) scope.launch {
+                            list.animateScrollToItem((if (home.failedTurn != null) 1 else 0) + home.streams.active.size + pending)
+                        }
                         else tasks()
                     }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -253,12 +269,10 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         suggestions.forEachIndexed { index, suggestion ->
             val value = suggestion.request?.takeIf { it.isNotBlank() } ?: suggestion.title
-            if (!sensitive.containsMatchIn(value) && !sensitive.containsMatchIn(suggestion.title)) {
-                if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
-                    Text(suggestion.title)
-                } else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
-                    Text(suggestion.title)
-                }
+            if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
+                Text(suggestion.title)
+            } else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
+                Text(suggestion.title)
             }
         }
     }
@@ -272,9 +286,11 @@ private fun ReplyText(text: String, links: UriHandler) {
 }
 
 @Composable
-private fun Notice(text: String) {
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Text(text, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
+private fun Notice(text: String, error: Boolean = false) {
+    val colors = if (error) CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        else CardDefaults.cardColors()
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = colors) {
+        Text(text, Modifier.padding(20.dp), style = if (error) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium)
     }
 }
 

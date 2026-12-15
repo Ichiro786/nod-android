@@ -155,7 +155,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                 Panel {
                     Text("In progress", style = MaterialTheme.typography.titleMedium)
                     home.activity.forEach { step ->
-                        Text(home.workText(step.step ?: step.title ?: "Working"))
+                        Text(step.step ?: step.title ?: "Working")
                     }
                 }
             }
@@ -267,7 +267,7 @@ private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
                 Icon(Icons.Default.List, null, tint = colors.onTertiaryContainer, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(home.workText(entry.actions.singleOrNull()?.label ?: entry.title), style = MaterialTheme.typography.bodyLarge)
+                Text(entry.actions.singleOrNull()?.label ?: entry.title, style = MaterialTheme.typography.bodyLarge)
                 Text("${local(entry.at)} · ${entry.source.statusLabel()}", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
             }
@@ -291,7 +291,7 @@ internal fun VaultRow(use: VaultUse, home: Home) {
         "uncertain" -> "Access needs checking"
         else -> "Vault activity"
     }
-    val origin = use.origin.takeIf { home.verification.isEmpty() && !sensitive.containsMatchIn(it) }.orEmpty()
+    val origin = use.origin.orEmpty()
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).background(colors.secondaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
@@ -321,8 +321,8 @@ internal fun VaultRow(use: VaultUse, home: Home) {
 private fun reasonText(reason: LedgerReason?, fallback: String, home: Home): String = when (reason?.kind) {
     "approved" -> "You approved it"
     "scheduleApproval" -> "You approved this schedule"
-    "message" -> if (reason.whole) "You asked for it" else reason.text?.let { home.workText(it) } ?: "Your message"
-    "rule", "standing", "schedule" -> reason.text?.let { home.workText(it) } ?: reason.kind.statusLabel()
+    "message" -> if (reason.whole) "You asked for it" else reason.text?.let { it } ?: "Your message"
+    "rule", "standing", "schedule" -> reason.text?.let { it } ?: reason.kind.statusLabel()
     else -> when (fallback) {
         "said_yes" -> "You approved it"
         "owner" -> "Requested by you"
@@ -342,12 +342,12 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Panel {
-                    Text(home.workText(entry.title), style = MaterialTheme.typography.titleMedium)
+                    Text(entry.title, style = MaterialTheme.typography.titleMedium)
                     Caption(listOfNotNull(local(entry.at), entry.source.statusLabel(), entry.costUsd?.let(::dollars),
                         entry.pricing?.statusLabel()).joinToString(" · "))
-                    entry.error?.let { Text(home.workText(it)) }
+                    entry.error?.let { Text(it) }
                     entry.actions.forEach { action ->
-                        Text(home.workText(listOfNotNull(action.label, action.target).joinToString(" · ")))
+                        Text(listOfNotNull(action.label, action.target).joinToString(" · "))
                         action.because?.let { Caption(reasonText(it, "", home)) }
                     }
                 }
@@ -361,24 +361,22 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(home.workText(step.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             Icon(Icons.Default.ArrowDropDown, if (expanded) "Collapse step" else "Expand step")
                         }
                         Caption(listOfNotNull(step.kind.statusLabel(), local(step.at), step.costUsd?.let(::dollars),
                             "Failed".takeIf { step.failed }).joinToString(" · "))
                         if (expanded) {
-                            step.detail?.let { Text(home.workText(it)) }
+                            step.detail?.let { Text(it) }
                             step.because?.let { Caption(reasonText(it, "", home)) }
                             step.command?.let { command ->
-                                Caption(home.workText(command.command))
+                                Caption(command.command)
                                 Text(listOfNotNull(command.state.statusLabel(), command.exitCode?.let { code -> "Exit $code" }).joinToString(" · "))
-                                if (home.workText(command.command) != desktop) {
-                                    val full = workRead(work to command.id, home.refreshCount) { work.statementCommand(command.id) }
-                                    WorkError("Couldn’t load command output.".takeIf { full.error }) { full.retry++ }
-                                    val output = full.value?.command?.output
-                                    if (!output.isNullOrBlank()) Caption(home.workText(output))
-                                    else if (full.value == null && !full.error) Text("Loading command output…")
-                                }
+                                val full = workRead(work to command.id, home.refreshCount) { work.statementCommand(command.id) }
+                                WorkError("Couldn’t load command output.".takeIf { full.error }) { full.retry++ }
+                                val output = full.value?.command?.output
+                                if (!output.isNullOrBlank()) Caption(output)
+                                else if (full.value == null && !full.error) Text("Loading command output…")
                             }
                         }
                     }

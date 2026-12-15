@@ -124,7 +124,9 @@ class ProtocolTest {
         assertFalse(home.canAnswer(message.copy(kind = "future")))
         assertFalse(home.canAnswer(message.copy(approval = mail.copy(title = "Use a saved sign-in"))))
         val payment = home.copy(verification = setOf("t"))
-        assertFalse(payment.canSend)
+        // Chat stays open during a payment verification; only the code itself is kept off the phone.
+        assertTrue(payment.canSend)
+        assertTrue(payment.refusesCode("123"))
         assertFalse(payment.canAnswer(message))
         assertEquals(NodState.NeedsYou, payment.state)
     }
@@ -173,8 +175,8 @@ class ProtocolTest {
             choiceAnswer = ChoiceAnswer(listOf("2"), "my note"))
         assertFalse(answer.openQuestion)
         assertEquals(listOf("2"), answer.selectedIds)
-        assertFalse(answer.copy(text = "Here is some Kotlin code").restricted)
-        assertTrue(answer.copy(text = "Enter your one-time code").restricted)
+        assertFalse(answer.copy(text = "Here is some Kotlin code").computerOnly)
+        assertFalse(answer.copy(text = "Enter your one-time code").computerOnly)
     }
 
     @Test fun successfulTurnOnlyPopsOnceEvenIfItFinishedBetweenSnapshots() {

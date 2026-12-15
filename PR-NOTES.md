@@ -200,3 +200,10 @@ Read-only Nod tag `nod-v0.10.16`, commit `b90b956`. Paths are relative to the se
 
 ## Phase 6 (0.9.0/9) - partial, Codex credits exhausted mid-run
 Implemented before cutoff: preferences sections, voice screen/audio, setup/onboarding screens, feedback sheet, prepared-work screen, companion protocol/repository + wire tests. Not completed: README screenshots/release prep, signing Drive backup (coordinator/user step), full motion/accessibility pass verification, concept-fidelity checklist update. Deferred explicitly, not silently chopped. CI is the compile gate.
+
+## P1 chat truth (0.9.1/10)
+- Chat text is never masked by keywords. The `sensitive` regex now only guards structured approval fields (`Approval.allowed`). Replies, streams, briefs, search results, tasks, schedules, activity and vault titles show verbatim, including server model errors that mention an API key.
+- Computer-only is structural: an approval the phone can't verify (`Message.computerOnly`) shows its text plus "This approval needs your computer: <title>"; a pending payment verification shows a payment notice and the composer refuses code-like text and voice until it's done.
+- Working, the running bar and Stop follow only this chat's owner turn: activity with `background`, `taskId` or `runId` and turns with a non-owner `source` never count (same rule as the web chat). A failed owner turn with no reply shows `Turn.error` verbatim.
+- The composer locks only while this chat's message is sending or its reply is streaming.
+- Stopgap from P2: relative chat links resolve against the paired server and a link no app can open no longer crashes.

@@ -180,8 +180,7 @@ private fun SearchChat(home: Home, repository: NodRepository) {
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(message.dateLabel().orEmpty(), style = MaterialTheme.typography.labelMedium)
-                        Text(if (message.restricted || message.turnId in home.verification) desktop
-                            else message.snippet?.ifBlank { message.text } ?: message.text)
+                        Text(message.snippet?.ifBlank { message.text } ?: message.text)
                     }
                 }
             }

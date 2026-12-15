@@ -56,9 +56,9 @@ internal fun TasksScreen(
     val needle = query.trim()
     val taskGroups = home.tasks.filter {
         (segment != TaskSegment.Today || it.showsToday(today, zone)) &&
-            listOf(it.title, it.now, it.result).any { text -> home.workText(text).contains(needle, true) }
+            listOf(it.title, it.now, it.result).any { text -> text.contains(needle, true) }
     }.groupBy { it.status }
-    val schedules = home.schedules.filter { home.workText(it.title).contains(needle, true) }
+    val schedules = home.schedules.filter { it.title.contains(needle, true) }
     val listName = if (scheduled) "Scheduled" else "Tasks"
     val listError = listName in home.listErrors
     val picked = home.schedules.find { it.id == scheduleId }
@@ -95,7 +95,7 @@ internal fun TasksScreen(
                                 verticalAlignment = Alignment.CenterVertically) {
                                 WorkShape(if (row.activeRun == null) "scheduled" else "working", flower = true)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(home.workText(row.title), style = MaterialTheme.typography.titleMedium)
+                                    Text(row.title, style = MaterialTheme.typography.titleMedium)
                                     Text(scheduleStatus(row), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                                     val last = row.lastRun ?: home.runs.firstOrNull { it.scheduleId == row.id }
                                     last?.let { Caption("Last · ${it.status.statusLabel()} · ${local(it.createdAt)}") }
@@ -125,9 +125,9 @@ internal fun TasksScreen(
                                         verticalAlignment = Alignment.CenterVertically) {
                                         WorkShape(row.status)
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(home.workText(row.title), style = MaterialTheme.typography.titleMedium)
+                                            Text(row.title, style = MaterialTheme.typography.titleMedium)
                                             val detail = row.question ?: row.result.ifBlank { row.now }
-                                            if (detail.isNotBlank()) Text(home.workText(detail), style = MaterialTheme.typography.bodyMedium,
+                                            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                                                 color = colors.onSurfaceVariant)
                                         }
                                         StatusPill(row.status)

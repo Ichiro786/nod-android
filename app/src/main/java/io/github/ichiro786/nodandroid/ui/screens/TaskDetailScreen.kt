@@ -36,7 +36,6 @@ internal fun TaskDetailScreen(
     val action = rememberWorkAction()
     val colors = MaterialTheme.colorScheme
     val haze = rememberHazeState()
-    val blocked = task?.let { home.workText(it.title) == desktop } ?: true
     val enabled = home.online && !action.busy
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
@@ -56,7 +55,7 @@ internal fun TaskDetailScreen(
                                 color = colors.onSurfaceVariant)
                         }
                     }
-                    item { Text(home.workText(task.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
+                    item { Text(task.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
                     val completed = if (task.status == "done") task.steps.size else task.stepIndex.coerceIn(0, task.steps.size)
                     if (task.steps.isNotEmpty()) {
                         item {
@@ -76,7 +75,7 @@ internal fun TaskDetailScreen(
                                 Box(Modifier.size(24.dp).background(fill, shape), contentAlignment = Alignment.Center) {
                                     if (done) Icon(Icons.Default.Check, "Done", Modifier.size(16.dp), tint = colors.onTertiary)
                                 }
-                                Text(home.workText(task.steps[index]),
+                                Text(task.steps[index],
                                     style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
                             }
                         }
@@ -90,8 +89,8 @@ internal fun TaskDetailScreen(
                     val descriptions = listOfNotNull(task.question, task.now, task.result, task.doneWhen).filter(String::isNotBlank).distinct()
                     if (descriptions.isNotEmpty() || task.waitingFor.isNotEmpty() || task.nextCheck != null) item {
                         Panel {
-                            descriptions.forEach { Text(home.workText(it)) }
-                            task.waitingFor.forEach { Text(home.workText("Waiting for ${it.who} · ${it.via}")) }
+                            descriptions.forEach { Text(it) }
+                            task.waitingFor.forEach { Text("Waiting for ${it.who} · ${it.via}") }
                             task.nextCheck?.let { Caption("Next check · ${local(it)}") }
                         }
                     }
@@ -103,12 +102,12 @@ internal fun TaskDetailScreen(
                                     style = MaterialTheme.typography.titleMedium)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton({ title = task.title; sheet = "Rename" }, enabled = enabled && !blocked) { Text("Rename") }
+                                TextButton({ title = task.title; sheet = "Rename" }, enabled = enabled) { Text("Rename") }
                                 if (task.work != null) TextButton({
                                     if (modelState.snapshot == null) models.load()
                                     sheet = "Model"
-                                }, enabled = enabled && !blocked) { Text("Change model") }
-                                TextButton({ sheet = "Commands" }, enabled = !blocked) { Text("Commands") }
+                                }, enabled = enabled) { Text("Change model") }
+                                TextButton({ sheet = "Commands" }) { Text("Commands") }
                             }
                         }
                     }
@@ -116,8 +115,8 @@ internal fun TaskDetailScreen(
                     if (events.isNotEmpty()) item { Text("Recent steps", style = MaterialTheme.typography.titleMedium) }
                     items(events, key = { "${it.type}:${it.id}" }) { event ->
                         Panel {
-                            Text(home.workText(event.summary))
-                            event.site?.let { Text(home.workText(it)) }
+                            Text(event.summary)
+                            event.site?.let { Text(it) }
                             Caption(local(event.createdAt))
                         }
                     }
@@ -133,7 +132,7 @@ internal fun TaskDetailScreen(
                     }
                 }
                 Button({ prefill("About “${task.title}”: ") }, Modifier.weight(1f).heightIn(min = 54.dp),
-                    enabled = home.canSend && !blocked && repository.safeInput(task.title)) {
+                    enabled = home.canSend && repository.safeInput(task.title)) {
                     Icon(Icons.Default.Send, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Ask Nod about this")
@@ -174,7 +173,7 @@ internal fun TaskDetailScreen(
             }
         }
         "Commands" -> WorkSheet("Workspace commands", { sheet = null }) {
-            if (blocked) Text(desktop) else {
+            if (task == null) Text("This task is no longer available.") else {
                 val commands = workRead(work to id, home.refreshCount) { work.commands(id) }
                 WorkError("Couldn’t load workspace commands.".takeIf { commands.error }) { commands.retry++ }
                 LazyColumn(Modifier.heightIn(max = 540.dp).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp),
@@ -184,9 +183,9 @@ internal fun TaskDetailScreen(
                         commands.value == null && !commands.error -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                         else -> items(commands.value?.commands.orEmpty().asReversed(), key = { it.id }) { command ->
                             Panel {
-                                Caption(home.workText(command.command))
+                                Caption(command.command)
                                 Text(listOfNotNull(command.state.statusLabel(), command.exitCode?.let { "Exit $it" }).joinToString(" · "))
-                                command.output?.takeIf { it.isNotBlank() }?.let { Caption(home.workText(it)) }
+                                command.output?.takeIf { it.isNotBlank() }?.let { Caption(it) }
                             }
                         }
                     }
