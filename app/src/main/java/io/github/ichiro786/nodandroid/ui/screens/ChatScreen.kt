@@ -21,6 +21,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -32,10 +34,26 @@ private const val unsupportedMessage = "Open this on your computer"
 
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
-    consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit) {
+    consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
+    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openDiscovery: (String) -> Unit,
+) {
     val list = rememberLazyListState()
     val haze = rememberHazeState()
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var file by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    LaunchedEffect(requestedFile) {
+        if (requestedFile != null) {
+            file = arrayListOf(requestedFile.id, requestedFile.name)
+            consumedFile()
+        }
+    }
+    val systemLinks = LocalUriHandler.current
+    val links = object : UriHandler {
+        override fun openUri(uri: String) {
+            val id = home.origin?.let { discoveryId(uri, it) }
+            if (id != null) openDiscovery(id) else systemLinks.openUri(uri)
+        }
+    }
     var reply by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -84,7 +102,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             if (home.verification.isNotEmpty()) item { Notice(desktop) }
             items(home.streams.active.values.toList().asReversed()) { stream ->
                 if (stream.turn in home.verification || sensitive.containsMatchIn(stream.text)) Notice(desktop)
-                else ReplyText(stream.text)
+                else ReplyText(stream.text, links)
             }
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 Column(Modifier.fillMaxWidth().animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -118,7 +136,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             val card = remember(message) { message.card() }
                             val content: @Composable () -> Unit = {
                                 val text = message.text.ifBlank { message.suggestions?.intro.orEmpty() }
-                                if (text.isNotBlank()) ReplyText(text)
+                                if (text.isNotBlank()) ReplyText(text, links)
                                 if (card != null) Presentation(card, repository)
                                 message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
                                 if (text.isBlank() && card == null && message.answerChoices == null &&
@@ -166,7 +184,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     when {
                         preview.isNullOrBlank() -> Text(if (brief.enabled) "No brief posted yet." else "This brief is paused.")
                         sensitive.containsMatchIn(preview) || home.verification.isNotEmpty() -> Notice(desktop)
-                        else -> ReplyText(preview)
+                        else -> ReplyText(preview, links)
                     }
                 }
             }
@@ -219,7 +237,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             }
         }
         home.failures["stop"]?.let { Text(it, color = colors.error) }
-        ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it }) {
+        ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
+            attachment = file?.let { Attachment(it[0], it[1]) },
+            changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name) } },
+            openArtifacts = openArtifacts) {
             draft = TextFieldValue()
             reply = null
         }
@@ -244,8 +265,8 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
 }
 
 @Composable
-private fun ReplyText(text: String) {
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+private fun ReplyText(text: String, links: UriHandler) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, LocalUriHandler provides links) {
         Markdown(content = text)
     }
 }

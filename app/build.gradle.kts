@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
@@ -61,6 +61,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.scanner)
+    implementation(libs.zxing)
     implementation(libs.splash)
     implementation(libs.shapes)
     implementation(libs.markdown)

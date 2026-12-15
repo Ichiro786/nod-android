@@ -18,6 +18,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
+import java.io.OutputStream
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -25,6 +26,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -101,6 +103,39 @@ internal class NodApi(val pair: Pairing) {
         }.build()
 
     private val events = EventSources.createFactory(client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build())
+
+    private fun artifactRequest(id: String): Request.Builder {
+        require(wireUuid.matches(id))
+        return Request.Builder().url(pair.origin + "/api/artifacts/" + id)
+    }
+
+    suspend fun artifactBytes(id: String, range: Boolean): ByteArray = withContext(Dispatchers.IO) {
+        val maxBytes = if (range) 64L * 1024 else 12L * 1024 * 1024
+        val request = artifactRequest(id)
+        if (range) request.header("Range", "bytes=0-${maxBytes - 1}")
+        client.newCall(request.build()).execute().use { response ->
+            if (!response.isSuccessful) throw HttpFailure(response.code)
+            val source = response.body?.source() ?: throw IOException()
+            if (source.request(maxBytes + 1)) throw HttpFailure(413)
+            source.readByteArray()
+        }
+    }
+
+    suspend fun saveArtifact(id: String, open: () -> OutputStream?) = withContext(Dispatchers.IO) {
+        client.newCall(artifactRequest(id).build()).execute().use { response ->
+            if (!response.isSuccessful) throw HttpFailure(response.code)
+            val source = response.body?.source() ?: throw IOException()
+            (open() ?: throw IOException()).use { output ->
+                val buffer = ByteArray(32768)
+                while (true) {
+                    ensureActive()
+                    val count = source.read(buffer)
+                    if (count == -1) break
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+    }
 
     fun events(listener: EventSourceListener) = events.newEventSource(
         Request.Builder().url(pair.origin + "/api/events").build(), listener,

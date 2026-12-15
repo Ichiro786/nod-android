@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
 import io.github.ichiro786.nodandroid.data.sensitive
@@ -125,8 +126,11 @@ internal class WorkRead<T> {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun WorkSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun WorkSheet(
+    title: String, close: () -> Unit, secure: Boolean = false, content: @Composable ColumnScope.() -> Unit,
+) {
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        properties = ModalBottomSheetProperties(securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         shape = NodSheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
