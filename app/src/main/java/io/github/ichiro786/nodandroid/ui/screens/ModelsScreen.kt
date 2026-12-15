@@ -126,7 +126,7 @@ internal fun ModelsScreen(
     BackHandler { back() }
 
     val title = when {
-        onboarding -> "Step 2 of 2"
+        onboarding -> "Step 2 of 4"
         signIn != null -> "Sign in"
         page is ModelPage.Catalog -> "Providers"
         page is ModelPage.Connect -> "Connect a provider"
@@ -479,7 +479,7 @@ private fun ModelOnboarding(
         }
         if (configured) {
             ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, chooseModel)
-            ModelPrimary("Finish setup", enabled, onExit)
+            ModelPrimary("Continue to apps", enabled, onExit)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SetupOption("Sign in with ChatGPT", "Use your ChatGPT plan.", "chatgpt", mode, enabled, {

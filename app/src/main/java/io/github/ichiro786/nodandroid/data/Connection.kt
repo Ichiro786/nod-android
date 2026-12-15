@@ -40,6 +40,7 @@ import okhttp3.sse.EventSources
 
 private val Context.pairingStore by preferencesDataStore("pairing")
 private val encrypted = stringPreferencesKey("sealed")
+private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
 
 internal class PairingStore(context: Context) {
@@ -55,16 +56,18 @@ internal class PairingStore(context: Context) {
         }
     }
 
-    suspend fun load(): Pairing? = withContext(Dispatchers.IO) {
-        val saved = store.data.first()[encrypted] ?: return@withContext null
+    suspend fun load(): Pair<Pairing, PhoneSetup>? = withContext(Dispatchers.IO) {
+        val preferences = store.data.first()
+        val saved = preferences[encrypted] ?: return@withContext null
         val bytes = Base64.decode(saved, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
         val plain = cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
         Pairing.create(plain.substringBefore('\n'), plain.substringAfter('\n'))
+            ?.let { it to PhoneSetup.restore(preferences[setupKey]) }
     }
 
-    suspend fun save(pair: Pairing?) = withContext(Dispatchers.IO) {
+    suspend fun save(pair: Pairing?, newPairing: Boolean) = withContext(Dispatchers.IO) {
         if (pair == null) {
             store.edit { it.clear() }
         } else {
@@ -72,8 +75,15 @@ internal class PairingStore(context: Context) {
             cipher.init(Cipher.ENCRYPT_MODE, key())
             check(cipher.iv.size == 12)
             val ciphertext = cipher.iv + cipher.doFinal((pair.origin + "\n" + pair.token).encodeToByteArray())
-            store.edit { it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP) }
+            store.edit {
+                it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+                if (newPairing) it[setupKey] = PhoneSetup.Model.name
+            }
         }
+    }
+
+    suspend fun saveSetup(stage: PhoneSetup) {
+        store.edit { it[setupKey] = stage.name }
     }
 }
 
@@ -113,13 +123,24 @@ internal class NodApi(val pair: Pairing) {
         val maxBytes = if (range) 64L * 1024 else 12L * 1024 * 1024
         val request = artifactRequest(id)
         if (range) request.header("Range", "bytes=0-${maxBytes - 1}")
-        client.newCall(request.build()).execute().use { response ->
+        boundedBytes(request.build(), maxBytes)
+    }
+
+    suspend fun speechPreview(body: JsonObject): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(pair.origin + "/api/speech/preview")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        boundedBytes(request, 12L * 1024 * 1024, audioOnly = true)
+    }
+
+    private fun boundedBytes(request: Request, maxBytes: Long, audioOnly: Boolean = false): ByteArray =
+        client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw HttpFailure(response.code)
-            val source = response.body?.source() ?: throw IOException()
+            val body = response.body ?: throw IOException()
+            if (audioOnly && body.contentType()?.type != "audio") throw IOException()
+            val source = body.source()
             if (source.request(maxBytes + 1)) throw HttpFailure(413)
             source.readByteArray()
         }
-    }
 
     suspend fun saveArtifact(id: String, open: () -> OutputStream?) = withContext(Dispatchers.IO) {
         client.newCall(artifactRequest(id).build()).execute().use { response ->

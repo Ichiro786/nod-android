@@ -28,30 +28,12 @@ import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
-private val futureSections = listOf(
-    "Notifications" to listOf(
-        "Notifications and quiet hours" to "Planned for Phase 6. Check-ins appear in Chat while Nod is connected.",
-        "Automatic preparation" to "Planned for Phase 6.",
-    ),
-    "Models" to emptyList(),
-    "Voice & audio" to listOf(
-        "Microphone in Chat" to "Planned for Phase 2.",
-        "Voice and spoken replies" to "Planned for Phase 6.",
-    ),
-    "Computer use" to listOf(
-        "App access, permissions and keep-out list" to "Computer only.",
-    ),
-    "Privacy & data" to listOf(
-        "Data-sharing preferences" to "Planned for Phase 6.",
-        "Local files and remove all data" to "Computer only.",
-    ),
-)
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsScreen(
     home: Home,
     repository: NodRepository,
+    companion: io.github.ichiro786.nodandroid.data.CompanionRepository,
     appearance: Appearance,
     padding: PaddingValues,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -60,6 +42,9 @@ internal fun SettingsScreen(
     modelSummary: String?,
     onOpenModels: () -> Unit,
     onOpenApps: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onOpenVoice: () -> Unit,
+    onFeedback: () -> Unit,
     onOpenArtifacts: () -> Unit,
     onOpenSpending: () -> Unit,
     onOpenTrust: (TrustSegment) -> Unit,
@@ -99,7 +84,7 @@ internal fun SettingsScreen(
             }
         }
         item {
-            SettingsGroup("General") {
+            SettingsGroup("This phone") {
                 SettingsRow("Server address", home.origin.orEmpty(), Icons.Default.Lock)
                 if (editing) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,7 +123,13 @@ internal fun SettingsScreen(
                     dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable,
                 )
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Region, clock and time zone", "Planned for Phase 6.", Icons.Default.Info)
+                SettingsRow("Voice & audio", "Choose a voice and when Nod speaks", Icons.Default.Settings, onOpenVoice)
+            }
+        }
+        item { GeneralPreferences(companion, home.online) }
+        item {
+            SettingsGroup("Nod") {
+                SettingsRow("Model", modelSummary ?: "Providers, backups and scheduled work", Icons.Default.Settings, onOpenModels)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Apps and channels", "Manage app accounts, Telegram and WhatsApp", Icons.Default.Info, onOpenApps)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
@@ -158,20 +149,19 @@ internal fun SettingsScreen(
                 SettingsRow("Skills", "Learned and added skills", Icons.Default.Info, onOpenSkills)
             }
         }
-        futureSections.forEach { (section, rows) ->
-            item {
-                SettingsGroup(section) {
-                    if (section == "Models") {
-                        SettingsRow("Providers and model selection",
-                            modelSummary ?: "Chat model, backups and schedules", Icons.Default.Settings, onOpenModels)
-                    }
-                    rows.forEachIndexed { index, (title, detail) ->
-                        if (index > 0) HorizontalDivider(color = colors.background, thickness = 2.dp)
-                        SettingsRow(title, detail, if (detail.startsWith("Computer only")) Icons.Default.Lock else Icons.Default.Info)
-                    }
-                }
+        item { NotificationPreferences(companion, home.online, onOpenAlerts) }
+        item { PrivacyPreferences(companion, home.online, home.origin.orEmpty()) }
+        item {
+            SettingsGroup("Computer use") {
+                SettingsRow("App access, permissions and keep-out list", "Computer only", Icons.Default.Lock)
             }
         }
+        item {
+            SettingsGroup("Feedback") {
+                SettingsRow("Send feedback", "Report a problem or suggest an improvement", Icons.Default.Info, onFeedback)
+            }
+        }
+
     }
 
     if (choosingTheme) {
@@ -204,7 +194,7 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             title, Modifier.padding(start = 4.dp).semantics { heading() },
@@ -237,7 +227,7 @@ internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onCli
 }
 
 @Composable
-private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)

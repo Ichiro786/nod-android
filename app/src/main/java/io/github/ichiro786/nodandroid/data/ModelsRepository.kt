@@ -41,7 +41,7 @@ internal class ModelsRepository(
     fun load() = operate("Couldn’t load models. Check your Nod server and try again.") {
         val snapshot = request("models")
         val setup = if (data.setup != ModelSetup.Checking) data.setup
-            else if (!snapshot.chatConfigured || snapshot.selectionIssue) ModelSetup.Offered else ModelSetup.None
+            else ModelSetup.Offered
         data = data.copy(snapshot = snapshot, setup = setup)
     }
 

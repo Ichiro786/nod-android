@@ -1,0 +1,107 @@
+package io.github.ichiro786.nodandroid.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.data.CompanionRepository
+
+private val replyModes = mapOf("auto" to "Automatic", "voice" to "After audio", "always" to "Always", "never" to "Never")
+
+@Composable
+internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, padding: PaddingValues, openModels: () -> Unit) {
+    val read = workRead(repository, online) { repository.speech() }
+    val action = rememberWorkAction()
+    val audio = rememberNodAudio()
+    val settings = read.value
+    var editor by remember { mutableStateOf<String?>(null) }
+    fun save(field: String, value: String?) {
+        action.perform("Couldn’t save voice settings.") {
+            val updated = repository.chooseSpeech(field, value)
+            read.value = read.value?.copy(speechVoice = updated.speechVoice, speechReply = updated.speechReply)
+            editor = null
+        }
+    }
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { Text("Voice & audio", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
+        item {
+            WorkError(action.error)
+            WorkError("Couldn’t load voice settings.".takeIf { read.error }) { read.retry++ }
+            if (settings == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (settings != null) item {
+            val canEdit = online && !read.error && !action.busy
+            SettingsGroup("Audio in Chat") {
+                SettingsRow("Microphone", if (settings.transcription) "Tap the microphone in Chat to record."
+                    else "Nod needs a transcription provider for voice messages.", Icons.Default.Info)
+                SettingsDivider()
+                val voice = settings.voices.find { it.id == settings.speechVoice }
+                SettingsRow("Voice", voice?.name ?: if (settings.speechVoice == null) "Automatic"
+                    else "Saved voice is unavailable", Icons.Default.Settings,
+                    { editor = "Voice" }.takeIf { canEdit && settings.voices.isNotEmpty() })
+                SettingsDivider()
+                SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", Icons.Default.Settings,
+                    { editor = "Spoken replies" }.takeIf { canEdit })
+            }
+            if (!settings.synthesis) {
+                Panel(Modifier.padding(top = 12.dp)) {
+                    Text("Spoken replies need a voice provider on your Nod server.")
+                    TextButton(openModels) { Text("Open Models") }
+                }
+            }
+            settings.voicesError?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
+            OutlinedButton({
+                audio.stop()
+                action.perform("Couldn’t refresh Nod’s voice catalog.") { read.value = repository.speech(refresh = true) }
+            }, enabled = canEdit) { Text("Refresh voices") }
+        }
+    }
+
+    editor?.let { title ->
+        if (settings == null) return@let
+        WorkSheet(title, { if (!action.busy) { audio.stop(); editor = null } }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkError(action.error)
+                if (title == "Spoken replies") {
+                    replyModes.forEach { (value, label) ->
+                        TextButton({ save("speechReply", value) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
+                            Text(if (settings.speechReply == value) "$label · selected" else label)
+                        }
+                    }
+                    Text("Play a spoken reply in Chat when an audio recording is attached.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    TextButton({ audio.stop(); save("speechVoice", null) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
+                        Text(if (settings.speechVoice == null) "Automatic · selected" else "Automatic")
+                    }
+                    settings.voices.forEach { voice ->
+                        Panel {
+                            Text(voice.name, style = MaterialTheme.typography.titleMedium)
+                            Text(listOf(voice.engine, voice.description).filter { it.isNotBlank() }.joinToString(" · "))
+                            if (audio.errorFor == voice.id) WorkError("Couldn’t play this voice preview.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton({ audio.stop(); save("speechVoice", voice.id) }, enabled = online && !action.busy &&
+                                    settings.speechVoice != voice.id) {
+                                    Text(if (settings.speechVoice == voice.id) "Selected" else "Choose")
+                                }
+                                TextButton({ audio.toggle(voice.id) { repository.preview(voice.id) } }, enabled = online && !action.busy) {
+                                    Text(if (audio.active == voice.id) "Stop preview" else "Preview")
+                                }
+                            }
+                        }
+                    }
+                }
+                TextButton({ audio.stop(); editor = null }, enabled = !action.busy) { Text("Close") }
+            }
+        }
+    }
+}
