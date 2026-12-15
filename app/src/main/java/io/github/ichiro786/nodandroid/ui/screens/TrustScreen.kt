@@ -148,9 +148,9 @@ private fun VaultScreen(
                         val detail = when {
                             entry.unreadable -> "Needs attention on your computer"
                             entry.kind == "card" -> "Payment approvals stay on your computer"
-                            else -> home.workText(entry.origin.orEmpty().ifBlank { "Saved login" })
+                            else -> entry.origin.orEmpty().ifBlank { "Saved login" }
                         }
-                        SettingsRow(home.workText(entry.displayTitle), detail,
+                        SettingsRow(entry.displayTitle, detail,
                             if (entry.kind == "card") Icons.Default.AccountBox else Icons.Default.Lock)
                     }
                 }

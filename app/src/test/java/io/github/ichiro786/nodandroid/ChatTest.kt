@@ -29,7 +29,8 @@ class ChatTest {
         val message = read("""{"version":1,"type":"compare","title":"Plans","columns":["One",{"label":"Two"}],"rows":[{"label":"Seats","values":["1","2"]}]}""")
         assertEquals("Two", message.card()!!.columns.last().label)
         assertEquals("Plan my day", message.suggestions!!.tasks.single().request)
-        assertTrue(read("""{"type":"facts","title":"Vault password"}""").restricted)
+        // Card text is chat content: shown verbatim, never moved to the computer by its wording.
+        assertFalse(read("""{"type":"facts","title":"Vault password"}""").computerOnly)
     }
 
     @Test fun slackRepliesNeedAnIdentifiableDestinationAndCompleteDraft() {
@@ -44,7 +45,8 @@ class ChatTest {
         assertFalse(reply.copy(body = null).allowed)
         assertFalse(reply.copy(fields = listOf(Field("Channel", "#pricing and 3 more"))).allowed)
         assertFalse(Approval("a", "pending", "Create a schedule").allowed)
-        assertTrue(Message("m", "assistant", approval = reply, text = "Enter the verification code").restricted)
+        assertFalse(Message("m", "assistant", approval = reply, text = "Enter the verification code").computerOnly)
+        assertTrue(Message("m", "assistant", approval = reply.copy(body = "Pay with Visa"), text = "Send this?").computerOnly)
     }
 
     @Test fun briefUsesDeliveredMessagesAndRespectsChatScope() {

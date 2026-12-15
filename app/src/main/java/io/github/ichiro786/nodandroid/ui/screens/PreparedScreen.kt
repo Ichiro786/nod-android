@@ -33,19 +33,19 @@ internal fun PreparedScreen(
         if (data != null) {
             item {
                 Panel {
-                    Text(home.workText(data.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                    Text(data.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                     Text("Updated ${local(data.updatedAt)}", style = MaterialTheme.typography.bodyMedium)
                     when (data.state) {
                         "resolved" -> Text("Resolved")
                         "dismissed" -> Text("Dismissed")
                     }
-                    SelectionContainer { Text(home.workText(data.draft)) }
+                    SelectionContainer { Text(data.draft) }
                 }
             }
             if (data.unknowns.isNotEmpty()) item {
                 Panel {
                     Text("Needs checking", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    data.unknowns.forEach { Text(home.workText(it)) }
+                    data.unknowns.forEach { Text(it) }
                 }
             }
             if (data.sources.isNotEmpty()) item {
@@ -53,12 +53,11 @@ internal fun PreparedScreen(
                     Text("Sources", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     WorkError(links.error)
                     data.sources.forEach { source ->
-                        val url = source.url?.takeIf { httpsAddress(it) != null && repository.safeInput(it) &&
-                            home.verification.isEmpty() && !sensitive.containsMatchIn(it) }
-                        if (url == null) Text(home.workText(source.label))
+                        val url = source.url?.takeIf { httpsAddress(it) != null && repository.safeInput(it) }
+                        if (url == null) Text(source.label)
                         else TextButton({
                             if (!openModelLink(context, url)) links.error = "Couldn’t open this source."
-                        }) { Text(home.workText(source.label)) }
+                        }) { Text(source.label) }
                     }
                 }
             }

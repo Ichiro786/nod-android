@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
-import io.github.ichiro786.nodandroid.data.sensitive
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 import java.text.NumberFormat
 import java.time.Instant
@@ -30,7 +29,6 @@ internal fun local(value: String) = runCatching {
 }.getOrDefault("Time unavailable")
 
 internal fun dollars(amount: Double) = NumberFormat.getCurrencyInstance(Locale.US).format(amount)
-internal fun Home.workText(text: String) = if (verification.isNotEmpty() || sensitive.containsMatchIn(text)) desktop else text
 internal fun String.statusLabel() = when (this) {
     "needs_you" -> "Needs your nod"
     "cancelled", "interrupted" -> "Stopped"
