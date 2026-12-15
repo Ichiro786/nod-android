@@ -1,3 +1,58 @@
+# Phase 5 · Trust · 0.8.0 (8)
+
+## Delivered
+
+- **Memory** groups notes by area, filters the three active stages and the archive, and searches by text. Owners can add and edit notes and expiry dates, confirm learned notes, archive, restore, and permanently forget. Memory settings control saving and sensitive topics. Import accepts pasted text or a UTF-8 file with an on-phone preview. Export saves Nod’s Markdown through the Android document picker.
+- **Skills** opens from Memory or Settings. Learned skills can be written, edited, forgotten, and restored from version history. Archived skills can be restored or forgotten. Added skills can be imported from SKILL.md text, a phone file, or a file listed by Nod. The app shows the server’s reviewed instructions, warnings, omissions and replacement before submitting the reviewed hash. Changed skills can be reviewed and confirmed. Existing URL-backed or file-backed skills can be checked for updates.
+- **Rules** edits the server’s rules preference, including clearing it. The save uses only the `rules` field and enforces Nod’s 4,000-character limit. **Usage and limits** opens Phase 3 Activity, where spending limits can be managed.
+- **Vault** displays login and card status and paginated activity. Credential management, revealing secrets, saved sign-in approval and payment approval are computer only. The pinned server’s list response includes saved usernames and card expiry. Android discards those fields and uses only display metadata. No vault write or reveal routes were added.
+
+## Deferred and limits
+
+- The Markdown import brings in active note text and areas, including from Nod’s own exports. The server import takes only area and text and creates confirmed notes. Stage, expiry metadata, source references, archives and skills are not restored from the Markdown export. Skills are imported from SKILL.md in the Skills screen. Import preview shows the first 20 parsed notes and the total.
+- The web API has no Android-scoped vault metadata response. Restricting the HTTP response itself requires a server change. Vault status and activity are read-only as specified in the audit.
+- The Memory and Rules editors use sheets or inline fields and a visible “Let go” action. The concept’s swipe-to-forget gesture is deferred in favor of an explicit sheet action and confirmation.
+- Local Android unit tests and APK assembly were blocked by the pinned Gradle distribution download. The installed SDK reports 37.0 and the project requires 37.2. The sandbox denied network access and the escalation request failed. The Trust data layer compiled with the cached Kotlin compiler against a transport stub, and import, filtering, rule payload, vault title and skill payload smoke checks passed. Compose compilation, serialization tests and the phone checks below still require CI or a local Android build.
+
+## Concept fidelity checklist
+
+| Screen | Treatment |
+| --- | --- |
+| Memory (p. 15) | Floating icon pill and avatar header, stretched Trust headline, three-way segmented control, Sunny mark, pill search and grouped rounded note cards with edit icons. |
+| Vault (p. 16) | Same shell, offline subtitle, teal Clover lock panel, rounded login and card rows, computer-only status chip and separate activity rows. |
+| Rules | Shared Trust shell and segments with rounded cards, Geist editor and pill save action. |
+| Skills | Living avatar header with back action, Trust selected in the bottom pill, stretched headline, three-way segments, pill search and rounded cards. |
+| Sheets | Shared Nod rounded sheets and palette, protected window for private note and skill details, explicit review and confirmation actions. |
+| Activity and Settings (pp. 14, 18) | Usage and limits opens the existing Activity screen. Settings groups Memory, Rules, Vault and Skills in tappable rounded rows. |
+| Other screens (pp. 01–13, 17) | The existing theme, floating shell, pairing, avatar poses, chat and approvals are carried forward. |
+
+## Verified API contracts
+
+Source is Nod tag `nod-v0.10.16` at `b90b956`. Paths below are relative to Nod’s repository.
+
+| Routes | Server source and payload |
+| --- | --- |
+| `GET /api/memory`, `PATCH /api/memory` | `src/server/personal.ts:406–435`, `src/server/memory.ts:57–61,511–561`. Memory view with notes, archive and skills. Patch sends `{saving}` or `{sensitive}`. |
+| `POST /api/memory/notes`, `PATCH/DELETE /api/memory/notes/:area/:slug` | `src/server/personal.ts:421–448`, `src/server/memory.ts:44–56,317–335,422–453`. Creation sends `{area,text,expires?}`. Patch sends changed text or expiry and optional `confirm:true`. An explicit null clears expiry. Delete has an empty body. |
+| `POST /api/memory/notes/:area/:slug/archive`, `POST /api/memory/archive/{restore,forget}` | `src/server/personal.ts:450–458`, `src/server/memory.ts:57,456–509`. Archive has an empty body. Restore and forget send `{path,archived}`. |
+| `POST /api/memory/import`, `GET /api/memory/export` | `src/server/personal.ts:426–443`, `src/server/memory.ts:45–47,337–385`, `src/shared/memory-export.ts:10–26,44–94`. Import sends `{notes:[{area,text}]}`, returns counts. Export returns `text/markdown`. |
+| `POST /api/memory/skills`, `PATCH/DELETE /api/memory/skills/:name` | `src/server/personal.ts:482,506–510`, `src/server/learned-skills.ts:53–62,479–569`, `src/server/memory-tree.ts:68–73`. Create sends title, description and body. Edit sends description and body. Delete has an empty body. |
+| `GET /api/memory/skills/:name/history`, `POST /api/memory/skills/:name/restore`, `POST /api/memory/skill-archive/{restore,forget}` | `src/server/personal.ts:459–481,500–505`, `src/server/learned-skills.ts:57–59,427–462,571–609`. Restore version sends `{version}`. Archived actions send `{name,archived}`. |
+| `GET /api/memory/added-skills/local`, `POST /api/memory/added-skills/preview`, `POST /api/memory/added-skills` | `src/server/personal.ts:483–493`, `src/server/added-skills.ts:86–95,571–621,670–675,849–899`. Preview accepts exactly one of text, path or name. Add sends that same source field plus the preview hash. |
+| `POST /api/memory/added-skills/:name/confirm`, `DELETE /api/memory/added-skills/:name` | `src/server/personal.ts:494–499`, `src/server/added-skills.ts:97,515–525,902–923`. Confirm sends the current review hash. Delete has an empty body. |
+| `GET/PATCH /api/preferences` | `src/server/triage.ts:14,81–88`, `src/server/preferences.ts:14,100–133`. Read rules from preferences. Patch only `{rules}`. |
+| `GET /api/vault`, `GET /api/vault/activity` | `src/server/vault.ts:367–376,439–449,501–524,1135`, `src/server/vault-access.ts:267–323,341–351`, `src/shared/contracts.ts:126–147,181–205`. List renders login/card status. Activity uses the existing `at`/`id` cursor. |
+
+## Phone test list
+
+1. Upgrade over 0.7.0 with the same signing key. Check that pairing persists and the Trust pill opens Memory in System, Light, Dark, AMOLED and Material You.
+2. Add notes in different areas, search case-insensitively, switch stages, confirm a tentative note, change its expiry, archive and restore it, and confirm permanent forgetting. Check both memory switches.
+3. Preview and import pasted notes and a UTF-8 file. Export, inspect the Markdown, and re-import it. Confirm source quotes and archived entries are skipped and duplicates are counted.
+4. Create and edit a learned skill, inspect history, restore an old version and test the archive. Import SKILL.md from paste, phone file and Nod-discovered file. Inspect warnings and replacement, test a stale preview, and confirm a changed added skill.
+5. Edit, clear and reopen Rules. Try 4,001 characters. Open Usage and limits from Trust and confirm the Activity limit editor loads.
+6. Review Vault in dark mode, with empty and populated vaults. Load older activity. Check that the screen never presents credentials, reveal actions, or add/edit controls. Verify payment, saved sign-in, vault and ambiguous Chat approvals still offer computer-only handling.
+7. Check loading and retry with Memory unavailable or the server offline. Compare pp. 15–16 at narrow width and large text. Verify that IME, TalkBack and Android Back work on every new sheet.
+
 # Phase 4 · Apps, channels and artifacts · 0.7.0 (7)
 
 ## Delivered

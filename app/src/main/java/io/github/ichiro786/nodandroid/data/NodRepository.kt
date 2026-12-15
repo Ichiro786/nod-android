@@ -104,6 +104,8 @@ internal class NodRepository(private val store: PairingStore) {
         private set
     var models: ModelsRepository? = null
         private set
+    var trust: TrustRepository? = null
+        private set
     var library: LibraryRepository? = null
         private set
     private var foreground = false
@@ -183,6 +185,7 @@ internal class NodRepository(private val store: PairingStore) {
         }
         models = next?.let { ModelsRepository(it, session, newPairing) }
         library = next?.let(::LibraryRepository)
+        trust = next?.let(::TrustRepository)
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin)
         if (foreground) retry()

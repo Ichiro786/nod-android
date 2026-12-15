@@ -38,19 +38,12 @@ private val futureSections = listOf(
         "Microphone in Chat" to "Planned for Phase 2.",
         "Voice and spoken replies" to "Planned for Phase 6.",
     ),
-    "Memory" to listOf(
-        "Notes and sensitive details" to "Planned for Phase 5.",
-    ),
-    "Skills" to listOf(
-        "Learned and added skills" to "Planned for Phase 5.",
-    ),
     "Computer use" to listOf(
         "App access, permissions and keep-out list" to "Computer only.",
     ),
     "Privacy & data" to listOf(
         "Data-sharing preferences" to "Planned for Phase 6.",
         "Local files and remove all data" to "Computer only.",
-        "Vault logins and cards" to "Vault status is planned for Phase 5. Manage secrets on your computer.",
     ),
 )
 
@@ -69,6 +62,8 @@ internal fun SettingsScreen(
     onOpenApps: () -> Unit,
     onOpenArtifacts: () -> Unit,
     onOpenSpending: () -> Unit,
+    onOpenTrust: (TrustSegment) -> Unit,
+    onOpenSkills: () -> Unit,
 ) {
     var editing by remember(home.origin) { mutableStateOf(false) }
     var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
@@ -150,6 +145,17 @@ internal fun SettingsScreen(
                 SettingsRow("Artifacts", "Browse files Nod created", Icons.Default.Info, onOpenArtifacts)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Spending", "Model usage and spending limits", Icons.Default.Info, onOpenSpending)
+            }
+        }
+        item {
+            SettingsGroup("Trust") {
+                SettingsRow("Approval rules", "Preferences for how Nod asks", Icons.Default.Settings) { onOpenTrust(TrustSegment.Rules) }
+                HorizontalDivider(color = colors.background, thickness = 2.dp)
+                SettingsRow("Memory", "Notes and sensitive details", Icons.Default.Info) { onOpenTrust(TrustSegment.Memory) }
+                HorizontalDivider(color = colors.background, thickness = 2.dp)
+                SettingsRow("Vault", "Login and card status", Icons.Default.Lock) { onOpenTrust(TrustSegment.Vault) }
+                HorizontalDivider(color = colors.background, thickness = 2.dp)
+                SettingsRow("Skills", "Learned and added skills", Icons.Default.Info, onOpenSkills)
             }
         }
         futureSections.forEach { (section, rows) ->
