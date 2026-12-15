@@ -2,26 +2,53 @@ package io.github.ichiro786.nodandroid.data
 
 import java.net.URI
 import java.net.URLDecoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 internal val wire = Json { ignoreUnknownKeys = true }
 
+internal data class PairErrors(
+    val address: String? = null,
+    val token: String? = null,
+    val connection: String? = null,
+)
+
+internal data class PairValidation(val pair: Pairing?, val errors: PairErrors)
+
+internal fun pairingProbeError(code: Int?) = when {
+    code == 401 -> PairErrors(token = "Nod rejected this token. Check the current server token.")
+    code == 403 -> PairErrors(address = "Access was denied. Check the public server address and proxy access.")
+    code != null && code in 300..399 -> PairErrors(connection = "The server redirected the connection. Check the address and proxy access.")
+    else -> PairErrors(connection = "Couldn’t verify the Nod connection. Check that the server is running and reachable.")
+}
+
 internal class Pairing private constructor(val origin: String, val token: String) {
     companion object {
-        fun create(address: String, secret: String): Pairing? = runCatching {
+        private fun origin(address: String): String? = runCatching {
             val url = URI(address.trim())
-            val token = secret.trim()
-            require(token.matches(Regex("[a-zA-Z0-9_-]{43,}")))
             require(url.scheme.equals("https", true) && url.host != null && url.rawUserInfo == null)
             require(url.rawPath in listOf("", "/") && url.rawQuery == null && url.rawFragment == null)
             require(!url.rawAuthority.endsWith(":") && (url.port == -1 || url.port in 1..65535))
             val port = if (url.port in listOf(-1, 443)) "" else ":${url.port}"
-            val origin = "https://${url.host.lowercase()}$port"
-            require(!origin.contains(token, ignoreCase = true))
-            Pairing(origin, token)
+            "https://${url.host.lowercase()}$port"
         }.getOrNull()
+
+        fun validate(address: String, secret: String): PairValidation {
+            val token = secret.trim()
+            val validToken = token.matches(Regex("[a-zA-Z0-9_-]{43,}"))
+            val origin = origin(address)?.takeUnless { validToken && it.contains(token, ignoreCase = true) }
+            val pair = if (origin != null && validToken) Pairing(origin, token) else null
+            return PairValidation(pair, PairErrors(
+                address = if (origin == null) "Enter an HTTPS server address without a path or credentials." else null,
+                token = if (!validToken) "Enter a Nod token of at least 43 letters, numbers, hyphens or underscores." else null,
+            ))
+        }
+
+        fun create(address: String, secret: String): Pairing? = validate(address, secret).pair
 
         fun parse(link: String): Pairing? = runCatching {
             val uri = URI(link.trim())
@@ -184,7 +211,12 @@ internal data class Streams(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
     val steps: List<String> = emptyList(), val stepIndex: Int = 0, val botId: String? = null,
-)
+) {
+    fun showsToday(day: LocalDate, zone: ZoneId): Boolean =
+        status in setOf("needs_you", "working", "queued") || runCatching {
+            Instant.parse(updatedAt).atZone(zone).toLocalDate() == day
+        }.getOrDefault(false)
+}
 @Serializable internal data class Schedule(
     val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
     val lastRun: Run? = null, val botId: String? = null,

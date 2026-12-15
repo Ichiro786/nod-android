@@ -12,8 +12,8 @@ needs to stay online. This client targets Nod **v0.10.16** and Android 8.0 or ne
 - Approve or decline supported actions and answer single or multiple choice questions.
   Payments, saved sign-ins, vault requests and ambiguous approvals stay on your computer.
 - Read-only tasks with details, schedules with last results and live activity.
-  Tap **+** in Scheduled to start a scheduling request in Chat.
-- A six-pose avatar, a Chat badge for pending requests and an offline retry banner.
+  Tap **Tasks → Scheduled → +** to start a scheduling request in Chat.
+- A six-pose avatar, a Tasks badge for pending requests and an offline retry banner.
 - System, light and dark themes, AMOLED black and Material You on Android 12+.
 
 Live updates run while the app is open. There are no background push notifications.
@@ -25,14 +25,16 @@ Live updates run while the app is open. There are no background push notificatio
 2. Set `NOD_PUBLIC_URL` to the HTTPS origin your phone can reach, such as
    `https://nod.example.com`. Keep `NOD_AUTH_TOKEN` enabled. Restart the server
    and check that Nod opens from the phone.
-3. Tap **Pair with my computer**. Enter the HTTPS origin and token manually,
-   or scan a privately generated QR code or paste a link in this format.
+3. Tap **Start nodding** to scan a privately generated QR code. A valid scan
+   starts connecting immediately. Tap **Connect to a Nod server** from Welcome
+   to go straight to the manual form. Paste a link in this format or enter the
+   HTTPS origin and token.
 
    ```text
    nodpair://v1?u=https%3A%2F%2Fnod.example.com&t=<NOD_AUTH_TOKEN>
    ```
 
-4. Check the address and tap **Connect**. The app verifies `/api/session` before
+4. For pasted or manual details, check the address and tap **Connect**. The app verifies `/api/session` before
    storing the pairing encrypted with an Android Keystore key.
 
 The token and QR grant full owner access. Never share them or put them in screenshots.
@@ -67,5 +69,5 @@ See [PR notes](PR-NOTES.md) for CI signing, compatibility and phone checks.
 
 Phone screenshots will be added after device testing.
 
-Geist (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font
+Geist and Geist Mono (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font
 License 1.1. See [licenses](licenses/).

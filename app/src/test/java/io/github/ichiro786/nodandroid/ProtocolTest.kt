@@ -1,12 +1,48 @@
 package io.github.ichiro786.nodandroid
 
 import io.github.ichiro786.nodandroid.data.*
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.*
 import org.junit.Test
 
 class ProtocolTest {
     private val key = "a".repeat(43)
     private val link = "nodpair://v1?u=https%3A%2F%2Fhome.example%3A443&t=$key"
+
+    @Test fun pairingReportsEachInvalidFieldWithoutEchoingCredentials() {
+        val invalid = Pairing.validate("http://home.example", "short")
+        assertNull(invalid.pair)
+        assertNotNull(invalid.errors.address)
+        assertNotNull(invalid.errors.token)
+        assertNull(Pairing.validate("https://home.example", "short").errors.address)
+        assertNull(Pairing.validate("https://home.example/path", key).errors.token)
+        val exposed = Pairing.validate("https://$key.example", key)
+        assertNull(exposed.pair)
+        assertNotNull(exposed.errors.address)
+        assertFalse(exposed.toString().contains(key))
+    }
+
+    @Test fun pairingProbeDistinguishesTokenAddressAndConnectionFailures() {
+        assertNotNull(pairingProbeError(401).token)
+        assertNotNull(pairingProbeError(403).address)
+        assertNotNull(pairingProbeError(302).connection)
+        assertNotNull(pairingProbeError(null).connection)
+        assertNull(pairingProbeError(null).token)
+        assertNull(pairingProbeError(null).address)
+    }
+
+    @Test fun todayUsesThePhonesCalendarDayAndSkipsUnparseableDates() {
+        val day = LocalDate.parse("2026-12-15")
+        val zone = ZoneId.of("America/Los_Angeles")
+        val task = Task("1", "A task", "done", "", "2026-12-16T05:00:00Z")
+        assertTrue(task.showsToday(day, zone))
+        assertFalse(task.showsToday(day.plusDays(1), zone))
+        assertFalse(task.copy(updatedAt = "unknown").showsToday(day, zone))
+        for (status in listOf("needs_you", "working", "queued")) {
+            assertTrue(task.copy(status = status).showsToday(day.plusDays(1), zone))
+        }
+    }
 
     @Test fun pairingRequiresJustAnHttpsOriginAndOneValidKey() {
         val pair = Pairing.parse(link)!!

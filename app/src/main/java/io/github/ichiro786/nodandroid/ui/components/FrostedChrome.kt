@@ -3,13 +3,23 @@ package io.github.ichiro786.nodandroid.ui.components
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -18,7 +28,7 @@ import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 
 @Composable
 internal fun Modifier.frosted(hazeState: HazeState, shape: Shape): Modifier {
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
     val hairline = Color.White.copy(alpha = if (LocalNodDarkTheme.current) 0.08f else 0.80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31) {
         Modifier.hazeEffect(hazeState) {
@@ -36,4 +46,18 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape): Modifier {
         .clip(shape)
         .border(1.dp, hairline, shape)
         .then(backdrop)
+}
+
+@Composable
+internal fun SettingsHeader(hazeState: HazeState, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .frosted(hazeState, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+    }
 }
