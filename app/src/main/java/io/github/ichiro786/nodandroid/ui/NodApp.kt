@@ -53,6 +53,7 @@ internal sealed interface NodRoute {
     @Serializable data class Apps(val proposal: String? = null) : NodRoute
     @Serializable data class Channel(val provider: String) : NodRoute
     @Serializable data object Artifacts : NodRoute
+    @Serializable data object Voice : NodRoute
 }
 
 internal enum class NodTab(val title: String, val route: NodRoute) {
@@ -81,6 +82,7 @@ internal fun NodApp(
     val work = repository.work ?: return
     val library = repository.library ?: return
     val trust = repository.trust ?: return
+    val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
         key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
@@ -133,6 +135,8 @@ internal fun NodApp(
     val currentWork by rememberUpdatedState(work)
     val currentLibrary by rememberUpdatedState(library)
     val currentTrust by rememberUpdatedState(trust)
+    val currentCompanion by rememberUpdatedState(companion)
+    var feedback by remember { mutableStateOf(false) }
     var trustRequest by remember { mutableStateOf<TrustSegment?>(null) }
     val openSkills: () -> Unit = { nav.navigate(NodRoute.Skills) { launchSingleTop = true } }
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
@@ -198,7 +202,7 @@ internal fun NodApp(
                         LaunchedEffect(currentModels) {
                             if (currentModelState.snapshot == null) currentModels.load()
                         }
-                        SettingsScreen(home, repository,
+                        SettingsScreen(home, repository, companion = currentCompanion,
                             appearance = currentAppearance,
                             padding = padding,
                             onThemeModeChange = onThemeModeChange,
@@ -209,6 +213,9 @@ internal fun NodApp(
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
                             onOpenApps = openApps,
+                            onOpenAlerts = { nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true } },
+                            onOpenVoice = { nav.navigate(NodRoute.Voice) { launchSingleTop = true } },
+                            onFeedback = { feedback = true },
                             onOpenArtifacts = openArtifacts,
                             onOpenSpending = { switchTab(NodTab.Activity) },
                             onOpenTrust = { segment ->
@@ -235,6 +242,13 @@ internal fun NodApp(
                             ArtifactsScreen(currentLibrary, padding, chatName) { file ->
                                 requestedFile = arrayListOf(file.id, file.name)
                                 switchTab(NodTab.Chat)
+                            }
+                        }
+                    }
+                    composable<NodRoute.Voice> {
+                        key(currentCompanion) {
+                            VoiceScreen(currentCompanion, home.online, padding) {
+                                nav.navigate(NodRoute.Models) { launchSingleTop = true }
                             }
                         }
                     }
@@ -269,6 +283,7 @@ internal fun NodApp(
                     })
                 }
             }
+            if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
             chatPanel?.let { action ->
                 ChatPanel(action, home, repository, modelState.snapshot) { chatPanel = null }
             }

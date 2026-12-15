@@ -150,7 +150,7 @@ internal fun SettingsScreen(
             }
         }
         item { NotificationPreferences(companion, home.online, onOpenAlerts) }
-        item { PrivacyPreferences(companion, home.online, home.origin.orEmpty()) }
+        item { PrivacyPreferences(companion, home.online) }
         item {
             SettingsGroup("Computer use") {
                 SettingsRow("App access, permissions and keep-out list", "Computer only", Icons.Default.Lock)
