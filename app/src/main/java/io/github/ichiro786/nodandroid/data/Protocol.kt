@@ -1,0 +1,195 @@
+package io.github.ichiro786.nodandroid.data
+
+import java.net.URI
+import java.net.URLDecoder
+import java.util.UUID
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+internal val wire = Json { ignoreUnknownKeys = true }
+
+internal class Pairing private constructor(val origin: String, val token: String) {
+    companion object {
+        fun create(address: String, secret: String): Pairing? = runCatching {
+            val url = URI(address.trim())
+            val token = secret.trim()
+            require(token.matches(Regex("[a-zA-Z0-9_-]{43,}")))
+            require(url.scheme.equals("https", true) && url.host != null && url.rawUserInfo == null)
+            require(url.rawPath in listOf("", "/") && url.rawQuery == null && url.rawFragment == null)
+            require(!url.rawAuthority.endsWith(":") && (url.port == -1 || url.port in 1..65535))
+            val port = if (url.port in listOf(-1, 443)) "" else ":${url.port}"
+            val origin = "https://${url.host.lowercase()}$port"
+            require(!origin.contains(token, ignoreCase = true))
+            Pairing(origin, token)
+        }.getOrNull()
+
+        fun parse(link: String): Pairing? = runCatching {
+            val uri = URI(link.trim())
+            require(uri.scheme == "nodpair" && uri.rawAuthority == "v1" && uri.rawPath == "" && uri.fragment == null)
+            val params = uri.rawQuery.split('&')
+            require(params.size == 2)
+            val fields = params.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+            create(fields.getValue("u"), fields.getValue("t"))
+        }.getOrNull()
+    }
+}
+
+internal enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
+
+internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boolean, finished: Boolean) = when {
+    !online -> NodState.Asleep
+    waiting -> NodState.NeedsYou
+    busy -> NodState.Working
+    started -> NodState.Thinking
+    finished -> NodState.Done
+    else -> NodState.Idle
+}
+
+@Serializable internal data class Snapshot(
+    val threadId: String,
+    val messages: List<Message>,
+    val turns: List<Turn>,
+    val chatClearedAt: String? = null,
+    val activity: List<Step> = emptyList(),
+    val verificationRequests: List<Verification> = emptyList(),
+    val pendingAnswerChoiceMessageIds: List<String>? = null,
+    val hiddenMessageIds: List<String> = emptyList(),
+    val hasEarlierMessages: Boolean = false,
+)
+@Serializable internal data class Verification(val turnId: String, val botId: String? = null)
+@Serializable internal data class Turn(val id: String, val status: String, val botId: String? = null)
+@Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
+@Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
+@Serializable internal data class Work(val kind: String, val id: String)
+@Serializable internal data class Message(
+    val id: String,
+    val role: String,
+    val text: String = "",
+    val createdAt: String = "",
+    val turnId: String? = null,
+    val streamId: String? = null,
+    val displayText: String? = null,
+    val replyToMessageId: String? = null,
+    val botId: String? = null,
+    val work: Work? = null,
+    val approval: Approval? = null,
+    val answerChoices: Choices? = null,
+    val answerChoicesPending: Boolean = false,
+    val choiceAnswer: ChoiceAnswer? = null,
+    val interaction: Interaction? = null,
+    val kind: String? = null,
+) {
+    fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
+        openQuestion && it.isNotBlank() && !answer.custom && answer.ids.isNotEmpty()
+    }
+    val selectedIds get() = choiceAnswer?.choiceIds ?: interaction?.selectedOptionIds.orEmpty()
+    val openQuestion get() = choiceAnswer == null && answerChoicesPending && (interaction == null || interaction.status == "open")
+    val pending get() = approval?.state == "pending" || openQuestion
+    val unsupported get() = kind != null || role !in listOf("user", "assistant")
+    val restricted get() = approval?.allowed == false || (role == "assistant" &&
+        sensitive.containsMatchIn(listOf(text, choiceAnswer?.text, answerChoices?.options.orEmpty().joinToString { it.caption }).joinToString(" ")))
+}
+
+internal val sensitive = Regex(
+    """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
+)
+private val ordinaryActions = mapOf(
+    "gmail" to setOf("Send email", "Send an email", "Send a message", "Send message", "Send draft",
+        "Reply to thread", "Reply to email", "Create draft", "Delete an email permanently",
+        "Delete an unsent draft permanently"),
+    "googlecalendar" to setOf("Create event", "Update event", "Delete event", "Patch event", "Remove attendee"),
+    "slack" to setOf("Send message", "Post message", "Send a message", "Post a message"),
+    "" to setOf("Create a schedule", "Change a schedule", "Pause a schedule"),
+)
+
+@Serializable internal data class Field(val label: String, val value: String)
+@Serializable internal data class Approval(
+    val id: String,
+    val state: String,
+    val title: String,
+    val app: String = "",
+    val slug: String = "",
+    val fields: List<Field>? = null,
+    val body: String? = null,
+    val decline: String? = null,
+    val cardQuestion: String? = null,
+    val bodyCut: Boolean = false,
+) {
+    // Nod strips the action identifier. Only expose recognizable, complete actions.
+    val allowed get() = id.isNotBlank() && !bodyCut && title in ordinaryActions[slug].orEmpty() &&
+        (app.isBlank() == slug.isEmpty()) &&
+        !sensitive.containsMatchIn(listOf(title, app, slug, body, decline, cardQuestion, fields).joinToString(" "))
+    // Reuse Nod's idempotency key after a lost response, even across a restart.
+    fun clientId(messageId: String, approved: Boolean) =
+        UUID.nameUUIDFromBytes("approval:$messageId:$id:$approved".encodeToByteArray()).toString()
+
+    fun label(approve: Boolean, task: Boolean = false) = when {
+        !approve && task && fields == null -> "Skip this step"
+        !approve -> decline ?: if (Regex("(?i)^cancel\\b").containsMatchIn(title)) "No" else "Cancel"
+        fields != null -> title.substringBefore(" ")
+        else -> title
+    }
+}
+@Serializable internal data class Interaction(val id: String, val status: String, val selectedOptionIds: List<String> = emptyList())
+@Serializable internal data class Option(val id: String, val label: String, val description: String? = null) {
+    val caption get() = description?.trim()?.takeIf { it.isNotEmpty() && !it.equals(label.trim(), true) }
+        ?.let { "${label.trim()}: $it" } ?: label.trim()
+}
+internal data class Answer(val ids: List<String>, val text: String, val custom: Boolean)
+@Serializable internal data class Choices(val options: List<Option>, val multiple: Boolean) {
+    fun answer(ids: List<String>, written: String): Answer? {
+        val selected = options.filter { it.id in ids }
+        val custom = written.isNotBlank()
+        if (selected.size != ids.size || ids.size > 6 || (ids.isEmpty() && !custom)) return null
+        if (!multiple && (ids.size > 1 || (custom && ids.isNotEmpty()))) return null
+        val lines = selected.map { it.caption } + listOfNotNull(written.trim().takeIf { custom })
+        return Answer(selected.map { it.id }, lines.joinToString("\n"), custom)
+    }
+}
+
+@Serializable internal data class Step(
+    val turnId: String, val since: String, val title: String? = null,
+    val step: String? = null, val botId: String? = null,
+)
+@Serializable internal data class Event(
+    val type: String, val threadId: String = "", val turnId: String = "",
+    val streamId: String? = null, val botId: String? = null,
+    val text: String = "", val done: Boolean = false, val items: List<Step> = emptyList(),
+)
+internal data class Stream(val turn: String, val text: String)
+internal data class Streams(
+    val active: Map<String, Stream> = emptyMap(),
+    private val closed: List<String> = emptyList(),
+) {
+    fun retire(ids: List<String>): Streams {
+        if (ids.isEmpty()) return this
+        val set = ids.toSet()
+        return Streams(active - set, (closed.filterNot { it in set } + set).takeLast(512))
+    }
+    fun appendFrame(thread: String, events: List<Event>) =
+        events.fold(this) { streams, event -> streams.append(thread, event) }
+
+    fun append(thread: String, event: Event): Streams {
+        val id = event.streamId?.ifBlank { null } ?: "turn:${event.turnId}"
+        val prior = active[id]
+        if (event.turnId.isBlank() || (event.threadId.isNotEmpty() && thread != event.threadId) || event.botId != null || id in closed ||
+            (prior != null && prior.turn != event.turnId)) return this
+        if (event.done) return retire(listOf(id))
+        if (event.text.isEmpty()) return this
+        return copy(active = active + (id to Stream(event.turnId, prior?.text.orEmpty() + event.text)))
+    }
+}
+
+@Serializable internal data class Task(
+    val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
+    val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
+    val steps: List<String> = emptyList(), val stepIndex: Int = 0, val botId: String? = null,
+)
+@Serializable internal data class Schedule(
+    val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
+    val lastRun: Run? = null, val botId: String? = null,
+)
+@Serializable internal data class Run(
+    val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
+)
+@Serializable internal data class Runs(val runs: List<Run>)

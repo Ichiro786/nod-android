@@ -1,0 +1,172 @@
+package io.github.ichiro786.nodandroid
+
+import io.github.ichiro786.nodandroid.data.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProtocolTest {
+    private val key = "a".repeat(43)
+    private val link = "nodpair://v1?u=https%3A%2F%2Fhome.example%3A443&t=$key"
+
+    @Test fun pairingRequiresJustAnHttpsOriginAndOneValidKey() {
+        val pair = Pairing.parse(link)!!
+        assertEquals("https://home.example", pair.origin)
+        assertFalse(pair.toString().contains(key))
+        assertNull(Pairing.parse("$link&t=$key"))
+        assertNull(Pairing.parse(link.dropLast(1)))
+        assertNull(Pairing.parse(link.replace("v1", "v2")))
+        for (url in listOf("http://home", "https://x@y", "https://a/path", "https://a?query", "https://a#x", "https://a:65536")) {
+            assertNull(Pairing.create(url, key))
+        }
+        assertNotNull(Pairing.create("https://home:4310/", key))
+    }
+
+    @Test fun chunksAppendUntilClosedAndNeverCrossChats() {
+        val event = Event("delta", "main", "turn", "s", text = "Hi")
+        val streams = Streams().append("main", event)
+        assertEquals(streams, streams.append("different", event))
+        assertEquals(streams, streams.append("main", event.copy(botId = "b")))
+        assertEquals(streams, streams.append("main", event.copy(turnId = "other")))
+        assertEquals("Hi!", streams.append("main", event.copy(text = "!")).active["s"]?.text)
+        val closed = streams.append("main", event.copy(done = true))
+        assertTrue(closed.append("main", event).active.isEmpty())
+        assertTrue(streams.retire(listOf("s")).active.isEmpty())
+    }
+
+    @Test fun ambiguousAndSensitiveApprovalsStayOnDesktop() {
+        val mail = Approval("id", "pending", "Send email", "Gmail", "gmail", fields = emptyList())
+        assertTrue(mail.allowed)
+        assertEquals("Send", mail.label(true))
+        assertEquals("Cancel", mail.label(false))
+        assertFalse(mail.copy(app = "", slug = "").allowed)
+        assertFalse(mail.copy(body = "Your password").allowed)
+        for (title in listOf("Use a saved sign-in", "Pay invoice", "Unlock vault", "Send card number", "Do something")) {
+            assertFalse(mail.copy(title = title).allowed)
+        }
+    }
+
+    @Test fun choiceTextIsCanonicalInServerOrder() {
+        val choices = Choices(listOf(Option("1", " A ", "a"), Option("2", "B", " detail ")), true)
+        assertEquals("A\nB: detail\nMore", choices.answer(listOf("2","1"), " More ")?.text)
+        assertNull(choices.copy(multiple = false).answer(listOf("1"), "More"))
+        assertNull(choices.answer(listOf("3"), ""))
+    }
+
+    @Test fun posePriority() {
+        assertEquals(NodState.Asleep, pose(false,true,true,true,true))
+        assertEquals(NodState.NeedsYou, pose(true,true,true,true,true))
+        assertEquals(NodState.Working, pose(true,false,true,true,true))
+        assertEquals(NodState.Thinking, pose(true,false,false,true,true))
+        assertEquals(NodState.Done, pose(true,false,false,false,true))
+        assertEquals(NodState.Idle, pose(true,false,false,false,false))
+    }
+
+    @Test fun pairingRejectsAmbiguousLinks() {
+        assertNull(Pairing.parse("$link#fragment"))
+        assertNull(Pairing.parse(link.replace("v1", "attacker@v1")))
+        assertNull(Pairing.parse(link.replace("%3A443", "%3A")))
+        assertEquals("https://home.example:4310", Pairing.parse("nodpair://v1?t=$key&u=https://HOME.example:4310/")?.origin)
+    }
+
+    @Test fun implicitThreadAndStreamUseCurrentTurn() {
+        val delta = Event("delta", turnId = "abc", text = "Hi")
+        val streams = Streams().append("thread", delta)
+        assertEquals("Hi", streams.active["turn:abc"]?.text)
+        assertTrue(streams.append("thread", delta.copy(done = true)).active.isEmpty())
+        assertEquals(streams, streams.append("thread", delta.copy(turnId = "")))
+    }
+
+    @Test fun onlyPendingSafeCardsCanBeAnsweredOnce() {
+        val mail = Approval("a", "pending", "Send email", "Gmail", "gmail")
+        val message = Message("m", "assistant", approval = mail)
+        val home = Home(Connection.Connected, messages = listOf(message))
+        assertTrue(home.canAnswer(message))
+        assertFalse(home.copy(submitting = setOf("m")).canAnswer(message))
+        assertFalse(home.copy(answered = mapOf("m" to "Send")).canAnswer(message))
+        assertFalse(home.copy(connection = Connection.Offline).canAnswer(message))
+        assertFalse(home.canAnswer(message.copy(approval = mail.copy(state = "done"))))
+        assertFalse(home.canAnswer(message.copy(kind = "future")))
+        assertFalse(home.canAnswer(message.copy(approval = mail.copy(title = "Use a saved sign-in"))))
+        val payment = home.copy(verification = setOf("t"))
+        assertFalse(payment.canSend)
+        assertFalse(payment.canAnswer(message))
+        assertEquals(NodState.NeedsYou, payment.state)
+    }
+
+    @Test fun repositoryPoseTracksLiveActivityAndClosedQuestions() {
+        val idle = Home(Connection.Connected)
+        val question = Message("m", "assistant", answerChoices = Choices(listOf(Option("1", "A")), false),
+            answerChoicesPending = true, interaction = Interaction("i", "selected"))
+        assertEquals(NodState.Idle, idle.copy(messages = listOf(question)).state)
+        assertEquals(NodState.Thinking, idle.copy(turns = setOf("t")).state)
+        assertEquals(NodState.Working, idle.withActivity(listOf(Step("t", "now"))).state)
+        assertEquals(NodState.Done, idle.copy(finished = true).state)
+        assertEquals(NodState.Asleep, idle.copy(connection = Connection.Offline, recent = true).state)
+    }
+
+    @Test fun genericVerbsDoNotAuthorizePaymentsOrSecrets() {
+        val action = Approval("a", "pending", "Send email", "Gmail", "gmail")
+        for (title in listOf("Send money", "Create a wire transfer", "Send API key", "Send invoice", "Create something")) {
+            assertFalse(action.copy(title = title).allowed)
+        }
+        assertFalse(action.copy(body = "API key for the deployment").allowed)
+        assertFalse(action.copy(slug = "unknown").allowed)
+        assertTrue(action.copy(title = "Reply to thread").allowed)
+        assertEquals("Skip this step", action.label(false, task = true))
+    }
+
+    @Test fun unscopedPendingIdsAloneDoNotFlagMainChat() {
+        val home = Home(Connection.Connected, pendingQuestions = setOf("bot-question"))
+        assertFalse(home.needsYou)
+        assertEquals(NodState.Idle, home.state)
+    }
+
+    @Test fun interactionOnlyForPureSelections() {
+        val options = Choices(listOf(Option("1", "A"), Option("2", "B")), true)
+        val question = Message("m", "assistant", answerChoices = options, answerChoicesPending = true,
+            interaction = Interaction("i", "open"))
+        val pure = options.answer(listOf("2"), "")!!
+        assertEquals("i", question.selectionTarget(pure))
+        assertNull(question.copy(interaction = null).selectionTarget(pure))
+        assertNull(question.selectionTarget(options.answer(listOf("2"), "extra")!!))
+        assertNull(question.selectionTarget(options.answer(emptyList(), "custom")!!))
+    }
+
+    @Test fun restoredAnswersLockAndRetainServerSelection() {
+        val answer = Message("m", "assistant", answerChoicesPending = true,
+            choiceAnswer = ChoiceAnswer(listOf("2"), "my note"))
+        assertFalse(answer.openQuestion)
+        assertEquals(listOf("2"), answer.selectedIds)
+        assertFalse(answer.copy(text = "Here is some Kotlin code").restricted)
+        assertTrue(answer.copy(text = "Enter your one-time code").restricted)
+    }
+
+    @Test fun successfulTurnOnlyPopsOnceEvenIfItFinishedBetweenSnapshots() {
+        val active = Home(Connection.Connected, thread = "main", turns = setOf("a"))
+        assertFalse(active.justSucceeded(listOf(Turn("a", "cancelled"))))
+        assertTrue(active.justSucceeded(listOf(Turn("a", "succeeded"))))
+        val sent = active.copy(turns = emptySet(), outgoing = listOf(Message("id", "user")))
+        val saved = listOf(Message("id", "user", turnId = "b"))
+        assertTrue(sent.justSucceeded(listOf(Turn("b", "succeeded")), saved))
+        assertFalse(sent.copy(outgoing = emptyList()).justSucceeded(listOf(Turn("b", "succeeded")), saved))
+    }
+
+    @Test fun frameBatchIgnoresLateAndCrossTurnChunks() {
+        val first = Event("delta", "main", "a", "s", text = "One")
+        val second = first.copy(turnId = "b", streamId = "other", text = "Two")
+        val merged = Streams().appendFrame("main", listOf(
+            first, second, first.copy(text = "!"), second.copy(turnId = "a"),
+            second.copy(done = true), second,
+        ))
+        assertEquals(mapOf("s" to Stream("a", "One!")), merged.active)
+    }
+
+    @Test fun approvalRetryIdIsStableAndBoundToTheDecision() {
+        val approval = Approval("a", "pending", "Send email", "Gmail", "gmail")
+        val key = approval.clientId("m", true)
+        assertEquals(key, approval.copy().clientId("m", true))
+        assertNotEquals(key, approval.clientId("m", false))
+        assertNotEquals(key, approval.copy(id = "b").clientId("m", true))
+        assertNotEquals(key, approval.clientId("other", true))
+    }
+}

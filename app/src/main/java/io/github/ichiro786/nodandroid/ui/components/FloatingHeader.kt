@@ -48,12 +48,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
+import io.github.ichiro786.nodandroid.data.NodState
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun FloatingHeader(
     hazeState: HazeState,
-    working: Boolean,
+    state: NodState,
+    step: String,
+    onMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -75,7 +78,7 @@ internal fun FloatingHeader(
                     .align(Alignment.CenterStart)
                     .size(52.dp)
                     .frosted(hazeState, CircleShape)
-                    .clickable(role = Role.Button, onClick = {}),
+                    .clickable(role = Role.Button, onClick = onMenu),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = colors.onSurface)
@@ -83,11 +86,10 @@ internal fun FloatingHeader(
             Box(
                 modifier = Modifier
                     .size(68.dp)
-                    .frosted(hazeState, CircleShape)
-                    .semantics(mergeDescendants = true) { contentDescription = "What Nod is doing" },
+                    .frosted(hazeState, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                NodAvatar(if (working) NodState.Working else NodState.Idle)
+                NodAvatar(state)
             }
             Box(
                 modifier = Modifier
@@ -109,7 +111,7 @@ internal fun FloatingHeader(
         }
 
         AnimatedVisibility(
-            visible = working,
+            visible = state == NodState.Working || state == NodState.Thinking,
             enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
                 fadeIn(animationSpec = motion.fastEffectsSpec()),
             exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
@@ -126,7 +128,7 @@ internal fun FloatingHeader(
             ) {
                 BouncingDots(colors.primary)
                 Text(
-                    text = "Reading Pricing 2027",
+                    text = step,
                     color = colors.onSurface,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,

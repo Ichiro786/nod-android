@@ -11,6 +11,12 @@ haze = "1.7.3"
 junit = "4.13.2"
 
 [libraries]
+okhttp = { module = "com.squareup.okhttp3:okhttp", version = "4.12.0" }
+okhttp-sse = { module = "com.squareup.okhttp3:okhttp-sse", version = "4.12.0" }
+scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+splash = { module = "androidx.core:core-splashscreen", version = "1.0.1" }
+shapes = { module = "androidx.graphics:graphics-shapes", version = "1.1.0" }
+markdown = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version = "0.33.0" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }

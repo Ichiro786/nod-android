@@ -14,8 +14,24 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
+    if (!keystorePath.isNullOrBlank()) {
+        signingConfigs.create("release") {
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("NOD_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("NOD_KEY_ALIAS")
+            keyPassword = System.getenv("NOD_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes.named("release") {
+        signingConfig = signingConfigs.findByName("release")
+        isMinifyEnabled = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
     }
 
     buildFeatures {
@@ -41,6 +57,12 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.compose.ui)
     implementation(libs.haze)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.sse)
+    implementation(libs.scanner)
+    implementation(libs.splash)
+    implementation(libs.shapes)
+    implementation(libs.markdown)
 
     testImplementation(libs.junit)
 }
