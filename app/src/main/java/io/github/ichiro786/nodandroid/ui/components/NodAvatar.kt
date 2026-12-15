@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toPath
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -65,7 +64,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
         label = "Seconds",
     )
-    val cookie = remember { MaterialShapes.Cookie9Sided.toPath() }
+    val cookie = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided).toPath(0f, Path()) }
     val morphs = remember {
         with(MaterialShapes) {
             listOf(Cookie9Sided, Flower, SoftBurst, Sunny, Cookie9Sided).zipWithNext { a, b -> Morph(a, b) }
