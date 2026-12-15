@@ -1,21 +1,71 @@
 # Nod for Android
 
-Nod is a native Android client for [Nod](https://github.com/n8n-io/nod), an
-open-source personal AI agent that runs on a server. This app is a pure client
-in development and requires no changes to the upstream Nod project.
+An unofficial native Android client for [Nod](https://github.com/n8n-io/nod).
+The Nod name and logo belong to n8n. This project is independent of n8n.
 
-Step 1 includes the app shell, placeholder tabs, theme, and saved appearance
-settings. The app has no networking yet.
+The app connects to your self-hosted Nod server. Your computer runs the agent and
+needs to stay online. This client targets Nod **v0.10.16** and Android 8.0 or newer.
 
-Geist (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font License 1.1. See [licenses/](licenses/).
+## Features
+
+- Main chat with Markdown, live replies, history, reply, retry and Stop.
+- Approve or decline supported actions and answer single or multiple choice questions.
+  Payments, saved sign-ins, vault requests and ambiguous approvals stay on your computer.
+- Read-only tasks with details, schedules with last results and live activity.
+  Tap **+** in Scheduled to start a scheduling request in Chat.
+- A six-pose avatar, a Chat badge for pending requests and an offline retry banner.
+- System, light and dark themes, AMOLED black and Material You on Android 12+.
+
+Live updates run while the app is open. There are no background push notifications.
+
+## Pair your phone
+
+1. Run Nod in self-hosted server mode and configure a model on your computer.
+   The desktop app's local-only mode cannot accept a phone connection.
+2. Set `NOD_PUBLIC_URL` to the HTTPS origin your phone can reach, such as
+   `https://nod.example.com`. Keep `NOD_AUTH_TOKEN` enabled. Restart the server
+   and check that Nod opens from the phone.
+3. Tap **Pair with my computer**. Enter the HTTPS origin and token manually,
+   or scan a privately generated QR code or paste a link in this format.
+
+   ```text
+   nodpair://v1?u=https%3A%2F%2Fnod.example.com&t=<NOD_AUTH_TOKEN>
+   ```
+
+4. Check the address and tap **Connect**. The app verifies `/api/session` before
+   storing the pairing encrypted with an Android Keystore key.
+
+The token and QR grant full owner access. Never share them or put them in screenshots.
+Use **Settings → Change server URL** only for a trusted new address of the same
+server. It sends your saved token to that address. **Disconnect** removes the
+local pairing. If the phone or token is lost, rotate the server token and pair again.
+
+## Cloudflare Tunnel
+
+A private HTTPS network is also suitable. For a named Cloudflare Tunnel, route a
+stable HTTPS hostname through cloudflared to `http://127.0.0.1:4310` on the
+server host. Keep the port bound to loopback. Preserve the public Host header,
+match `NOD_PUBLIC_URL` exactly and allow streaming on `/api/events`.
+A public hostname exposes the agent to the internet. Restrict access and rate-limit
+authentication attempts. The app supports bearer authentication and cannot complete
+a browser-based access challenge. If a temporary hostname changes, update Nod,
+restart it and change the URL on the phone.
 
 ## Build
 
-Use JDK 17 and install Android SDK Platform 37.2 and Build Tools 36.0.0.
-Set `ANDROID_HOME` or configure the SDK path in `local.properties`.
+Use JDK 17, SDK Platform 37.2 and Build Tools 36.0.0. Set `ANDROID_HOME` or
+configure `local.properties`.
 
 ```sh
-./gradlew assembleDebug
+./gradlew testDebugUnitTest assembleDebug
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+Install `app/build/outputs/apk/debug/app-debug.apk` for development.
+See [PR notes](PR-NOTES.md) for CI signing, compatibility and phone checks.
+
+## Screenshots
+
+Phone screenshots will be added after device testing.
+
+Geist (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font
+License 1.1. See [licenses](licenses/).

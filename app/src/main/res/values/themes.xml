@@ -3,4 +3,9 @@
     <style name="Theme.Nod" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FFF8F8</item>
     </style>
+    <style name="Theme.Nod.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFF8F8</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/nod_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Nod</item>
+    </style>
 </resources>

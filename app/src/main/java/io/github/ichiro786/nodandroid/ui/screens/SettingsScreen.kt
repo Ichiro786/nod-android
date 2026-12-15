@@ -1,6 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import android.os.Build
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import io.github.ichiro786.nodandroid.data.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +39,8 @@ import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 
 @Composable
 internal fun SettingsScreen(
+    home: Home,
+    repository: NodRepository,
     appearance: Appearance,
     padding: PaddingValues,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -43,6 +48,8 @@ internal fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
+    var editing by remember(home.origin) { mutableStateOf(false) }
+    var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
     val colors = MaterialTheme.colorScheme
     val cardColors = CardDefaults.cardColors(
         containerColor = colors.surfaceContainer,
@@ -67,6 +74,24 @@ internal fun SettingsScreen(
                     color = colors.onBackground,
                     modifier = Modifier.semantics { heading() },
                 )
+            }
+        }
+        item {
+            Card(shape = cardShape, colors = cardColors) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Nod server", style = MaterialTheme.typography.titleLarge)
+                    Text(home.origin.orEmpty())
+                    if (editing) {
+                        ServerAddress(address, !home.pairing) { address = it }
+                        Text("Only use a trusted server. This sends your existing token to the new address.")
+                        Button({ repository.pair(address) }, enabled = !home.pairing) { Text("Check and save") }
+                    }
+                    TextButton({ editing = !editing }, enabled = !home.pairing) {
+                        Text(if (editing) "Cancel" else "Change server URL")
+                    }
+                    home.pairError?.let { Text(it, color = colors.error) }
+                    OutlinedButton(repository::disconnect, enabled = !home.pairing) { Text("Disconnect", color = colors.error) }
+                }
             }
         }
         item {

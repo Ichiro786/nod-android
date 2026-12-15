@@ -1,71 +1,151 @@
 package io.github.ichiro786.nodandroid.ui.components
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toPath
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
+import io.github.ichiro786.nodandroid.data.NodState
+import io.github.ichiro786.nodandroid.data.NodState.*
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
-enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
-
-private val BodyPink = Color(0xFFFF91AC)
-private val FaceInk = Color(0xFF3B0A1E)
+private val ink = Color(0xFF3B0A1E)
+private val alert = Color(0xFFBA1A1A)
+private val teal = Color(0xFF006A6F)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
-    val label = when (state) {
-        NodState.Idle -> "idle"
-        NodState.Thinking -> "thinking"
-        NodState.Working -> "working"
-        NodState.NeedsYou -> "needs you"
-        NodState.Done -> "done"
-        NodState.Asleep -> "asleep"
-    }
-    val body = MaterialShapes.Cookie9Sided.toPath()
-    Canvas(modifier.size(50.dp).semantics { contentDescription = "Nod, $label" }) {
-        drawIdle(body)
-    }
-}
+internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
+    val label = if (state == NeedsYou) "needs you" else state.name.lowercase()
+    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+    val transition = updateTransition(state, label = "Nod")
+    @Composable
+    fun weight(pose: NodState) = transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = .85f, stiffness = 260f) }, label = pose.name,
+    ) { if (it == pose) 1f else 0f }
 
-private fun DrawScope.drawIdle(body: Path) {
-    val side = size.minDimension
-    val bounds = body.getBounds()
-    val factor = side / maxOf(bounds.width, bounds.height)
-    withTransform({
-        translate(center.x - bounds.center.x * factor, center.y - bounds.center.y * factor)
-        scale(factor, factor, pivot = Offset.Zero)
+    val asleep by weight(Asleep)
+    val waiting by weight(NeedsYou)
+    val thinking by weight(Thinking)
+    val working by weight(Working)
+    val done by weight(Done)
+    val idle by weight(Idle)
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(state, motion) {
+        pop.snapTo(1f)
+        if (motion && state == Done) pop.animateTo(1f, keyframes {
+            durationMillis = 480
+            1.14f at 140
+            .96f at 310
+        })
+    }
+    val clockTransition = rememberInfiniteTransition(label = "Avatar")
+    val clock by clockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 36f,
+        animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
+        label = "Seconds",
+    )
+    val cookie = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided).toPath(0f, Path()) }
+    val morphs = remember {
+        with(MaterialShapes) {
+            listOf(Cookie9Sided, Flower, SoftBurst, Sunny, Cookie9Sided).zipWithNext { a, b -> Morph(a, b) }
+        }
+    }
+    val outline = remember { Path() }
+    Canvas(modifier.size(50.dp).semantics {
+        contentDescription = "Nod, $label"
+        if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
-        drawPath(body, BodyPink)
+        val t = if (motion) clock else 0f
+        val phase = t * (2 * PI / 3.6).toFloat()
+        val wave = sin(phase)
+        val pulse = (1f - cos(phase * 2)) / 2
+        val bounce = pulse * pulse * pulse * waiting
+        val unit = size.minDimension / 100 * pop.value * (1 + idle * .0225f * (1 - cos(phase)))
+        withTransform({
+            translate(center.x, center.y - 5 * bounce * unit)
+            scale(unit, unit, Offset.Zero)
+        }) {
+            val body = if (working > .001f && motion) {
+                val segment = (t / .9f) % 4
+                val index = segment.toInt()
+                val fraction = segment - index
+                morphs[index].toPath(fraction, outline)
+            } else cookie
+            val bounds = body.getBounds()
+            val fit = 94f / maxOf(bounds.width, bounds.height)
+            withTransform({
+                rotate(40 * t * thinking + 6 * wave * working, Offset.Zero)
+                scale(fit, fit, Offset.Zero)
+                translate(-bounds.center.x, -bounds.center.y)
+            }) {
+                drawPath(body, lerp(Color(0xFFFF91AC), Color(0xB3B9A4AA), asleep))
+            }
+
+            val blink = (1 - abs(t % 4 - 3.8f) / .11f).coerceAtLeast(0f) * idle
+            val height = (7 + 3 * waiting - 2 * working - 7 * (asleep + done + blink)).coerceAtLeast(0f)
+            val stroke = Stroke(4f, cap = StrokeCap.Round)
+            fun arc(x: Float, y: Float, half: Float, bend: Float) = Path().apply {
+                moveTo(x - half, y)
+                quadraticTo(x, y + bend, x + half, y)
+            }
+            for (side in listOf(-1f, 1f)) {
+                val x = side * 14 + 4 * thinking * wave
+                val y = -7 - 5 * thinking
+                val width = 4.5f + 2 * waiting
+                if (height > 1) drawOval(ink, Offset(x - width, y - height), Size(2 * width, 2 * height))
+                else drawPath(arc(x, y, 6f, 8 * (asleep - done)), ink, style = stroke)
+                if (waiting > .1f) drawCircle(Color.White, 2.6f * waiting, Offset(x + 2, y - 4))
+            }
+            val mouth = arc(5 * thinking, 9f, 14 - 9 * thinking - 9 * waiting, 18 * idle + 26 * done)
+            drawPath(mouth, ink, style = stroke)
+            if (done > .1f) drawPath(mouth, ink, alpha = done.coerceIn(0f, 1f))
+            if (waiting > .1f) {
+                drawCircle(ink, 7 * waiting, Offset(0f, 12f))
+                val dot = Offset(35f, -35f)
+                drawCircle(Color.White, (13 + 2 * pulse) * waiting, dot)
+                drawCircle(alert, (10 + 2 * pulse) * waiting, dot)
+            }
+            if (asleep > .1f) {
+                val z = Offset(26f + 3 * wave, -42f - 5 * wave)
+                drawPath(Path().apply {
+                    moveTo(z.x, z.y)
+                    relativeLineTo(12f, 0f)
+                    relativeLineTo(-12f, 13f)
+                    relativeLineTo(12f, 0f)
+                }, ink, alpha = asleep.coerceIn(0f, 1f), style = stroke)
+            }
+            if (done > .1f) {
+                fun sparkle(at: Offset, radius: Float) {
+                    rotate(12f, at) {
+                        val r = radius * done
+                        drawLine(teal, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
+                        drawLine(teal, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
+                    }
+                }
+                sparkle(Offset(-35f, -31f), 10f)
+                sparkle(Offset(38f, -23f), 7f)
+            }
+        }
     }
-
-    val origin = center - Offset(side / 2, side / 2)
-    fun point(x: Float, y: Float) = origin + Offset(x * side, y * side)
-
-    val eye = Size(side * 0.09f, side * 0.14f)
-    drawOval(FaceInk, topLeft = point(0.31f, 0.36f), size = eye)
-    drawOval(FaceInk, topLeft = point(0.60f, 0.36f), size = eye)
-
-    val left = point(0.35f, 0.57f)
-    val controlLeft = point(0.41f, 0.72f)
-    val controlRight = point(0.59f, 0.72f)
-    val right = point(0.65f, 0.57f)
-    val smile = Path().apply {
-        moveTo(left.x, left.y)
-        cubicTo(controlLeft.x, controlLeft.y, controlRight.x, controlRight.y, right.x, right.y)
-    }
-    drawPath(smile, FaceInk, style = Stroke(width = side * 0.04f, cap = StrokeCap.Round))
 }

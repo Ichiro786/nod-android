@@ -4,12 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  debug:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -21,8 +22,43 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.2 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v6
+      - run: ./gradlew testDebugUnitTest
+      - name: Build signed release
+        id: release
+        env:
+          NOD_KEYSTORE_BASE64: ${{ secrets.NOD_KEYSTORE_BASE64 }}
+          NOD_KEYSTORE_PASSWORD: ${{ secrets.NOD_KEYSTORE_PASSWORD }}
+          NOD_KEY_ALIAS: ${{ secrets.NOD_KEY_ALIAS }}
+          NOD_KEY_PASSWORD: ${{ secrets.NOD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$NOD_KEYSTORE_BASE64" || -z "$NOD_KEYSTORE_PASSWORD" || -z "$NOD_KEY_ALIAS" || -z "$NOD_KEY_PASSWORD" ]]; then
+            echo "Signing credentials incomplete. Building debug APK instead."
+            exit 0
+          fi
+          umask 077
+          export NOD_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/nod.XXXXXXXX")"
+          trap 'rm -f "$NOD_KEYSTORE_PATH"' EXIT
+          printf '%s' "$NOD_KEYSTORE_BASE64" | base64 --decode > "$NOD_KEYSTORE_PATH"
+          unset NOD_KEYSTORE_BASE64
+          ./gradlew --no-daemon assembleRelease bundleRelease
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.signed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-signed-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - if: steps.release.outputs.signed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-signed-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+      - if: steps.release.outputs.signed != 'true'
+        run: ./gradlew assembleDebug
+      - if: steps.release.outputs.signed != 'true'
+        uses: actions/upload-artifact@v6
         with:
           name: nod-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -29,6 +29,7 @@ import io.github.ichiro786.nodandroid.ui.NodTab
 internal fun FloatingPillNav(
     hazeState: HazeState,
     selectedTab: NodTab?,
+    needsYou: Boolean,
     onSelectTab: (NodTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -61,9 +62,12 @@ internal fun FloatingPillNav(
                 ) {
                     Icon(
                         imageVector = tab.icon,
-                        contentDescription = tab.title,
+                        contentDescription = if (needsYou && tab == NodTab.Chat) "Chat, needs you" else tab.title,
                         tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                     )
+                    if (tab == NodTab.Chat && needsYou) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(9.dp).background(Color(0xFFBA1A1A), CircleShape))
+                    }
                 }
             }
         }

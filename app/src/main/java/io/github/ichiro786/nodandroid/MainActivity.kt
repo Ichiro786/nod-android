@@ -2,6 +2,9 @@ package io.github.ichiro786.nodandroid
 
 import android.graphics.Color
 import android.os.Bundle
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import io.github.ichiro786.nodandroid.data.NodApplication
+import io.github.ichiro786.nodandroid.data.Connection
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,10 +24,24 @@ import java.io.IOException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val nod get() = (application as NodApplication).repository
+
+    override fun onStart() {
+        super.onStart()
+        nod.visible(true)
+    }
+
+    override fun onStop() {
+        nod.visible(false)
+        super.onStop()
+    }
+
     private val repository by lazy { AppearanceRepository(applicationContext.appearanceDataStore) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splash.setKeepOnScreenCondition { nod.home.value.connection == Connection.Loading }
         enableEdgeToEdge()
 
         setContent {
@@ -41,6 +58,7 @@ class MainActivity : ComponentActivity() {
             }
             NodTheme(appearance, dark) {
                 NodApp(
+                    repository = nod,
                     appearance = appearance,
                     onThemeModeChange = { mode -> saveAppearance { repository.setThemeMode(mode) } },
                     onAmoledChange = { enabled -> saveAppearance { repository.setAmoled(enabled) } },
