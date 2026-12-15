@@ -16,30 +16,33 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.ichiro786.nodandroid.R
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 
 private val LightPink = lightColorScheme(
     primary = Color(0xFF8E3B57),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFD9E2),
+    primaryContainer = Color(0xFFFF91AC),
     onPrimaryContainer = Color(0xFF3B0A1E),
     secondary = Color(0xFF74565F),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFFD9E2),
     onSecondaryContainer = Color(0xFF3B0A1E),
-    tertiary = Color(0xFF805338),
+    tertiary = Color(0xFF006A6F),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFDBC7),
-    onTertiaryContainer = Color(0xFF321300),
+    tertiaryContainer = Color(0xFFA6EEF2),
+    onTertiaryContainer = Color(0xFF002022),
+    errorContainer = Color(0xFFFFDAD6),
     background = Color(0xFFFFF8F8),
     onBackground = Color(0xFF22191C),
-    surface = Color(0xFFF6EAEC),
+    surface = Color(0xFFFFF8F8),
     onSurface = Color(0xFF22191C),
     surfaceVariant = Color(0xFFF3DDE1),
     onSurfaceVariant = Color(0xFF534347),
@@ -60,19 +63,20 @@ private val LightPink = lightColorScheme(
 private val DarkPink = darkColorScheme(
     primary = Color(0xFFFFB1C7),
     onPrimary = Color(0xFF56162F),
-    primaryContainer = Color(0xFF712640),
-    onPrimaryContainer = Color(0xFFFFD9E2),
+    primaryContainer = Color(0xFFFF91AC),
+    onPrimaryContainer = Color(0xFF3B0A1E),
     secondary = Color(0xFFE2BDC8),
     onSecondary = Color(0xFF422A33),
     secondaryContainer = Color(0xFF5B3F49),
     onSecondaryContainer = Color(0xFFFFD9E2),
-    tertiary = Color(0xFFF6B995),
-    onTertiary = Color(0xFF4B2711),
-    tertiaryContainer = Color(0xFF653C24),
-    onTertiaryContainer = Color(0xFFFFDBC7),
+    tertiary = Color(0xFF85D4D9),
+    onTertiary = Color(0xFF003739),
+    tertiaryContainer = Color(0xFF004F53),
+    onTertiaryContainer = Color(0xFFA6EEF2),
+    errorContainer = Color(0xFF93000A),
     background = Color(0xFF171214),
     onBackground = Color(0xFFEFDFE2),
-    surface = Color(0xFF241C1F),
+    surface = Color(0xFF171214),
     onSurface = Color(0xFFEFDFE2),
     surfaceVariant = Color(0xFF534347),
     onSurfaceVariant = Color(0xFFD8C1C6),
@@ -91,6 +95,12 @@ private val DarkPink = darkColorScheme(
 )
 
 internal val LocalNodDarkTheme = staticCompositionLocalOf { false }
+internal val NodMono = TextStyle(
+    fontFamily = FontFamily(Font(R.font.geist_mono_variable)),
+    fontSize = 13.sp,
+    lineHeight = 19.sp,
+)
+internal val NodSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -124,6 +134,9 @@ internal fun NodTheme(appearance: Appearance, dark: Boolean, content: @Composabl
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
             shapes = Shapes(
+                extraSmall = RoundedCornerShape(8.dp),
+                small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(16.dp),
                 large = RoundedCornerShape(24.dp),
                 extraLarge = RoundedCornerShape(28.dp),
             ),
@@ -145,16 +158,17 @@ private fun nodTypography(): Typography {
             )
         },
     )
-    val headline = FontFamily(Font(R.font.roboto_flex_headline, weight = FontWeight.ExtraBold))
+    val display = FontFamily(Font(R.font.roboto_flex_headline, weight = FontWeight.ExtraBold))
+    val headline = FontFamily(Font(R.font.roboto_flex_card_headline, weight = FontWeight.Bold))
     return Typography(
-        displayLarge = defaults.displayLarge.copy(fontFamily = headline),
-        displayMedium = defaults.displayMedium.copy(fontFamily = headline),
-        displaySmall = defaults.displaySmall.copy(fontFamily = headline),
-        headlineLarge = defaults.headlineLarge.copy(fontFamily = headline, fontWeight = FontWeight.ExtraBold),
-        headlineMedium = defaults.headlineMedium.copy(fontFamily = headline),
-        headlineSmall = defaults.headlineSmall.copy(fontFamily = headline),
+        displayLarge = defaults.displayLarge.copy(fontFamily = display, fontWeight = FontWeight.ExtraBold),
+        displayMedium = defaults.displayMedium.copy(fontFamily = display, fontWeight = FontWeight.ExtraBold),
+        displaySmall = defaults.displaySmall.copy(fontFamily = display, fontWeight = FontWeight.ExtraBold),
+        headlineLarge = defaults.headlineLarge.copy(fontFamily = display, fontWeight = FontWeight.ExtraBold, fontSize = 36.sp, lineHeight = 40.sp),
+        headlineMedium = defaults.headlineMedium.copy(fontFamily = headline, fontWeight = FontWeight.Bold),
+        headlineSmall = defaults.headlineSmall.copy(fontFamily = headline, fontWeight = FontWeight.Bold),
         titleLarge = defaults.titleLarge.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold),
-        titleMedium = defaults.titleMedium.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold),
+        titleMedium = defaults.titleMedium.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
         titleSmall = defaults.titleSmall.copy(fontFamily = ui),
         bodyLarge = defaults.bodyLarge.copy(fontFamily = ui),
         bodyMedium = defaults.bodyMedium.copy(fontFamily = ui),

@@ -23,7 +23,9 @@ internal data class Home(
     val origin: String? = null,
     val error: String? = null,
     val pairing: Boolean = false,
-    val pairError: String? = null,
+    val pairErrors: PairErrors = PairErrors(),
+    val scanning: Boolean = false,
+    val scanError: String? = null,
     val thread: String = "",
     val cleared: String? = null,
     val messages: List<Message> = emptyList(),
@@ -104,35 +106,48 @@ internal class NodRepository(private val store: PairingStore) {
             try {
                 switch(store.load()?.let(::NodApi))
             } catch (_: Exception) {
-                data = Home(Connection.Unpaired, pairError = "Couldn’t unlock this pairing. Pair again.")
+                data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
         }
     }
 
     fun pair(address: String, token: String? = null) {
         if (data.pairing) return
-        val candidate = Pairing.create(address, token ?: api?.pair?.token.orEmpty())
+        val validation = Pairing.validate(address, token ?: api?.pair?.token.orEmpty())
+        val candidate = validation.pair
         if (candidate == null) {
-            data = data.copy(pairError = "Use an HTTPS address without a path and a valid Nod token (43+ characters).")
+            data = data.copy(pairErrors = validation.errors)
             return
         }
-        data = data.copy(pairing = true, pairError = null)
+        data = data.copy(pairing = true, pairErrors = PairErrors())
         scope.launch {
             val next = NodApi(candidate)
             try {
                 val sessionInfo = next.get<JsonObject>("session")
                 check(sessionInfo["user"] is JsonObject && sessionInfo["settings"] is JsonObject)
             } catch (e: Exception) {
-                data = data.copy(pairing = false, pairError = e.explanation())
+                data = data.copy(pairing = false, pairErrors = pairingProbeError((e as? HttpFailure)?.code))
                 return@launch
             }
             save(next)
         }
     }
 
+    fun clearPairErrors(address: Boolean = true, token: Boolean = true) {
+        val current = data.pairErrors
+        data = data.copy(pairErrors = PairErrors(
+            address = current.address.takeUnless { address },
+            token = current.token.takeUnless { token },
+        ))
+    }
+
+    fun updatePairScan(scanning: Boolean, error: String? = null) {
+        data = data.copy(scanning = scanning, scanError = error)
+    }
+
     fun disconnect() {
         if (data.pairing) return
-        data = data.copy(pairing = true)
+        data = data.copy(pairing = true, pairErrors = PairErrors())
         scope.launch { save(null) }
     }
 
@@ -141,7 +156,7 @@ internal class NodRepository(private val store: PairingStore) {
             store.save(next?.pair)
             switch(next)
         } catch (_: Exception) {
-            data = data.copy(pairing = false, pairError = "Couldn’t update secure storage. Please try again.")
+            data = data.copy(pairing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
         }
     }
 
