@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -94,13 +95,28 @@ internal class NodApi(val pair: Pairing) {
         Request.Builder().url(pair.origin + "/api/events").build(), listener,
     )
 
-    suspend fun request(path: String, body: JsonObject? = null): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(pair.origin + "/api/" + path)
-        if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
-        client.newCall(request.build()).execute().use {
-            if (it.code != 200) throw HttpFailure(it.code)
-            if (it.body?.contentType()?.subtype != "json") throw IOException()
-            it.body!!.string().replace(pair.token, "[redacted]")
+    suspend fun request(
+        path: String,
+        body: JsonObject? = null,
+        method: String = if (body == null) "GET" else "POST",
+    ): String = withContext(Dispatchers.IO) {
+        val requestBody = body?.toString()?.toRequestBody("application/json".toMediaType())
+            ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null
+        val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
+        client.newCall(request.build()).execute().use { response ->
+            val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
+            if (response.code != 200) {
+                if (path == "models/keys" && response.code == 400 && json != null &&
+                    body?.get("provider") == JsonPrimitive("anthropic")
+                ) {
+                    val key = (body?.get("key") as? JsonPrimitive)?.content.orEmpty()
+                    val raw = json.string().replace(pair.token, "[redacted]")
+                    val workspaces = parseModelWorkspaces(if (key.isEmpty()) raw else raw.replace(key, "[redacted]"))
+                    if (workspaces.isNotEmpty()) throw ModelWorkspaceRequired(workspaces)
+                }
+                throw HttpFailure(response.code)
+            }
+            json?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
         }
     }
 

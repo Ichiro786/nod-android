@@ -40,6 +40,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import io.github.ichiro786.nodandroid.ui.components.SetupProgress
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -124,12 +125,18 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
                         color = colors.surfaceContainerLow,
                     ) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             IconButton(::back, enabled = enabled) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
+                            Spacer(Modifier.weight(1f))
+                            Text("Step 1 of 2", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    SetupProgress(1)
                 }
                 Column(
                     Modifier.verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp),
