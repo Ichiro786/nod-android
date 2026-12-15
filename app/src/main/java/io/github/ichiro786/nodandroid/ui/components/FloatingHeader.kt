@@ -1,0 +1,167 @@
+package io.github.ichiro786.nodandroid.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun FloatingHeader(
+    hazeState: HazeState,
+    working: Boolean,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(colors.background, Color.Transparent)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(52.dp)
+                    .frosted(hazeState, CircleShape)
+                    .clickable(role = Role.Button, onClick = {}),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = colors.onSurface)
+            }
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .frosted(hazeState, CircleShape)
+                    .semantics(mergeDescendants = true) { contentDescription = "What Nod is doing" },
+                contentAlignment = Alignment.Center,
+            ) {
+                NodAvatar(if (working) NodState.Working else NodState.Idle)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(52.dp)
+                    .frosted(hazeState, CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .semantics { contentDescription = "Open Settings" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(34.dp)
+                        .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("S", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = working,
+            enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeIn(animationSpec = motion.fastEffectsSpec()),
+            exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeOut(animationSpec = motion.fastEffectsSpec()),
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .heightIn(min = 32.dp)
+                    .frosted(hazeState, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BouncingDots(colors.primary)
+                Text(
+                    text = "Reading Pricing 2027",
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BouncingDots(color: Color) {
+    val animation = rememberInfiniteTransition(label = "Working dots")
+    val offsets = List(3) { index ->
+        animation.animateFloat(
+            initialValue = 0f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 850
+                    1f at 180
+                    0f at 380
+                },
+                initialStartOffset = StartOffset(index * 110),
+            ),
+            label = "Dot ${index + 1}",
+        )
+    }
+    Canvas(Modifier.size(width = 23.dp, height = 14.dp)) {
+        offsets.forEachIndexed { index, offset ->
+            drawCircle(
+                color = color,
+                radius = 2.dp.toPx(),
+                center = Offset((3.dp + 8.dp * index).toPx(), center.y - 4.dp.toPx() * offset.value),
+            )
+        }
+    }
+}
