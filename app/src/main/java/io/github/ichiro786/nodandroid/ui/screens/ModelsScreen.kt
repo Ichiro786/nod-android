@@ -56,7 +56,7 @@ private sealed interface ModelPage {
     data class Pick(val target: ModelTarget) : ModelPage
 }
 
-private sealed interface ModelTarget {
+internal sealed interface ModelTarget {
     data object Chat : ModelTarget
     data object Schedule : ModelTarget
     data class Backup(val index: Int) : ModelTarget
@@ -584,7 +584,7 @@ private fun ProviderChip(label: String, selected: Boolean, enabled: Boolean = tr
 }
 
 @Composable
-private fun ModelPicker(
+internal fun ModelPicker(
     snapshot: ModelsSnapshot,
     target: ModelTarget,
     modifier: Modifier,
@@ -592,10 +592,11 @@ private fun ModelPicker(
     enabled: Boolean,
     onSelect: (ModelSelection) -> Unit,
     onDefault: (Boolean) -> Unit,
+    botChoice: ModelSelection? = null,
 ) {
     var query by remember { mutableStateOf("") }
     val saved = when (target) {
-        ModelTarget.Chat -> snapshot.selection
+        ModelTarget.Chat -> botChoice ?: snapshot.selection
         ModelTarget.Schedule -> snapshot.scheduledSelection
         is ModelTarget.Backup -> snapshot.backups.getOrNull(target.index)
     }

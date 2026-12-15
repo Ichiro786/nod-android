@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 
 internal val wire = Json { ignoreUnknownKeys = true }
 
@@ -81,13 +81,14 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val verificationRequests: List<Verification> = emptyList(),
     val pendingAnswerChoiceMessageIds: List<String>? = null,
     val hiddenMessageIds: List<String> = emptyList(),
+    val bots: List<Bot> = emptyList(),
     val hasEarlierMessages: Boolean = false,
 )
 @Serializable internal data class Verification(val turnId: String, val botId: String? = null)
 @Serializable internal data class Turn(val id: String, val status: String, val botId: String? = null)
 @Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
 @Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
-@Serializable internal data class Work(val kind: String, val id: String)
+@Serializable internal data class Work(val kind: String, val id: String, val title: String = "")
 @Serializable internal data class Message(
     val id: String,
     val role: String,
@@ -105,6 +106,11 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val choiceAnswer: ChoiceAnswer? = null,
     val interaction: Interaction? = null,
     val kind: String? = null,
+    val presentation: JsonElement? = null,
+    val suggestions: Suggestions? = null,
+    val attachments: List<Attachment> = emptyList(),
+    val reaction: String? = null,
+    val snippet: String? = null,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
         openQuestion && it.isNotBlank() && !answer.custom && answer.ids.isNotEmpty()
@@ -114,19 +120,21 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val pending get() = approval?.state == "pending" || openQuestion
     val unsupported get() = kind != null || role !in listOf("user", "assistant")
     val restricted get() = approval?.allowed == false || (role == "assistant" &&
-        sensitive.containsMatchIn(listOf(text, choiceAnswer?.text, answerChoices?.options.orEmpty().joinToString { it.caption }).joinToString(" ")))
+        sensitive.containsMatchIn(listOf(text, snippet, presentation, suggestions, work?.title,
+            attachments.joinToString { it.name }, choiceAnswer?.text, answerChoices?.options.orEmpty().joinToString { it.caption }).joinToString(" ")))
 }
 
 internal val sensitive = Regex(
     """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
 )
+private val omittedRecipients = Regex(""" and \d+ more$""")
+// Empty slugs also identify arbitrary MCP actions and saved sign-ins.
 private val ordinaryActions = mapOf(
     "gmail" to setOf("Send email", "Send an email", "Send a message", "Send message", "Send draft",
         "Reply to thread", "Reply to email", "Create draft", "Delete an email permanently",
         "Delete an unsent draft permanently"),
     "googlecalendar" to setOf("Create event", "Update event", "Delete event", "Patch event", "Remove attendee"),
-    "slack" to setOf("Send message", "Post message", "Send a message", "Post a message"),
-    "" to setOf("Create a schedule", "Change a schedule", "Pause a schedule"),
+    "slack" to setOf("Reply in thread", "Reply to thread", "Send message", "Post message", "Send a message", "Post a message"),
 )
 
 @Serializable internal data class Field(val label: String, val value: String)
@@ -143,8 +151,18 @@ private val ordinaryActions = mapOf(
     val bodyCut: Boolean = false,
 ) {
     // Nod strips the action identifier. Only expose recognizable, complete actions.
-    val allowed get() = id.isNotBlank() && !bodyCut && title in ordinaryActions[slug].orEmpty() &&
-        (app.isBlank() == slug.isEmpty()) &&
+    val allowed get() = id.isNotBlank() && !bodyCut &&
+        fields.orEmpty().none { omittedRecipients.containsMatchIn(it.value) } &&
+        title in ordinaryActions[slug].orEmpty() &&
+        app == when (slug) {
+            "gmail" -> "Gmail"
+            "googlecalendar" -> "Google Calendar"
+            "slack" -> "Slack"
+            else -> ""
+        } &&
+        (slug != "slack" || (!body.isNullOrBlank() && fields.orEmpty().any {
+            it.label == "Channel" && it.value.isNotBlank()
+        })) &&
         !sensitive.containsMatchIn(listOf(title, app, slug, body, decline, cardQuestion, fields).joinToString(" "))
     // Reuse Nod's idempotency key after a lost response, even across a restart.
     fun clientId(messageId: String, approved: Boolean) =
@@ -193,13 +211,13 @@ internal data class Streams(
         val set = ids.toSet()
         return Streams(active - set, (closed.filterNot { it in set } + set).takeLast(512))
     }
-    fun appendFrame(thread: String, events: List<Event>) =
-        events.fold(this) { streams, event -> streams.append(thread, event) }
+    fun appendFrame(thread: String, events: List<Event>, botId: String? = null) =
+        events.fold(this) { streams, event -> streams.append(thread, event, botId) }
 
-    fun append(thread: String, event: Event): Streams {
+    fun append(thread: String, event: Event, botId: String? = null): Streams {
         val id = event.streamId?.ifBlank { null } ?: "turn:${event.turnId}"
         val prior = active[id]
-        if (event.turnId.isBlank() || (event.threadId.isNotEmpty() && thread != event.threadId) || event.botId != null || id in closed ||
+        if (event.turnId.isBlank() || (event.threadId.isNotEmpty() && thread != event.threadId) || event.botId != botId || id in closed ||
             (prior != null && prior.turn != event.turnId)) return this
         if (event.done) return retire(listOf(id))
         if (event.text.isEmpty()) return this
@@ -219,9 +237,10 @@ internal data class Streams(
 }
 @Serializable internal data class Schedule(
     val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
-    val lastRun: Run? = null, val botId: String? = null,
+    val lastRun: Run? = null, val botId: String? = null, val prompt: String = "",
 )
 @Serializable internal data class Run(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
+    val messageId: String? = null, val messageText: String? = null, val title: String = "",
 )
 @Serializable internal data class Runs(val runs: List<Run>)

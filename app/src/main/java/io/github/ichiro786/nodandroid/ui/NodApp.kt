@@ -85,6 +85,7 @@ internal fun NodApp(
     val working = home.state == NodState.Thinking || home.state == NodState.Working
     var schedule by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
     fun switchTab(tab: NodTab) {
         if (nav.currentDestination?.hasRoute(tab.route::class) == true) return
@@ -127,7 +128,10 @@ internal fun NodApp(
             ) {
                 NavHost(navController = nav, startDestination = NodRoute.Chat) {
                     composable<NodRoute.Chat> {
-                        ChatScreen(home, repository, padding, schedule) { schedule = false }
+                        key(currentModels, home.botId, home.thread) {
+                            ChatScreen(home, repository, padding, schedule, { schedule = false },
+                                { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" })
+                        }
                     }
                     composable<NodRoute.Tasks> {
                         ListScreen(NodTab.Tasks, home, repository, padding) {
@@ -169,12 +173,22 @@ internal fun NodApp(
                 FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                listOf("Chats", "Search chat").forEach { action ->
+                    DropdownMenuItem(text = { Text(action) }, onClick = {
+                        menu = false
+                        switchTab(NodTab.Chat)
+                        chatPanel = action
+                    })
+                }
                 NodTab.entries.forEach { tab ->
                     DropdownMenuItem(text = { Text(tab.title) }, onClick = {
                         menu = false
                         switchTab(tab)
                     })
                 }
+            }
+            chatPanel?.let { action ->
+                ChatPanel(action, home, repository, modelState.snapshot) { chatPanel = null }
             }
             home.error?.takeUnless { inModels }?.let { error ->
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = safe.calculateTopPadding() + topSpace)

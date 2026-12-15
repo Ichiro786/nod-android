@@ -1,18 +1,23 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -26,8 +31,10 @@ internal const val desktop = "Finish this on your computer"
 private const val unsupportedMessage = "Open this on your computer"
 
 @Composable
-internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, schedule: Boolean, consumed: () -> Unit) {
+internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, schedule: Boolean,
+    consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit) {
     val list = rememberLazyListState()
+    val haze = rememberHazeState()
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var reply by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -54,9 +61,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         }
     }
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val messages = (home.messages + home.outgoing).asReversed()
+    val brief = home.briefSchedules().firstOrNull()
+    val deliveries = remember(home.schedules, home.runs, home.firstBriefIds, home.botId) { home.briefMessages() + home.firstBriefIds }
+    val run = brief?.let { schedule -> schedule.lastRun ?: home.runs.find { it.scheduleId == schedule.id } }
+    var mediaBusy by remember { mutableStateOf(false) }
+    val textEnabled = home.canSend && !mediaBusy
+    fun suggest(value: String) {
+        if (!repository.safeInput(value)) return
+        draft = TextFieldValue(value, TextRange(value.length))
+        reply = null
+        focus.requestFocus()
+        keyboard?.show()
+    }
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
+            Modifier.weight(1f).fillMaxWidth().hazeSource(haze), state = list, reverseLayout = true,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
@@ -65,33 +86,87 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 if (stream.turn in home.verification || sensitive.containsMatchIn(stream.text)) Notice(desktop)
                 else ReplyText(stream.text)
             }
-            items((home.messages + home.outgoing).asReversed(), key = { it.id }) { message ->
+            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 Column(Modifier.fillMaxWidth().animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val date = message.dateLabel()
+                    if (date != null && date != messages.getOrNull(index + 1)?.dateLabel()) {
+                        Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
+                            color = colors.surfaceContainer) {
+                            Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                     when {
                         message.turnId in home.verification || message.restricted -> Notice(desktop)
                         message.unsupported -> Notice(unsupportedMessage)
+                        home.verification.isNotEmpty() && message.approval != null -> Notice(desktop)
                         message.approval != null -> ApprovalCard(message, home, repository)
                         message.role == "user" -> {
-                            Surface(Modifier.align(Alignment.End).fillMaxWidth(.86f), shape = MaterialTheme.shapes.large,
+                            Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f), shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
                                 color = colors.primary) {
-                                Text((message.displayText ?: message.text).ifBlank { unsupportedMessage }, Modifier.padding(16.dp))
+                                val lines = message.attachments.map { it.name } + (message.displayText ?: message.text)
+                                Text(lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { unsupportedMessage }, Modifier.padding(16.dp))
                             }
                             if (message.id in home.failedSends) {
                                 Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                TextButton({ repository.send(message.text, message.replyToMessageId, message.id) },
+                                TextButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments) },
                                     enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                             } else if (message.id in home.submitting) {
                                 Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                             }
                         }
                         else -> {
-                            if (message.text.isNotBlank()) ReplyText(message.text)
-                            else if (message.answerChoices == null) Notice(unsupportedMessage)
-                            if (message.answerChoices != null) ChoicesCard(message, home, repository)
-                            else if (message.text.isNotBlank()) {
-                                TextButton({ reply = message.id; focus.requestFocus() }, enabled = home.canSend) { Text("Reply") }
+                            val card = remember(message) { message.card() }
+                            val content: @Composable () -> Unit = {
+                                val text = message.text.ifBlank { message.suggestions?.intro.orEmpty() }
+                                if (text.isNotBlank()) ReplyText(text)
+                                if (card != null) Presentation(card, repository)
+                                message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
+                                if (text.isBlank() && card == null && message.answerChoices == null &&
+                                    message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
+                                if (message.answerChoices != null) ChoicesCard(message, home, repository)
+                                val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
+                                    if (message.id in deliveries && message.answerChoices == null)
+                                        listOf(Suggestion("What’s urgent?"), Suggestion("Plan my day"))
+                                    else emptyList()
+                                }
+                                SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
+                            }
+                            var actions by remember(message.id) { mutableStateOf(false) }
+                            val canReply = message.answerChoices == null && !message.pending
+                            Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
+                                if (message.id in deliveries) Brief(message.createdAt) { content() }
+                                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NodAvatar(NodState.Idle, Modifier.size(28.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+                                }
+                            }
+                            if (canReply && (actions || message.reaction != null)) {
+                                Row(Modifier.padding(start = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton({ reply = message.id; focus.requestFocus() }, enabled = textEnabled) { Text("Reply") }
+                                    (listOf("👍", "❤️", "👎") + listOfNotNull(message.reaction)).distinct().forEach { emoji ->
+                                        IconToggleButton(message.reaction == emoji, { repository.react(message, emoji) },
+                                            enabled = home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
+                                            val active = message.reaction == emoji
+                                            Surface(shape = MaterialTheme.shapes.medium,
+                                                color = if (active) colors.secondaryContainer else colors.surface) {
+                                                Text(emoji, Modifier.padding(6.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                                ProgressOrError(home, "react:${message.id}")
                             }
                         }
+                    }
+                }
+            }
+            if (brief != null && messages.none { it.id == run?.messageId }) item {
+                Brief(run?.createdAt) {
+                    val preview = run?.messageText ?: run?.messagePreview
+                    when {
+                        preview.isNullOrBlank() -> Text(if (brief.enabled) "No brief posted yet." else "This brief is paused.")
+                        sensitive.containsMatchIn(preview) || home.verification.isNotEmpty() -> Notice(desktop)
+                        else -> ReplyText(preview)
                     }
                 }
             }
@@ -100,37 +175,69 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     Text(if (home.paging) "Loading…" else "Load earlier messages")
                 }
             }
-            if (home.messages.isEmpty() && home.outgoing.isEmpty() && home.verification.isEmpty()) item {
+            if (messages.isEmpty() && home.verification.isEmpty() && brief == null) item {
                 Text(if (home.online) "What can I help with?" else "Connecting to Nod…",
                     color = colors.onBackground, style = MaterialTheme.typography.headlineLarge)
+                if (home.online) {
+                    Text(if ("Scheduled" in home.listErrors) "Couldn’t load schedules." else "No morning brief yet.")
+                    SuggestionsRow(listOf(Suggestion("Plan my day"), Suggestion("What needs my attention?")), textEnabled && draft.text.isBlank(), ::suggest)
+                }
+            }
+        }
+        home.bot?.let { bot ->
+            TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
+        }
+        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered }
+        if (home.working || home.needsYou) {
+            val running = maxOf(home.tasks.count { it.status == "working" }, home.turns.size, if (home.working) 1 else 0)
+            val waiting = maxOf(home.tasks.count { it.status == "needs_you" }, messages.count { it.pending }, home.verification.size,
+                if (home.needsYou) 1 else 0)
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Row(Modifier.frosted(haze, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChatMark()
+                    Text(listOfNotNull("$running running".takeIf { running > 0 }, "$waiting ${if (waiting == 1) "needs" else "need"} you".takeIf { waiting > 0 })
+                        .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
+                    if (home.working) TextButton(repository::stop, enabled = home.online && "stop" !in home.submitting,
+                        contentPadding = PaddingValues(4.dp)) { Text("Stop") }
+                    Button({
+                        if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
+                        else if (pending >= 0) scope.launch { list.animateScrollToItem(home.streams.active.size + pending) }
+                        else tasks()
+                    }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                        Text("Review")
+                    }
+                }
             }
         }
         if (reply != null) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Replying to Nod", Modifier.weight(1f), color = colors.onSurfaceVariant)
+                Text("Replying to ${home.bot?.name ?: "Nod"}", Modifier.weight(1f), color = colors.onSurfaceVariant)
                 TextButton({ reply = null }) { Text("Cancel") }
             }
         }
         home.failures["stop"]?.let { Text(it, color = colors.error) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextField(
-                draft, { if (repository.safeInput(it.text)) draft = it },
-                Modifier.weight(1f).focusRequester(focus), shape = MaterialTheme.shapes.extraLarge,
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
-                placeholder = { Text("Message Nod…") }, maxLines = 5, enabled = home.canSend,
-            )
-            if (home.working) {
-                FilledTonalButton(repository::stop, enabled = home.online && "stop" !in home.submitting) { Text("Stop") }
-            }
-            FilledIconButton({
-                if (repository.send(draft.text, reply)) {
-                    draft = TextFieldValue()
-                    reply = null
+        ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it }) {
+            draft = TextFieldValue()
+            reply = null
+        }
+    }
+}
+
+@Composable
+private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, suggest: (String) -> Unit) {
+    if (suggestions.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        suggestions.forEachIndexed { index, suggestion ->
+            val value = suggestion.request?.takeIf { it.isNotBlank() } ?: suggestion.title
+            if (!sensitive.containsMatchIn(value) && !sensitive.containsMatchIn(suggestion.title)) {
+                if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
+                    Text(suggestion.title)
+                } else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.extraSmall) {
+                    Text(suggestion.title)
                 }
-            }, Modifier.size(48.dp), enabled = home.canSend && draft.text.isNotBlank()) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Send message")
             }
         }
     }
@@ -147,37 +254,6 @@ private fun ReplyText(text: String) {
 private fun Notice(text: String) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Text(text, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
-private fun ApprovalCard(message: Message, home: Home, repository: NodRepository) {
-    val approval = message.approval ?: return
-    val id = message.id
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(approval.app.ifBlank { "Nod" }, color = MaterialTheme.colorScheme.primary)
-            Text(approval.title, style = MaterialTheme.typography.headlineMedium)
-            approval.cardQuestion?.let { Text(it) }
-            approval.fields?.forEach { Text("${it.label}  ${it.value}") }
-            approval.body?.let { Text(it) }
-            when {
-                approval.state != "pending" -> Text(when (approval.state) {
-                    "working", "done" -> "Approved · ${approval.state}"
-                    "declined" -> "Declined"
-                    "expired" -> "Expired"
-                    else -> unsupportedMessage
-                })
-                id in home.answered -> Text("Answered · ${home.answered[id]}")
-                home.verification.isNotEmpty() -> Text(desktop)
-                else -> {
-                    val enabled = home.canAnswer(message)
-                    Button({ repository.approve(id, true) }, Modifier.fillMaxWidth(), enabled) { Text("Approve") }
-                    OutlinedButton({ repository.approve(id, false) }, Modifier.fillMaxWidth(), enabled) { Text("Decline") }
-                    ProgressOrError(home, id)
-                }
-            }
-        }
     }
 }
 
@@ -225,7 +301,7 @@ private fun ChoicesCard(message: Message, home: Home, repository: NodRepository)
 }
 
 @Composable
-private fun ProgressOrError(home: Home, id: String) {
+internal fun ProgressOrError(home: Home, id: String) {
     if (id in home.submitting) LinearProgressIndicator(Modifier.fillMaxWidth())
     home.failures[id]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
