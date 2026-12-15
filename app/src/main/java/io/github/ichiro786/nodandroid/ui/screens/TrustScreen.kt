@@ -69,7 +69,7 @@ internal fun TrustScreen(padding: PaddingValues, openSettings: () -> Unit, openA
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                 Column {
-                    SettingsRow("Activity", "See Nod’s latest steps.", Icons.Default.Info, openActivity)
+                    SettingsRow("Activity", "Spending, actions and trust statements", Icons.Default.Info, openActivity)
                     HorizontalDivider(color = colors.background, thickness = 2.dp)
                     SettingsRow("Settings", "Server and appearance", Icons.Default.Settings, openSettings)
                 }

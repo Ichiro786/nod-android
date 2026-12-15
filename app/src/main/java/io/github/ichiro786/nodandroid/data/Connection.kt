@@ -198,5 +198,16 @@ internal class NodApi(val pair: Pairing) {
         }
     }
 
+    suspend fun exportActivity(path: String, file: File) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(pair.origin + "/api/" + path).build()
+        client.newCall(request).execute().use { response ->
+            if (response.code != 200) throw HttpFailure(response.code)
+            val body = response.body?.takeIf { it.contentType()?.subtype == "csv" } ?: throw IOException()
+            val limit = 16L * 1024 * 1024
+            if (body.source().request(limit + 1)) throw HttpFailure(413)
+            file.writeText(body.source().readUtf8().replace(pair.token, "[redacted]"), Charsets.UTF_8)
+        }
+    }
+
     suspend inline fun <reified T> get(path: String): T = wire.decodeFromString(request(path))
 }

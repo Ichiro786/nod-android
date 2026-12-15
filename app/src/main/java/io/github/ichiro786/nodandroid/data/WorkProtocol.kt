@@ -1,0 +1,195 @@
+package io.github.ichiro786.nodandroid.data
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+@Serializable internal data class TaskRecord(val task: Task, val events: List<TaskEvent> = emptyList())
+@Serializable internal data class TaskEvent(val id: String, val type: String, val summary: String, val site: String? = null, val createdAt: String)
+@Serializable internal data class TaskWait(val who: String, val via: String)
+@Serializable internal data class TaskCommands(val commands: List<WorkCommand>)
+@Serializable internal data class WorkCommand(
+    val id: String, val command: String, val state: String, val exitCode: Int? = null, val output: String? = null,
+)
+@Serializable internal data class WorkUsage(val tasks: Map<String, WorkCost> = emptyMap())
+@Serializable internal data class WorkCost(val agentUsd: Double = 0.0, val otherUsd: Double = 0.0) {
+    val total get() = agentUsd + otherUsd
+}
+
+@Serializable internal data class ActiveRun(val turnId: String, val status: String)
+@Serializable internal data class SchedulePreview(val nextRun: String? = null)
+@Serializable internal data class ScheduleIdeas(val ideas: List<ScheduleIdea>)
+@Serializable internal data class ScheduleIdea(val title: String, @kotlinx.serialization.SerialName("when") val timingLabel: String,
+    val app: String? = null, val sensitive: Boolean = false,
+)
+
+internal enum class Frequency { Once, Daily, Weekdays, Weekends, Weekly, Monthly, Custom }
+
+internal data class ScheduleTiming(
+    val frequency: Frequency = Frequency.Daily,
+    val time: String = "09:00",
+    val zone: String = ZoneId.systemDefault().id,
+    val date: String = "",
+    val day: String = "1",
+    val cron: String = "",
+) {
+    private fun timeZone() = runCatching { ZoneId.of(zone.trim()) }.getOrNull()
+        ?.takeIf { it.id in ZoneId.getAvailableZoneIds() || it.id == "UTC" }
+    private fun clock() = time.takeIf { it.matches(Regex("[0-9]{2}:[0-9]{2}")) }
+        ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+
+    fun fields(now: Instant): JsonObject? {
+        val zoneId = timeZone() ?: return null
+        val once = frequency == Frequency.Once
+        val at = if (once) occurrence(zoneId, requireFuture = now) ?: return null else null
+        val expression = if (once) null else cronExpression() ?: return null
+        return buildJsonObject {
+            put("kind", if (once) "once" else "recurring")
+            put("runAt", at?.toString())
+            put("cron", expression)
+            put("timeZone", zoneId.id)
+        }
+    }
+
+    private fun cronExpression(): String? {
+        if (frequency == Frequency.Custom) return cron.trim().takeIf { it.split(Regex("\\s+")).size == 5 }
+        val clock = clock() ?: return null
+        val days = when (frequency) {
+            Frequency.Daily -> "* * *"
+            Frequency.Weekdays -> "* * 1-5"
+            Frequency.Weekends -> "* * 0,6"
+            Frequency.Weekly -> "* * ${day.toIntOrNull()?.takeIf { it in 0..6 } ?: return null}"
+            Frequency.Monthly -> "${day.toIntOrNull()?.takeIf { it in 1..31 } ?: return null} * *"
+            else -> return null
+        }
+        return "${clock.minute} ${clock.hour} $days"
+    }
+
+    private fun occurrence(zoneId: ZoneId, requireFuture: Instant): Instant? {
+        val clock = clock() ?: return null
+        val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
+        val local = day.atTime(clock)
+        val offset = zoneId.rules.getValidOffsets(local).singleOrNull() ?: return null
+        return local.toInstant(offset).takeIf { it > requireFuture }
+    }
+
+    fun estimate(now: Instant): Instant? {
+        val zoneId = timeZone() ?: return null
+        if (frequency == Frequency.Once) return occurrence(zoneId, now)
+        if (frequency == Frequency.Custom || cronExpression() == null) return null
+        val clock = clock() ?: return null
+        val today = ZonedDateTime.ofInstant(now, zoneId).toLocalDate()
+        return (0L..62L).asSequence().map(today::plusDays).filter {
+            when (frequency) {
+                Frequency.Weekdays -> it.dayOfWeek.value <= 5
+                Frequency.Weekends -> it.dayOfWeek.value >= 6
+                Frequency.Weekly -> it.dayOfWeek.value % 7 == day.toIntOrNull()
+                Frequency.Monthly -> it.dayOfMonth == day.toIntOrNull()
+                else -> true
+            }
+        }.mapNotNull {
+            val local = it.atTime(clock)
+            zoneId.rules.getValidOffsets(local).firstOrNull()?.let(local::toInstant)
+        }.firstOrNull { it > now }
+    }
+}
+
+internal fun Schedule.timing(): ScheduleTiming {
+    val at = runCatching { Instant.parse(checkNotNull(runAt)).atZone(ZoneId.of(timeZone)) }.getOrNull()
+    if (kind == "once") return ScheduleTiming(
+        Frequency.Once, at?.toLocalTime()?.toString()?.take(5) ?: "09:00", timeZone,
+        at?.toLocalDate()?.toString().orEmpty(),
+    )
+    val parts = cron.orEmpty().trim().split(Regex("\\s+"))
+    val minute = parts.getOrNull(0)?.toIntOrNull()
+    val hour = parts.getOrNull(1)?.toIntOrNull()
+    if (parts.size != 5 || minute !in 0..59 || hour !in 0..23 || parts[3] != "*") {
+        return ScheduleTiming(Frequency.Custom, zone = timeZone, cron = cron.orEmpty())
+    }
+    val (monthDay, weekday) = parts[2] to parts[4]
+    val frequency = when {
+        monthDay != "*" -> if (monthDay.toIntOrNull() in 1..31 && weekday == "*") Frequency.Monthly else Frequency.Custom
+        weekday == "*" -> Frequency.Daily
+        weekday == "1-5" -> Frequency.Weekdays
+        weekday in setOf("0,6", "6,0", "6-7") -> Frequency.Weekends
+        weekday.toIntOrNull() in 0..7 -> Frequency.Weekly
+        else -> Frequency.Custom
+    }
+    return ScheduleTiming(
+        frequency, LocalTime.of(checkNotNull(hour), checkNotNull(minute)).toString(), timeZone,
+        day = when (frequency) {
+            Frequency.Weekly -> (weekday.toInt() % 7).toString()
+            Frequency.Monthly -> monthDay
+            else -> "1"
+        }, cron = cron.orEmpty(),
+    )
+}
+
+internal fun scheduleBody(title: String, prompt: String, saved: Schedule?, timing: ScheduleTiming, now: Instant, botId: String? = null): JsonObject? {
+    if (title.isBlank() || prompt.isBlank() || (saved != null && saved.revision == null)) return null
+    val original = saved?.timing()
+    val comparable = timing.fields(Instant.MIN)
+    val sameTiming = original == timing || (comparable != null && comparable == original?.fields(Instant.MIN))
+    val fields = if (sameTiming) null else timing.fields(now) ?: return null
+    val body = buildJsonObject {
+        if (saved?.title != title.trim()) put("title", title.trim())
+        if (saved?.prompt != prompt.trim()) put("prompt", prompt.trim())
+        fields?.forEach { (key, value) -> put(key, value) }
+    }
+    if (body.isEmpty()) return null
+    return buildJsonObject {
+        body.forEach { (key, value) -> put(key, value) }
+        if (saved != null) put("expectedRevision", saved.revision)
+        else botId?.let { put("botId", it) }
+    }
+}
+
+internal enum class ActivityFilter(val label: String) { All("All"), Apps("App actions"), SignIns("Sign-ins"), Cards("Card uses") }
+@Serializable internal data class LedgerCursor(val at: String, val id: String)
+@Serializable internal data class TrustView(
+    val month: SpendMonth, val limit: SpendLimit? = null, val taskUsd: Double? = null,
+    val preparation: PreparationLimit? = null, val entries: List<LedgerEntry> = emptyList(), val next: LedgerCursor? = null,
+)
+@Serializable internal data class SpendMonth(
+    val spentUsd: Double, val forecastUsd: Double? = null, val planUsage: Boolean = false, val unpriced: Boolean = false,
+)
+@Serializable internal data class SpendLimit(val monthlyUsd: Double, val reached: Boolean = false)
+@Serializable internal data class PreparationLimit(val monthlyUsd: Double, val spentUsd: Double = 0.0)
+@Serializable internal data class LedgerPage(val entries: List<LedgerEntry>, val next: LedgerCursor? = null)
+@Serializable internal data class LedgerEntry(
+    val id: String, val at: String, val title: String, val source: String, val costUsd: Double? = null,
+    val actions: List<LedgerAction> = emptyList(), val error: String? = null, val pricing: String? = null,
+)
+@Serializable internal data class LedgerAction(val label: String, val target: String? = null, val because: LedgerReason? = null)
+@Serializable internal data class LedgerReason(val kind: String, val text: String? = null, val whole: Boolean = false)
+@Serializable internal data class LedgerCommand(val command: WorkCommand)
+@Serializable internal data class LedgerSteps(val steps: List<LedgerStep>, val total: Int)
+@Serializable internal data class LedgerStep(
+    val at: String, val kind: String, val title: String, val detail: String? = null,
+    val because: LedgerReason? = null, val costUsd: Double? = null, val failed: Boolean = false, val command: WorkCommand? = null,
+)
+@Serializable internal data class VaultPage(val entries: List<VaultUse>, val next: LedgerCursor? = null)
+@Serializable internal data class VaultUse(
+    val id: String, val at: String, val action: String, val origin: String, val task: String, val reason: String,
+    val itemKind: String? = null, val amount: VaultAmount? = null, val because: LedgerReason? = null,
+) {
+    val filter get() = when (action) {
+        "card" -> ActivityFilter.Cards
+        "sign_in", "session", "code" -> ActivityFilter.SignIns
+        else -> ActivityFilter.All
+    }
+}
+@Serializable internal data class VaultAmount(val minor: Long, val currency: String)
+
+internal fun limitValue(raw: String): JsonElement? {
+    if (raw.isBlank()) return JsonNull
+    val amount = raw.trim().toBigDecimalOrNull()?.stripTrailingZeros() ?: return null
+    if (amount < java.math.BigDecimal.ONE || amount.scale() > 2 || amount.toDouble() > 90_071_992_547_409.91) return null
+    val dollars = amount.toDouble()
+    if (java.math.BigDecimal.valueOf(dollars).compareTo(amount) != 0) return null
+    return JsonPrimitive(dollars)
+}

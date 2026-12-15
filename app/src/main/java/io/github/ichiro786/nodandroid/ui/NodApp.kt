@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -42,6 +43,7 @@ import kotlinx.serialization.Serializable
 internal sealed interface NodRoute {
     @Serializable data object Chat : NodRoute
     @Serializable data object Tasks : NodRoute
+    @Serializable data class TaskDetail(val id: String) : NodRoute
     @Serializable data object Activity : NodRoute
     @Serializable data object Trust : NodRoute
     @Serializable data object Settings : NodRoute
@@ -71,6 +73,7 @@ internal fun NodApp(
         return
     }
     val models = repository.models ?: return
+    val work = repository.work ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
         key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
@@ -79,11 +82,12 @@ internal fun NodApp(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val selected = NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
+    val inTask = entry?.destination?.hasRoute<NodRoute.TaskDetail>() == true
     val settings = entry?.destination?.hasRoute<NodRoute.Settings>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
-    var schedule by rememberSaveable { mutableStateOf(false) }
+    var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
@@ -93,6 +97,12 @@ internal fun NodApp(
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+    val prefill: (String) -> Unit = { text ->
+        if (repository.safeInput(text)) {
+            chatPrefill = text
+            switchTab(NodTab.Chat)
         }
     }
     val safe = WindowInsets.safeDrawing.asPaddingValues()
@@ -105,13 +115,15 @@ internal fun NodApp(
     // Destination content reads current state even when NavHost keeps the same graph.
     val currentAppearance by rememberUpdatedState(appearance)
     val currentModels by rememberUpdatedState(models)
+    val currentWork by rememberUpdatedState(work)
+    val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
     val padding by rememberUpdatedState(
         PaddingValues(
             start = safe.calculateStartPadding(layoutDirection) + 16.dp,
             top = safe.calculateTopPadding() + topSpace + if (home.error != null) 72.dp else 0.dp,
             end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + if (settings) 16.dp else 84.dp,
+            bottom = safe.calculateBottomPadding() + if (settings || inTask) 16.dp else 84.dp,
         ),
     )
 
@@ -120,7 +132,9 @@ internal fun NodApp(
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val tasksHaveRoom = maxWidth - safe.calculateStartPadding(layoutDirection) - safe.calculateEndPadding(layoutDirection) >= 350.dp
+            val currentTasksHaveRoom by rememberUpdatedState(tasksHaveRoom)
             val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
             Box(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
@@ -129,17 +143,25 @@ internal fun NodApp(
                 NavHost(navController = nav, startDestination = NodRoute.Chat) {
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
-                            ChatScreen(home, repository, padding, schedule, { schedule = false },
+                            ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" })
                         }
                     }
                     composable<NodRoute.Tasks> {
-                        ListScreen(NodTab.Tasks, home, repository, padding) {
-                            schedule = true
-                            switchTab(NodTab.Chat)
+                        key(currentWork, home.botId) {
+                            TasksScreen(home, repository, currentWork, padding, currentTasksHaveRoom,
+                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill)
                         }
                     }
-                    composable<NodRoute.Activity> { ListScreen(NodTab.Activity, home, repository, padding) }
+                    composable<NodRoute.TaskDetail> { detail ->
+                        key(currentWork, home.botId) {
+                            TaskDetailScreen(detail.toRoute<NodRoute.TaskDetail>().id, home, repository, currentWork,
+                                currentModels, currentModelState, padding, currentPrefill)
+                        }
+                    }
+                    composable<NodRoute.Activity> {
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
+                    }
                     composable<NodRoute.Trust> {
                         TrustScreen(padding, openSettings) { switchTab(NodTab.Activity) }
                     }
@@ -157,6 +179,7 @@ internal fun NodApp(
                                 it.describe(it.selection) ?: "No chat model selected"
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
+                            onOpenSpending = { switchTab(NodTab.Activity) },
                         )
                     }
                     composable<NodRoute.Models> {
@@ -170,7 +193,8 @@ internal fun NodApp(
             if (settings) {
                 SettingsHeader(haze, onBack = { nav.popBackStack() })
             } else if (!inModels) {
-                FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter))
+                FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter),
+                    onBack = if (inTask) ({ nav.popBackStack() }) else null)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 listOf("Chats", "Search chat").forEach { action ->
@@ -200,13 +224,14 @@ internal fun NodApp(
                     }
                 }
             }
-            if (!settings && !inModels) FloatingPillNav(
+            if (!settings && !inModels && !inTask) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,
                 onSelectTab = ::switchTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(x = if (selected == NodTab.Tasks && tasksHaveRoom) (-36).dp else 0.dp)
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     )

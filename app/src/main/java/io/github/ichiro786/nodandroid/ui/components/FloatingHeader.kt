@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -59,6 +60,7 @@ internal fun FloatingHeader(
     onMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -78,10 +80,14 @@ internal fun FloatingHeader(
                     .align(Alignment.CenterStart)
                     .size(52.dp)
                     .frosted(hazeState, CircleShape)
-                    .clickable(role = Role.Button, onClick = onMenu),
+                    .clickable(role = Role.Button, onClick = onBack ?: onMenu),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.Menu, contentDescription = "Open menu", tint = colors.onSurface)
+                Icon(
+                    if (onBack == null) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = if (onBack == null) "Open menu" else "Back",
+                    tint = colors.onSurface,
+                )
             }
             Box(
                 modifier = Modifier

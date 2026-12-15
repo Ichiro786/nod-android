@@ -37,6 +37,7 @@ internal data class Home(
     val verification: Set<String> = emptySet(),
     val tasks: List<Task> = emptyList(),
     val schedules: List<Schedule> = emptyList(),
+    val startingSchedules: Set<String> = emptySet(),
     val firstBriefIds: Set<String> = emptySet(),
     val runs: List<Run> = emptyList(),
     val activity: List<Step> = emptyList(),
@@ -46,6 +47,7 @@ internal data class Home(
     val earlier: Boolean = false,
     val paging: Boolean = false,
     val refreshing: Boolean = false,
+    val refreshCount: Int = 0,
     val listErrors: Set<String> = emptySet(),
     val submitting: Set<String> = emptySet(),
     val answered: Map<String, String> = emptyMap(),
@@ -98,6 +100,8 @@ internal class NodRepository(private val store: PairingStore) {
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
+    var work: WorkRepository? = null
+        private set
     var models: ModelsRepository? = null
         private set
     private var foreground = false
@@ -170,6 +174,11 @@ internal class NodRepository(private val store: PairingStore) {
         session.cancel()
         session = MainScope()
         api = next
+        work = next?.let { client ->
+            WorkRepository(client, { if (api === client) refresh() }, { id ->
+                if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
+            })
+        }
         models = next?.let { ModelsRepository(it, session, newPairing) }
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin)
@@ -290,8 +299,9 @@ internal class NodRepository(private val store: PairingStore) {
                             data = data.copy(tasks = items)
                         } }
                         launch { loadList("Scheduled") {
+                            val observedStarts = data.startingSchedules
                             val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
-                            data = data.copy(schedules = items)
+                            data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
                             val ids = items.map { it.id }.toSet()
                             val runs = client.get<Runs>("schedule-runs?limit=100").runs
                             // The onboarding brief is hidden from /schedules. Match its delivery only
@@ -305,7 +315,7 @@ internal class NodRepository(private val store: PairingStore) {
                     ensureActive()
                     offline(e)
                 }
-                data = data.copy(refreshing = false)
+                data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)
             } while (again)
         }
     }

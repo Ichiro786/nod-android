@@ -66,6 +66,7 @@ internal fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     modelSummary: String?,
     onOpenModels: () -> Unit,
+    onOpenSpending: () -> Unit,
 ) {
     var editing by remember(home.origin) { mutableStateOf(false) }
     var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
@@ -143,6 +144,8 @@ internal fun SettingsScreen(
                 SettingsRow("Region, clock and time zone", "Planned for Phase 6.", Icons.Default.Info)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Apps and channels", "Planned for Phase 4.", Icons.Default.Info)
+                HorizontalDivider(color = colors.background, thickness = 2.dp)
+                SettingsRow("Spending", "Model usage and spending limits", Icons.Default.Info, onOpenSpending)
             }
         }
         futureSections.forEach { (section, rows) ->

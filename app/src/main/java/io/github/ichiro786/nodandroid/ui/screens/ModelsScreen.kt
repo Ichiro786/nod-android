@@ -593,21 +593,22 @@ internal fun ModelPicker(
     onSelect: (ModelSelection) -> Unit,
     onDefault: (Boolean) -> Unit,
     botChoice: ModelSelection? = null,
+    taskPicker: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     val saved = when (target) {
-        ModelTarget.Chat -> botChoice ?: snapshot.selection
+        ModelTarget.Chat -> if (taskPicker) botChoice else botChoice ?: snapshot.selection
         ModelTarget.Schedule -> snapshot.scheduledSelection
         is ModelTarget.Backup -> snapshot.backups.getOrNull(target.index)
     }
     val title = when (target) {
-        ModelTarget.Chat -> "Chat model"
+        ModelTarget.Chat -> if (taskPicker) "Connected models" else "Chat model"
         ModelTarget.Schedule -> "Schedules and preparation"
         is ModelTarget.Backup -> "Backup model ${target.index + 1}"
     }
     var selected by remember { mutableStateOf(saved) }
     val rows = snapshot.connections.mapNotNull { connection ->
-        val choices = connection.pickable(target != ModelTarget.Chat).filter { model ->
+        val choices = connection.pickable(taskPicker || target != ModelTarget.Chat).filter { model ->
             (target !is ModelTarget.Backup || snapshot.backups.withIndex().none { (index, other) ->
                 index != target.index && other.connectionId == connection.id && other.modelId == model.id
             }) && (model.name.contains(query.trim(), true) || model.id.contains(query.trim(), true) ||

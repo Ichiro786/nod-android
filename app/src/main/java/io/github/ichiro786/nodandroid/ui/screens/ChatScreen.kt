@@ -31,7 +31,7 @@ internal const val desktop = "Finish this on your computer"
 private const val unsupportedMessage = "Open this on your computer"
 
 @Composable
-internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, schedule: Boolean,
+internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit) {
     val list = rememberLazyListState()
     val haze = rememberHazeState()
@@ -45,9 +45,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         if (home.success > lastSuccess) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         lastSuccess = home.success
     }
-    LaunchedEffect(schedule, home.canSend) {
-        if (schedule && home.canSend) {
-            val value = "Schedule " + draft.text
+    LaunchedEffect(prefill, home.canSend) {
+        if (prefill != null && home.canSend) {
+            val value = prefill + draft.text
             draft = TextFieldValue(value, TextRange(value.length))
             reply = null
             focus.requestFocus()

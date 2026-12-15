@@ -229,6 +229,8 @@ internal data class Streams(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
     val steps: List<String> = emptyList(), val stepIndex: Int = 0, val botId: String? = null,
+    val model: ModelSelection? = null, val scheduleModel: ModelSelection? = null, val work: String? = null,
+    val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
 ) {
     fun showsToday(day: LocalDate, zone: ZoneId): Boolean =
         status in setOf("needs_you", "working", "queued") || runCatching {
@@ -238,9 +240,13 @@ internal data class Streams(
 @Serializable internal data class Schedule(
     val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
     val lastRun: Run? = null, val botId: String? = null, val prompt: String = "",
+    val kind: String = "recurring", val cron: String? = null, val runAt: String? = null,
+    val timeZone: String = "UTC", val revision: Int? = null, val activeRun: ActiveRun? = null,
+    val monthlyUsd: Double? = null, val runUsd: Double? = null, val watch: List<String>? = null,
 )
 @Serializable internal data class Run(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
     val messageId: String? = null, val messageText: String? = null, val title: String = "",
+    val id: String = "", val costUsd: Double? = null, val error: String? = null,
 )
-@Serializable internal data class Runs(val runs: List<Run>)
+@Serializable internal data class Runs(val runs: List<Run>, val nextCursor: String? = null)
