@@ -160,6 +160,10 @@ internal class NodApi(val pair: Pairing) {
                     val workspaces = parseModelWorkspaces(if (key.isEmpty()) raw else raw.replace(key, "[redacted]"))
                     if (workspaces.isNotEmpty()) throw ModelWorkspaceRequired(workspaces)
                 }
+                if (path == "memory/added-skills/preview" && response.code == 409 && json != null) {
+                    val error = runCatching { wire.decodeFromString<JsonObject>(json.string()) }.getOrNull()
+                    if (error?.get("error") == JsonPrimitive("This skill is up to date.")) throw SkillAlreadyCurrent()
+                }
                 throw HttpFailure(response.code)
             }
             json?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
@@ -241,6 +245,18 @@ internal class NodApi(val pair: Pairing) {
             val limit = 16L * 1024 * 1024
             if (body.source().request(limit + 1)) throw HttpFailure(413)
             file.writeText(body.source().readUtf8().replace(pair.token, "[redacted]"), Charsets.UTF_8)
+        }
+    }
+
+    suspend fun exportMemory(open: () -> OutputStream?) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(pair.origin + "/api/memory/export").build()
+        client.newCall(request).execute().use { response ->
+            if (response.code != 200) throw HttpFailure(response.code)
+            val body = response.body?.takeIf { it.contentType()?.subtype == "markdown" } ?: throw IOException()
+            if (body.source().request(16L * 1024 * 1024 + 1)) throw HttpFailure(413)
+            val markdown = body.source().readUtf8().replace(pair.token, "[redacted]")
+            ensureActive()
+            (open() ?: throw IOException()).use { it.write(markdown.toByteArray()) }
         }
     }
 

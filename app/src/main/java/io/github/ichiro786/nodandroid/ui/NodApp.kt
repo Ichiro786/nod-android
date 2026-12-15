@@ -47,6 +47,7 @@ internal sealed interface NodRoute {
     @Serializable data class TaskDetail(val id: String) : NodRoute
     @Serializable data object Activity : NodRoute
     @Serializable data object Trust : NodRoute
+    @Serializable data object Skills : NodRoute
     @Serializable data object Settings : NodRoute
     @Serializable data object Models : NodRoute
     @Serializable data class Apps(val proposal: String? = null) : NodRoute
@@ -79,6 +80,7 @@ internal fun NodApp(
     val models = repository.models ?: return
     val work = repository.work ?: return
     val library = repository.library ?: return
+    val trust = repository.trust ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
         key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
@@ -86,7 +88,8 @@ internal fun NodApp(
     }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val selected = NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
+    val inSkills = entry?.destination?.hasRoute<NodRoute.Skills>() == true
+    val selected = if (inSkills) NodTab.Trust else NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
     val inTask = entry?.destination?.hasRoute<NodRoute.TaskDetail>() == true
     val settings = entry?.destination?.hasRoute<NodRoute.Settings>() == true
     val inApps = entry?.destination?.hasRoute<NodRoute.Apps>() == true
@@ -129,6 +132,9 @@ internal fun NodApp(
     val currentModels by rememberUpdatedState(models)
     val currentWork by rememberUpdatedState(work)
     val currentLibrary by rememberUpdatedState(library)
+    val currentTrust by rememberUpdatedState(trust)
+    var trustRequest by remember { mutableStateOf<TrustSegment?>(null) }
+    val openSkills: () -> Unit = { nav.navigate(NodRoute.Skills) { launchSingleTop = true } }
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
@@ -180,7 +186,13 @@ internal fun NodApp(
                         key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
                     }
                     composable<NodRoute.Trust> {
-                        TrustScreen(padding, openSettings) { switchTab(NodTab.Activity) }
+                        key(currentTrust) {
+                            TrustScreen(home, currentTrust, currentWork, padding, trustRequest, { trustRequest = null },
+                                openSkills) { switchTab(NodTab.Activity) }
+                        }
+                    }
+                    composable<NodRoute.Skills> {
+                        key(currentTrust) { SkillsScreen(currentTrust, padding, home.online) }
                     }
                     composable<NodRoute.Settings> {
                         LaunchedEffect(currentModels) {
@@ -199,6 +211,11 @@ internal fun NodApp(
                             onOpenApps = openApps,
                             onOpenArtifacts = openArtifacts,
                             onOpenSpending = { switchTab(NodTab.Activity) },
+                            onOpenTrust = { segment ->
+                                trustRequest = segment
+                                switchTab(NodTab.Trust)
+                            },
+                            onOpenSkills = openSkills,
                         )
                     }
                     composable<NodRoute.Apps> { apps ->
@@ -233,7 +250,7 @@ internal fun NodApp(
                 SettingsHeader(haze, onBack = { nav.popBackStack() }, title = if (inApps) "Apps and channels" else "Settings")
             } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter),
-                    onBack = if (inTask || inChannel || inArtifacts) ({ nav.popBackStack() }) else null)
+                    onBack = if (inTask || inChannel || inArtifacts || inSkills) ({ nav.popBackStack() }) else null)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 listOf("Chats", "Search chat").forEach { action ->

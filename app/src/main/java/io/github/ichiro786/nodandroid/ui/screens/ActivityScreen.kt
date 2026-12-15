@@ -277,7 +277,7 @@ private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
 }
 
 @Composable
-private fun VaultRow(use: VaultUse, home: Home) {
+internal fun VaultRow(use: VaultUse, home: Home) {
     val colors = MaterialTheme.colorScheme
     val label = when (use.action) {
         "card" -> "Card used"

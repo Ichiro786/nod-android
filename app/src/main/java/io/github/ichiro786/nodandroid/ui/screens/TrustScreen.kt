@@ -2,11 +2,15 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,65 +19,198 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
 
-private enum class TrustSegment { Memory, Vault, Rules }
+internal enum class TrustSegment { Memory, Vault, Rules }
+
+@Composable
+internal fun TrustScreen(
+    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
+    requested: TrustSegment?, requestHandled: () -> Unit, openSkills: () -> Unit, openActivity: () -> Unit,
+) {
+    var segment by rememberSaveable { mutableStateOf(TrustSegment.Memory) }
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            segment = requested
+            requestHandled()
+        }
+    }
+    key(segment) {
+        when (segment) {
+            TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, { segment = it }, openSkills, openActivity)
+            TrustSegment.Vault -> VaultScreen(home, trust, work, padding, { segment = it }, openActivity)
+            TrustSegment.Rules -> RulesScreen(trust, home.online, padding, { segment = it }, openActivity)
+        }
+    }
+}
+
+internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: (TrustSegment) -> Unit, subtitle: String? = null) {
+    item {
+        TrustHeading("Trust")
+        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    item { NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { choose(TrustSegment.entries[it]) } }
+}
+
+@Composable
+internal fun TrustHeading(title: String) {
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+}
+
+internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
+    item {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+            SettingsRow("Usage and limits", "Model spending and activity", Icons.Default.Info, openActivity)
+        }
+    }
+}
+
+@Composable
+internal fun <T> TrustReadStatus(read: WorkRead<T>, error: String) {
+    if (read.error) WorkError(error) { read.retry++ }
+    else if (read.value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+}
+
+@Composable
+internal fun TrustSheet(title: String, action: WorkAction, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    WorkSheet(title, { if (!action.busy) close() }, secure = true) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            content()
+            WorkError(action.error)
+            if (action.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(close, enabled = !action.busy) { Text("Close") }
+        }
+    }
+}
+
+@Composable
+internal fun TrustConfirm(title: String, detail: String, actionLabel: String, close: () -> Unit, perform: () -> Unit) {
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = { Text(detail) },
+        shape = MaterialTheme.shapes.extraLarge,
+        confirmButton = { TextButton(perform) { Text(actionLabel, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(close) { Text("Cancel") } })
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun TrustScreen(padding: PaddingValues, openSettings: () -> Unit, openActivity: () -> Unit) {
-    var segment by rememberSaveable { mutableStateOf(TrustSegment.Memory) }
+private fun VaultScreen(
+    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
+    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+) {
+    val status = workRead(trust, home.refreshCount) { trust.vault() }
+    val activity = workRead(work, home.refreshCount) { work.vault() }
+    var older by remember(activity.value) { mutableStateOf<List<VaultUse>>(emptyList()) }
+    var next by remember(activity.value) { mutableStateOf(activity.value?.next) }
+    val action = rememberWorkAction()
     val colors = MaterialTheme.colorScheme
-    LazyColumn(
-        Modifier.widthIn(max = 640.dp).fillMaxSize(),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item { Text("Trust", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
-        item { NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { segment = TrustSegment.entries[it] } }
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your Nod server is offline")
         item {
-            when (segment) {
-                TrustSegment.Memory -> {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Tell it once.", style = MaterialTheme.typography.headlineMedium)
-                            Text("Reading, editing and forgetting notes on this phone is planned for Phase 5.", color = colors.onSurfaceVariant)
-                        }
-                        Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()))
+            Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
+                contentColor = colors.onTertiaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(60.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Lock, null, tint = colors.onTertiary)
                     }
-                }
-                TrustSegment.Vault -> {
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer) {
-                        Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Lock, null, tint = colors.onTertiary)
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
-                                Text("Logins and cards stay on your computer. Vault status on this phone is planned for Phase 5.")
-                            }
-                        }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
+                        Text("Logins and cards stay encrypted on your Nod server. Manage and view saved secrets on your computer.")
                     }
-                }
-                TrustSegment.Rules -> Panel {
-                    Text("Approval rules", style = MaterialTheme.typography.headlineSmall)
-                    Text("Payments, saved sign-ins, vault requests and unclear approvals stay on your computer.")
-                    Text("Editing rules on this phone is planned for Phase 5.", color = colors.onSurfaceVariant)
                 }
             }
         }
-        item {
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                Column {
-                    SettingsRow("Activity", "Spending, actions and trust statements", Icons.Default.Info, openActivity)
-                    HorizontalDivider(color = colors.background, thickness = 2.dp)
-                    SettingsRow("Settings", "Server and appearance", Icons.Default.Settings, openSettings)
+        item { TrustReadStatus(status, "Couldn’t load vault status.") }
+        status.value?.let { entries ->
+            val logins = entries.filter { it.kind == "login" }
+            val cards = entries.filter { it.kind == "card" }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${logins.size} logins · ${cards.size} cards", Modifier.weight(1f))
+                    Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer) {
+                        Text("Computer only", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            listOf("Logins" to logins, "Cards" to cards).forEach { (title, group) ->
+                item { Text(title, style = MaterialTheme.typography.titleMedium) }
+                if (group.isEmpty()) item { Text("None saved", color = colors.onSurfaceVariant) }
+                items(group) { entry ->
+                    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
+                        val detail = when {
+                            entry.unreadable -> "Needs attention on your computer"
+                            entry.kind == "card" -> "Payment approvals stay on your computer"
+                            else -> home.workText(entry.origin.orEmpty().ifBlank { "Saved login" })
+                        }
+                        SettingsRow(home.workText(entry.displayTitle), detail,
+                            if (entry.kind == "card") Icons.Default.AccountBox else Icons.Default.Lock)
+                    }
                 }
             }
         }
+        item { Text("Vault activity", style = MaterialTheme.typography.titleMedium) }
+        item { TrustReadStatus(activity, "Couldn’t load vault activity.") }
+        activity.value?.let { page ->
+            val rows = (page.entries + older).distinctBy { it.id }
+            if (rows.isEmpty()) item { Text("No vault activity yet", color = colors.onSurfaceVariant) }
+            items(rows, key = { it.id }) { use -> VaultRow(use, home) }
+            next?.let { cursor ->
+                item {
+                    OutlinedButton({
+                        action.perform("Couldn’t load older activity.") {
+                            val nextPage = work.vault(cursor)
+                            older = older + nextPage.entries
+                            next = nextPage.next
+                        }
+                    }, enabled = home.online && !action.busy) { Text("Load older activity") }
+                }
+            }
+            item { WorkError(action.error) }
+        }
+        usageLink(openActivity)
+    }
+}
+
+@Composable
+private fun RulesScreen(
+    trust: TrustRepository, online: Boolean, padding: PaddingValues,
+    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+) {
+    val read = workRead(trust, online) { trust.preferences() }
+    val action = rememberWorkAction()
+    var edited by remember { mutableStateOf<String?>(null) }
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        trustHeading(TrustSegment.Rules, choose)
+        item { TrustReadStatus(read, "Couldn’t load approval rules.") }
+        read.value?.let { preferences ->
+            item {
+                val draft = edited ?: preferences.rules
+                Panel {
+                    Text("Approval rules", style = MaterialTheme.typography.headlineMedium)
+                    Text("Tell Nod when to ask and what to check before acting.")
+                    WorkField(draft, { edited = it }, "Rules", !action.busy, singleLine = false)
+                    Text("${draft.length} / $RulesLimit", style = MaterialTheme.typography.labelLarge)
+                    Button({
+                        action.perform("Couldn’t save rules.") {
+                            read.value = trust.saveRules(draft)
+                            edited = null
+                        }
+                    }, enabled = online && !action.busy && draft != preferences.rules && draft.length <= RulesLimit,
+                        modifier = Modifier.fillMaxWidth()) { Text("Save rules") }
+                    WorkError(action.error)
+                }
+            }
+        }
+        item { Panel { Text("Payment, saved sign-ins, vault and unclear approvals are computer only.") } }
+        usageLink(openActivity)
     }
 }
