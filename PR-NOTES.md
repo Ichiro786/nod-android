@@ -1,3 +1,67 @@
+# Phase 4 · Apps, channels and artifacts · 0.7.0 (7)
+
+## Delivered
+
+- **Apps and channels** opens from Settings and the Nod menu. The Apps catalog uses server data for bundled apps and Composio, with All and Connected views, search, category filtering, and account details. Account management supports additional accounts, reconnect, disconnect and retrying an incomplete disconnect.
+- App sign-in uses a Custom Tab. Android checks the exact setup link with Nod when the screen is visible, handles completion and expiry, and can cancel an attempt. The paired session keeps the attempt in memory through activity recreation. Discovery opens from Nod’s chat links and from a pasted setup link. Manual MCP setup supports OAuth, bearer tokens, API keys and pre-registered OAuth client IDs, plus renaming.
+- Telegram setup walks through BotFather, verifies the bot token with Nod, opens a time-limited pairing link and checks whether pairing succeeded. WhatsApp supports linked-device QR setup, QR restart, phone pairing after linking and a Cloud API form with callback registration instructions. Both channels support reconnect and disconnect. Environment-managed channels show server-managed status.
+- **Artifacts** opens from Settings, the Nod menu and the Chat attachment picker. It supports paginated search, type filters, sorting, version selection, preview, saving a copy, and confirmed deletion of the entire version group. Attaching uses the selected version’s file ID and adds it to the active Chat or bot draft for review before sending.
+- The application ID, release signing configuration, pairing token encryption, appearance modes and six avatar poses carry forward. Payment, saved sign-in, vault and ambiguous approvals remain computer-only under the existing Chat rules.
+
+## Deferred and limits
+
+- WhatsApp cannot scan a linking code displayed on the phone running WhatsApp. Use Nod on a computer or another screen for the first scan. The phone pairing link works after the device is linked. Cloud setup requires registering the callback and subscribing to messages in Meta. The app provides the callback and manual steps.
+- App OAuth requires a reachable public Nod origin and compatible provider redirect registration. A changed quick-tunnel hostname can invalidate the callback. The server offers no paste-callback route for apps. Android retains the pending capability in memory through rotation. If Android kills the process, re-open the discovery link or check the accounts list and restart setup if needed.
+- Inline artifact previews cover bounded text, raster images and PDF pages. Text previews are shortened, PDFs and raster previews are capped at 12 MiB, and animated images use a still frame. Office documents, SVG, audio/video and other unsupported formats can be saved and opened in an appropriate app. Native renderers for those formats are deferred.
+
+## Concept fidelity checklist
+
+Source comparison against concept pages 01–18 and the supplied phone screenshots. Device screenshots and live visual checks remain pending.
+
+| Concept | Screen treatment |
+| --- | --- |
+| 01–03 | The four floating icon tabs, six avatar poses and active status pill carry forward. New surfaces reuse the pink and teal palettes, Geist, Geist Mono, stretched Roboto Flex, rounded cards and sheets. |
+| 04–06 | Welcome, pairing and model setup keep the existing flows. |
+| 07–08 | The light and dark Chat composer keeps its floating treatment. Its plus button opens phone files or Artifacts, and the selected version appears as a removable attachment chip. |
+| 09–10 | Chat approval and spending safety stay governed by the existing allowlist and computer-only handling. |
+| 11–14 | Tasks, Scheduled, Task detail and Activity use their existing chrome and controls. |
+| 15–16 | Trust, Memory, Rules and Vault keep their existing treatment and safety boundaries. |
+| 17 | Apps and channels uses the frosted back-and-title bar, an adaptive grid of rounded app tiles with expressive glyphs, teal connection states, and rounded rows for phone, Telegram and WhatsApp. All/Connected and category/search controls extend the concept. |
+| 18 | The Settings Nod group links to Apps and channels and Artifacts through the existing grouped rows. |
+| Channel setup | Telegram and WhatsApp detail use the living avatar header and icon pill. Setup uses Nod sheets, segmented choices, protected secret fields and round actions. |
+| Artifacts | The library uses the living avatar header and icon pill, a stretched headline, segmented sorting, rounded file cards, and a rounded detail sheet with versions and preview. |
+
+## Verified API contracts
+
+Read-only Nod tag `nod-v0.10.16`, commit `b90b956`. The Android client uses the existing authenticated API transport.
+
+| Routes | Server source and payload |
+| --- | --- |
+| `GET /api/apps`, `GET /api/apps/catalog` | `src/server/integrations.ts:2625–2630`. The catalog merges provider entries and bundled apps at 517–565. The connections route excludes saved browser sign-ins. |
+| `POST /api/apps/:slug/connect` | `src/server/integrations.ts:2778–2864`. The request uses `returnTo: "window"`, optional `connectionId`, and `newAccount: true` when adding from a discovered template. Provider callbacks use `/api/apps/callback` at 2865–2975. |
+| `POST /api/apps/setup-status`, `POST /api/apps/setup-cancel` | `src/server/integrations.ts:2631–2726,2770–2777`. Status gets `{hashes:[sha256(url)],pairingUrl:url}`, cancel gets `{hash}`. Discovery status records are selected by the setup link hash at `src/server/discovered-connections.ts:335–366`. |
+| `POST /api/apps/:slug/accounts/:connectionId/disconnect` | `src/server/integrations.ts:2976–2988`. The path contains the account UUID. The request body is empty. |
+| `POST /api/apps/mcp`, `PATCH /api/apps/mcp/:service` | `src/server/discovered-connections.ts:1764–1849`. Create takes `{name,endpoint,auth,clientIdRequired?}` and returns a proposal `{id,name}` at 453. Rename takes `{name}`. |
+| `GET /api/apps/discovery/:id`, `POST .../instance`, `POST .../authorize`, `POST .../complete` | `src/server/discovered-connections.ts:1850–1948`. Instance takes `{instanceUrl,token?,returnTo}` at 507–515. Authorize takes `{clientId?,returnTo,restart?,restartAttempt?}` at 894–907. Credential completion takes `{accountName,token}` with string or declared environment settings at 796–815. |
+| `GET /api/channel-settings`, `PUT /api/channel-settings/:provider`, `DELETE /api/channel-settings/:provider`, `POST .../:provider/reconnect` | `src/server/channel-settings.ts:374–422,705–710,739–753`. Telegram sends `{botToken}`. WhatsApp linked sends `{mode:"linked",policyConfirmed:true}`. Cloud sends `{accessToken,appSecret,phoneNumberId,allowedNumber,verifyToken,policyConfirmed:true,webhookUrl}`. Schemas at `src/providers/chat-sdk/settings.ts:12–50,141–200`. Meta calls `/api/webhooks/whatsapp`, with access rules at `src/server/access.ts:105–110`. |
+| `POST /api/channel-settings/telegram/pairing`, `POST /api/channel-settings/whatsapp/phone`, `GET/POST /api/channel-settings/whatsapp/pairing` | `src/server/channel-settings.ts:711–733,744–749`. Link issuance at 300–315 and 629–664. Linked QR restart sends `{pairingId}`. |
+| `GET /api/artifacts`, `GET /api/artifacts/:id/versions`, `DELETE /api/artifacts/:id`, `GET /api/artifacts/:id` | `src/server/app.ts:1311–1346,1355–1400`. The list takes `q`, `type`, `sort` and `before`. Version and delete routes take the group UUID. Content takes the file UUID and supports Range. Query enums live at `src/shared/attachment-kind.ts:101–104`, and the list/versions shape at `src/server/artifacts.ts:479–535`. |
+| `POST /api/messages` | `src/server/app.ts:1116–1119,1179–1195` and `src/server/audio-messages.ts:22–38`. The existing message payload accepts the selected file UUID in `attachmentIds`. The Android composer keeps the selected artifact in the draft until Send. |
+
+## Phone test list
+
+- Install 0.7.0 over 0.6.0 with the existing signing key. Confirm pairing, appearance and all four nav icons in light, dark, AMOLED and Material You. Check ordinary approvals and verify that payment and saved-sign-in requests still require the computer.
+- Search Apps, select a category, switch All/Connected, and verify the live catalog and saved accounts. Connect a bundled and a Composio app. Rotate during the Custom Tab, complete or cancel sign-in, try an expired attempt, then add a second account and reconnect/disconnect one account.
+- Open an agent-proposed setup link from Chat and paste the same link from Apps. Add and rename a manual MCP server. Exercise OAuth, bearer and API-key forms, including a pre-registered OAuth client ID where applicable.
+- Connect and pair a Telegram bot, send a message, reconnect, and disconnect. Test an invalid bot token and an expired link. Scan WhatsApp’s linked-device QR from a second screen, restart an expired QR, and test the separate phone-pairing message. Configure a WhatsApp Cloud sender, register the Meta webhook and send a test message from the allowed number. Check that secure setup sheets and active linking codes are obscured in recent apps.
+- Search artifacts while continuing to type through the debounce. Change sort and type, load another page, preview text, images and a multipage PDF, change versions, and save a copy. Attach an older version into main Chat and a bot Chat. Confirm the draft before sending, send it, then delete a group and verify all versions are gone.
+
+## Verification
+
+- The cached Kotlin/Compose compile check passed with substitutes for unavailable dependencies. It ran 46 JVM tests, including seven Phase 4 tests that use the locally available classes. AAPT2 compiled the Android resources.
+- The pinned Gradle 9.6.0 download was blocked by the sandbox and the escalation request failed. This machine has Android API 37.0 while the project requires 37.2. CI still needs to run `./gradlew testDebugUnitTest assembleDebug`, including the three new serializer fixture tests. Phone and live tunnel checks are pending.
+- The local commit was blocked because Git metadata is mounted read-only and the escalation request failed.
+
 # Phase 3 · Tasks, Scheduled and Activity · 0.6.0 (6)
 
 ## Delivered

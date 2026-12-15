@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import io.github.ichiro786.nodandroid.data.Attachment
 import io.github.ichiro786.nodandroid.data.Connection
 import io.github.ichiro786.nodandroid.data.ModelSetup
 import io.github.ichiro786.nodandroid.data.NodRepository
@@ -48,6 +49,9 @@ internal sealed interface NodRoute {
     @Serializable data object Trust : NodRoute
     @Serializable data object Settings : NodRoute
     @Serializable data object Models : NodRoute
+    @Serializable data class Apps(val proposal: String? = null) : NodRoute
+    @Serializable data class Channel(val provider: String) : NodRoute
+    @Serializable data object Artifacts : NodRoute
 }
 
 internal enum class NodTab(val title: String, val route: NodRoute) {
@@ -74,6 +78,7 @@ internal fun NodApp(
     }
     val models = repository.models ?: return
     val work = repository.work ?: return
+    val library = repository.library ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
         key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
@@ -84,13 +89,20 @@ internal fun NodApp(
     val selected = NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
     val inTask = entry?.destination?.hasRoute<NodRoute.TaskDetail>() == true
     val settings = entry?.destination?.hasRoute<NodRoute.Settings>() == true
+    val inApps = entry?.destination?.hasRoute<NodRoute.Apps>() == true
+    val inChannel = entry?.destination?.hasRoute<NodRoute.Channel>() == true
+    val inArtifacts = entry?.destination?.hasRoute<NodRoute.Artifacts>() == true
+    val settingsChrome = settings || inApps
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
+    var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
     var menu by remember { mutableStateOf(false) }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
+    val openApps: () -> Unit = { nav.navigate(NodRoute.Apps()) { launchSingleTop = true } }
+    val openArtifacts: () -> Unit = { nav.navigate(NodRoute.Artifacts) { launchSingleTop = true } }
     fun switchTab(tab: NodTab) {
         if (nav.currentDestination?.hasRoute(tab.route::class) == true) return
         nav.navigate(tab.route) {
@@ -108,7 +120,7 @@ internal fun NodApp(
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
     val topSpace by animateDpAsState(
-        targetValue = if (settings) 68.dp else if (working) 122.dp else 86.dp,
+        targetValue = if (settingsChrome) 68.dp else if (working) 122.dp else 86.dp,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "Header clearance",
     )
@@ -116,6 +128,8 @@ internal fun NodApp(
     val currentAppearance by rememberUpdatedState(appearance)
     val currentModels by rememberUpdatedState(models)
     val currentWork by rememberUpdatedState(work)
+    val currentLibrary by rememberUpdatedState(library)
+    val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
     val padding by rememberUpdatedState(
@@ -123,7 +137,7 @@ internal fun NodApp(
             start = safe.calculateStartPadding(layoutDirection) + 16.dp,
             top = safe.calculateTopPadding() + topSpace + if (home.error != null) 72.dp else 0.dp,
             end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + if (settings || inTask) 16.dp else 84.dp,
+            bottom = safe.calculateBottomPadding() + if (settingsChrome || inTask) 16.dp else 84.dp,
         ),
     )
 
@@ -144,7 +158,10 @@ internal fun NodApp(
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
-                                { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" })
+                                { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" }, openArtifacts,
+                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }) {
+                                nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
+                            }
                         }
                     }
                     composable<NodRoute.Tasks> {
@@ -179,8 +196,30 @@ internal fun NodApp(
                                 it.describe(it.selection) ?: "No chat model selected"
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
+                            onOpenApps = openApps,
+                            onOpenArtifacts = openArtifacts,
                             onOpenSpending = { switchTab(NodTab.Activity) },
                         )
+                    }
+                    composable<NodRoute.Apps> { apps ->
+                        key(currentLibrary) {
+                            AppsScreen(currentLibrary, padding, apps.toRoute<NodRoute.Apps>().proposal) {
+                                nav.navigate(NodRoute.Channel(it))
+                            }
+                        }
+                    }
+                    composable<NodRoute.Channel> { channel ->
+                        key(currentLibrary) {
+                            ChannelScreen(currentLibrary, channel.toRoute<NodRoute.Channel>().provider, padding)
+                        }
+                    }
+                    composable<NodRoute.Artifacts> {
+                        key(currentLibrary) {
+                            ArtifactsScreen(currentLibrary, padding, chatName) { file ->
+                                requestedFile = arrayListOf(file.id, file.name)
+                                switchTab(NodTab.Chat)
+                            }
+                        }
                     }
                     composable<NodRoute.Models> {
                         key(currentModels) {
@@ -190,11 +229,11 @@ internal fun NodApp(
                 }
             }
 
-            if (settings) {
-                SettingsHeader(haze, onBack = { nav.popBackStack() })
+            if (settingsChrome) {
+                SettingsHeader(haze, onBack = { nav.popBackStack() }, title = if (inApps) "Apps and channels" else "Settings")
             } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter),
-                    onBack = if (inTask) ({ nav.popBackStack() }) else null)
+                    onBack = if (inTask || inChannel || inArtifacts) ({ nav.popBackStack() }) else null)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 listOf("Chats", "Search chat").forEach { action ->
@@ -204,6 +243,8 @@ internal fun NodApp(
                         chatPanel = action
                     })
                 }
+                DropdownMenuItem(text = { Text("Apps and channels") }, onClick = { menu = false; openApps() })
+                DropdownMenuItem(text = { Text("Artifacts") }, onClick = { menu = false; openArtifacts() })
                 NodTab.entries.forEach { tab ->
                     DropdownMenuItem(text = { Text(tab.title) }, onClick = {
                         menu = false
@@ -224,7 +265,7 @@ internal fun NodApp(
                     }
                 }
             }
-            if (!settings && !inModels && !inTask) FloatingPillNav(
+            if (!settingsChrome && !inModels && !inTask) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,

@@ -41,11 +41,12 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
-    change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit, clear: () -> Unit,
+    change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit,
+    attachment: Attachment?, changeAttachment: (Attachment?) -> Unit, openArtifacts: () -> Unit, clear: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var attachment by remember { mutableStateOf<Attachment?>(null) }
+    var attachMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -108,7 +109,7 @@ internal fun ChatComposer(
             progress = "Uploading…"
             error = null
             try {
-                attachment = repository.upload(context.contentResolver, uri)
+                changeAttachment(repository.upload(context.contentResolver, uri))
             } catch (e: Exception) {
                 ensureActive()
                 error = if (e is HttpFailure && e.code == 413) e.explanation()
@@ -154,7 +155,7 @@ internal fun ChatComposer(
         }
         progress?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         attachment?.let { file ->
-            InputChip(true, { attachment = null }, { Text(file.name, maxLines = 1) },
+            InputChip(true, { changeAttachment(null) }, { Text(file.name, maxLines = 1) },
                 trailingIcon = { Icon(Icons.Default.Close, "Remove attachment") })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,15 +165,25 @@ internal fun ChatComposer(
             } else {
                 Row(Modifier.weight(1f).frosted(haze, MaterialTheme.shapes.extraLarge),
                     verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton({
-                        try {
-                            picker.launch(arrayOf("*/*"))
-                        } catch (_: Exception) {
-                            error = "No file picker available."
+                    Box {
+                        FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
+                            Icon(Icons.Default.Add, "Attach a file")
                         }
-                    }, enabled = available && attachment == null, shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                        Icon(Icons.Default.Add, "Attach a file")
+                        DropdownMenu(attachMenu, { attachMenu = false }) {
+                            DropdownMenuItem(text = { Text("From this phone") }, onClick = {
+                                attachMenu = false
+                                try {
+                                    picker.launch(arrayOf("*/*"))
+                                } catch (_: Exception) {
+                                    error = "No file picker available."
+                                }
+                            })
+                            DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
+                                attachMenu = false
+                                openArtifacts()
+                            })
+                        }
                     }
                     TextField(draft, { if (repository.safeInput(it.text)) change(it) },
                         Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
@@ -190,7 +201,7 @@ internal fun ChatComposer(
             FilledIconButton({
                 if (recorder != null) sendVoice()
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment))) {
-                    attachment = null
+                    changeAttachment(null)
                     error = null
                     clear()
                 }

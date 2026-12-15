@@ -27,6 +27,8 @@ internal fun pairingProbeError(code: Int?) = when {
 }
 
 internal class Pairing private constructor(val origin: String, val token: String) {
+    fun safeInput(text: String) = !text.contains("nodpair:", ignoreCase = true) && !text.contains(token)
+
     companion object {
         private fun origin(address: String): String? = runCatching {
             val url = URI(address.trim())

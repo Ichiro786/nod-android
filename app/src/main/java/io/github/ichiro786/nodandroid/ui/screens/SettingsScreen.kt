@@ -66,6 +66,8 @@ internal fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     modelSummary: String?,
     onOpenModels: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenArtifacts: () -> Unit,
     onOpenSpending: () -> Unit,
 ) {
     var editing by remember(home.origin) { mutableStateOf(false) }
@@ -143,7 +145,9 @@ internal fun SettingsScreen(
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Region, clock and time zone", "Planned for Phase 6.", Icons.Default.Info)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Apps and channels", "Planned for Phase 4.", Icons.Default.Info)
+                SettingsRow("Apps and channels", "Manage app accounts, Telegram and WhatsApp", Icons.Default.Info, onOpenApps)
+                HorizontalDivider(color = colors.background, thickness = 2.dp)
+                SettingsRow("Artifacts", "Browse files Nod created", Icons.Default.Info, onOpenArtifacts)
                 HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Spending", "Model usage and spending limits", Icons.Default.Info, onOpenSpending)
             }

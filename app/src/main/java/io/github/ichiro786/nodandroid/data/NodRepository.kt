@@ -104,6 +104,8 @@ internal class NodRepository(private val store: PairingStore) {
         private set
     var models: ModelsRepository? = null
         private set
+    var library: LibraryRepository? = null
+        private set
     private var foreground = false
     private var stream: Job? = null
     private var refreshJob: Job? = null
@@ -180,6 +182,7 @@ internal class NodRepository(private val store: PairingStore) {
             })
         }
         models = next?.let { ModelsRepository(it, session, newPairing) }
+        library = next?.let(::LibraryRepository)
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin)
         if (foreground) retry()
@@ -434,7 +437,7 @@ internal class NodRepository(private val store: PairingStore) {
         refresh()
     }
 
-    fun safeInput(text: String) = !text.contains("nodpair:", true) && api?.pair?.token?.let { !text.contains(it) } == true
+    fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
     fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList()): Boolean {
         if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text)) return false
