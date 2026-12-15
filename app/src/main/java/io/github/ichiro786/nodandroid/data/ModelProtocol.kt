@@ -5,6 +5,7 @@ import java.net.URLDecoder
 import kotlinx.serialization.json.*
 
 internal data class ModelNamedItem(val id: String, val name: String)
+@kotlinx.serialization.Serializable
 internal data class ModelSelection(val connectionId: String, val modelId: String, val effort: String) {
     fun payload() = buildJsonObject {
         put("connectionId", connectionId)
