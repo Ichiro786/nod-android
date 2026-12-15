@@ -197,3 +197,6 @@ Read-only Nod tag `nod-v0.10.16`, commit `b90b956`. Paths are relative to the se
 
 - 39 JVM tests passed with the cached Kotlin/JUnit toolchain, including schedule timing, revisions, budget validation and filter state. Cached Compose and Android libraries compiled the new screens and work transport with local dependency signatures. Android resource compilation passed.
 - The pinned `./gradlew testDebugUnitTest assembleDebug` could not download Gradle 9.6.0. Sandbox escalation failed. The locally installed SDK is API 37.0 and this project requires 37.2. CI must run the complete build and the fixture tests that require generated serializers. No device or live tunnel test was run.
+
+## Phase 6 (0.9.0/9) - partial, Codex credits exhausted mid-run
+Implemented before cutoff: preferences sections, voice screen/audio, setup/onboarding screens, feedback sheet, prepared-work screen, companion protocol/repository + wire tests. Not completed: README screenshots/release prep, signing Drive backup (coordinator/user step), full motion/accessibility pass verification, concept-fidelity checklist update. Deferred explicitly, not silently chopped. CI is the compile gate.

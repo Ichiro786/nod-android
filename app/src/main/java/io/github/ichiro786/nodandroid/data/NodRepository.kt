@@ -55,6 +55,7 @@ internal data class Home(
     val success: Int = 0,
     val failedSends: Set<String> = emptySet(),
     val pendingQuestions: Set<String>? = null,
+    val phoneSetup: PhoneSetup = PhoneSetup.Done,
 ) {
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
@@ -100,6 +101,8 @@ internal class NodRepository(private val store: PairingStore) {
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
+    var companion: CompanionRepository? = null
+        private set
     var work: WorkRepository? = null
         private set
     var models: ModelsRepository? = null
@@ -118,7 +121,8 @@ internal class NodRepository(private val store: PairingStore) {
     init {
         scope.launch {
             try {
-                switch(store.load()?.let(::NodApi))
+                val saved = store.load()
+                switch(saved?.first?.let(::NodApi), saved?.second ?: PhoneSetup.Done)
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -167,14 +171,21 @@ internal class NodRepository(private val store: PairingStore) {
 
     private suspend fun save(next: NodApi?, newPairing: Boolean = false) {
         try {
-            store.save(next?.pair)
-            switch(next, newPairing)
+            store.save(next?.pair, newPairing)
+            switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup)
         } catch (_: Exception) {
             data = data.copy(pairing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
         }
     }
 
-    private fun switch(next: NodApi?, newPairing: Boolean = false) {
+    suspend fun advanceSetup(stage: PhoneSetup) {
+        if (stage == PhoneSetup.Done || data.phoneSetup != stage) return
+        val next = stage.next()
+        store.saveSetup(next)
+        data = data.copy(phoneSetup = next)
+    }
+
+    private fun switch(next: NodApi?, setup: PhoneSetup) {
         session.cancel()
         session = MainScope()
         api = next
@@ -183,13 +194,14 @@ internal class NodRepository(private val store: PairingStore) {
                 if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
             })
         }
-        models = next?.let { ModelsRepository(it, session, newPairing) }
+        models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model) }
         library = next?.let(::LibraryRepository)
         trust = next?.let(::TrustRepository)
+        companion = next?.let(::CompanionRepository)
         again = false
-        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin)
+        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
         if (foreground) retry()
-        if (newPairing) models?.load()
+        if (setup == PhoneSetup.Model) models?.load()
     }
 
     fun visible(value: Boolean) {

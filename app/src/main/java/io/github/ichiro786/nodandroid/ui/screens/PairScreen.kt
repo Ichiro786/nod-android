@@ -133,7 +133,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("Step 1 of 2", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            Text("Step 1 of 4", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     SetupProgress(1)

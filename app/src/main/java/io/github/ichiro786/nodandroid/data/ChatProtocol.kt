@@ -3,7 +3,9 @@ package io.github.ichiro786.nodandroid.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-@Serializable internal data class Attachment(val id: String, val name: String)
+@Serializable internal data class Attachment(val id: String, val name: String, val mimeType: String? = null) {
+    val isAudio get() = mimeType?.startsWith("audio/") == true
+}
 @Serializable internal data class Suggestions(val tasks: List<Suggestion> = emptyList(), val intro: String = "")
 @Serializable internal data class Suggestion(val title: String, val request: String? = null)
 
