@@ -26,6 +26,8 @@ internal data class Home(
     val pairErrors: PairErrors = PairErrors(),
     val scanning: Boolean = false,
     val scanError: String? = null,
+    val bots: List<Bot> = emptyList(),
+    val botId: String? = null,
     val thread: String = "",
     val cleared: String? = null,
     val messages: List<Message> = emptyList(),
@@ -35,6 +37,7 @@ internal data class Home(
     val verification: Set<String> = emptySet(),
     val tasks: List<Task> = emptyList(),
     val schedules: List<Schedule> = emptyList(),
+    val firstBriefIds: Set<String> = emptySet(),
     val runs: List<Run> = emptyList(),
     val activity: List<Step> = emptyList(),
     val current: List<Step> = emptyList(),
@@ -51,10 +54,11 @@ internal data class Home(
     val failedSends: Set<String> = emptySet(),
     val pendingQuestions: Set<String>? = null,
 ) {
+    val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
-    val working get() = turns.isNotEmpty() || streams.active.isNotEmpty() || current.isNotEmpty() ||
+    val working get() = bot?.status == "working" || turns.isNotEmpty() || streams.active.isNotEmpty() || current.isNotEmpty() ||
         tasks.any { it.status == "working" } || outgoing.any { it.id !in failedSends }
-    val needsYou get() = verification.isNotEmpty() || messages.any { it.pending } ||
+    val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() || messages.any { it.pending } ||
         tasks.any { it.status == "needs_you" }
     val state get() = pose(
         online, needsYou, recent || current.isNotEmpty() || streams.active.isNotEmpty() ||
@@ -66,7 +70,7 @@ internal data class Home(
         ?: if (state == NodState.Thinking) "Thinking" else "Working"
     val canSend get() = online && verification.isEmpty() && messages.none { it.pending && (it.restricted || it.unsupported) }
 
-    fun canAnswer(message: Message) = online && verification.isEmpty() && message.pending &&
+    fun canAnswer(message: Message) = online && message.botId == botId && verification.isEmpty() && message.pending &&
         message.role == "assistant" && !message.unsupported && !message.restricted &&
         message.id !in submitting && message.id !in answered
 
@@ -79,8 +83,8 @@ internal data class Home(
     }
 
     fun withActivity(items: List<Step>): Home {
-        val main = items.filter { it.botId == null }
-        return copy(current = main, activity = (main + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
+        val scoped = items.filter { it.botId == botId }
+        return copy(current = scoped, activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
 }
@@ -200,7 +204,7 @@ internal class NodRepository(private val store: PairingStore) {
                                 frame.add(event)
                                 if (frame.size == 1) launch {
                                     delay(16)
-                                    val merged = data.streams.appendFrame(data.thread, frame)
+                                    val merged = data.streams.appendFrame(data.thread, frame, data.botId)
                                     frame.clear()
                                     if (merged != data.streams) {
                                         data = data.copy(streams = merged)
@@ -249,6 +253,15 @@ internal class NodRepository(private val store: PairingStore) {
         data = data.copy(connection = status, error = e.explanation())
     }
 
+    fun selectChat(id: String?) {
+        if (id == data.botId || (id != null && data.bots.none { it.id == id })) return
+        refreshJob?.cancel()
+        recentJob?.cancel()
+        doneJob?.cancel()
+        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id)
+        refresh()
+    }
+
     fun refresh() {
         val client = api ?: return
         if (refreshJob?.isActive == true) {
@@ -260,18 +273,32 @@ internal class NodRepository(private val store: PairingStore) {
                 again = false
                 data = data.copy(refreshing = true)
                 try {
-                    applySnapshot(client.get("state"))
+                    val botId = data.botId
+                    val snapshot = client.get<Snapshot>("state")
+                    if (botId != null && snapshot.bots.none { it.id == botId }) {
+                        selectChat(null)
+                        return@launch
+                    }
+                    val page = botId?.let { client.get<Page>("bots/$it/messages") }
+                    applySnapshot(if (page == null) snapshot else snapshot.copy(
+                        messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
+                        hiddenMessageIds = emptyList(),
+                    ))
                     coroutineScope {
                         launch { loadList("Tasks") {
-                            val items = client.get<List<Task>>("tasks").filter { it.botId == null }
+                            val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
                             data = data.copy(tasks = items)
                         } }
                         launch { loadList("Scheduled") {
-                            val items = client.get<List<Schedule>>("schedules").filter { it.botId == null }
+                            val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
                             data = data.copy(schedules = items)
                             val ids = items.map { it.id }.toSet()
-                            val runs = client.get<Runs>("schedule-runs?limit=100").runs.filter { it.scheduleId in ids }
-                            data = data.copy(runs = runs)
+                            val runs = client.get<Runs>("schedule-runs?limit=100").runs
+                            // The onboarding brief is hidden from /schedules. Match its delivery only
+                            // against messages already scoped to this chat, never display its raw preview.
+                            data = data.copy(runs = runs.filter { it.scheduleId in ids },
+                                firstBriefIds = runs.filter { it.title == "Your first morning brief" }
+                                    .mapNotNull { it.messageId }.toSet())
                         } }
                     }
                 } catch (e: Exception) {
@@ -295,11 +322,12 @@ internal class NodRepository(private val store: PairingStore) {
 
     private fun applySnapshot(s: Snapshot) {
         val old = data
+        val botId = old.botId
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
-        val turns = s.turns.filter { it.botId == null }
+        val turns = s.turns.filter { it.botId == botId }
         val running = turns.filter { it.status in listOf("running", "queued") }.map { it.id }.toSet()
         val completed = turns.filter { it.id !in running }.map { it.id }.toSet()
-        val latest = s.messages.filter { it.botId == null }
+        val latest = s.messages.filter { it.botId == botId }
         val ended = same && old.justSucceeded(turns, latest)
         val ids = latest.map { it.id }.toSet()
         val overlap = old.messages.indexOfFirst { it.id in ids }
@@ -310,10 +338,10 @@ internal class NodRepository(private val store: PairingStore) {
         val pending = s.pendingAnswerChoiceMessageIds?.toSet()
         val messages = (older + latest).map { it.withPending(pending) }
         data = old.copy(
-            connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
+            bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
             failedSends = old.failedSends - ids, turns = running, streams = streams.retire(retired),
-            pendingQuestions = pending, verification = s.verificationRequests.filter { it.botId == null }.map { it.turnId }.toSet(),
+            pendingQuestions = pending, verification = s.verificationRequests.filter { it.botId == botId }.map { it.turnId }.toSet(),
             earlier = if (older.isEmpty()) s.hasEarlierMessages else old.earlier,
             activity = if (same) old.activity else emptyList(),
             answered = old.answered.filterKeys { id -> messages.any { it.id == id && it.pending } },
@@ -334,43 +362,76 @@ internal class NodRepository(private val store: PairingStore) {
     fun history() {
         val client = api ?: return
         val first = data.messages.firstOrNull() ?: return
+        val botId = data.botId
         if (data.paging) return
         data = data.copy(paging = true)
         session.launch {
             try {
-                val path = "messages?before=${java.net.URLEncoder.encode(first.createdAt, "UTF-8")}&beforeId=${first.id}&threadId=${data.thread}"
+                val route = if (botId == null) "messages?threadId=${data.thread}&" else "bots/$botId/messages?"
+                val path = "${route}before=${java.net.URLEncoder.encode(first.createdAt, "UTF-8")}&beforeId=${first.id}"
                 val page = client.get<Page>(path)
+                if (data.botId != botId) return@launch
                 if (first.id == data.messages.firstOrNull()?.id) {
-                    val older = page.messages.filter { it.botId == null }.map { it.withPending(data.pendingQuestions) }
+                    val older = page.messages.filter { it.botId == botId }.map { it.withPending(data.pendingQuestions) }
                     data = data.copy(messages = (older + data.messages).distinctBy { it.id }, earlier = page.hasMore)
                 }
             } catch (e: Exception) {
                 ensureActive()
+                if (data.botId != botId) return@launch
                 offline(e)
             }
             data = data.copy(paging = false)
         }
     }
 
-    private fun payload(text: String, id: String, reply: String?, extra: JsonObjectBuilder.() -> Unit = {}) =
-        buildJsonObject {
-            put("text", text)
-            put("attachmentIds", JsonArray(emptyList()))
-            put("clientMessageId", id)
-            put("threadId", data.thread)
-            put("chatClearedAt", JsonPrimitive(data.cleared))
-            if (reply != null) put("replyToMessageId", reply)
-            extra()
+    suspend fun search(query: String, botId: String?): List<Message> {
+        require(safeInput(query) && query.length in 1..200)
+        val path = "messages/search?q=" + java.net.URLEncoder.encode(query, "UTF-8") +
+            (botId?.let { "&botId=$it" } ?: "")
+        return checkNotNull(api).get<List<Message>>(path).filter { it.botId == botId }
+    }
+
+    suspend fun saveBot(bot: Bot, choice: ModelSelection?, remove: Boolean = false) {
+        val client = checkNotNull(api)
+        val creating = bot.id.isEmpty()
+        val path = if (creating) "bots" else "bots/${bot.id}"
+        val body = bot.changes(choice)
+        require(safeInput(body.toString()))
+        when {
+            remove -> client.request(path, method = "DELETE")
+            creating -> client.request(path, body)
+            else -> client.request(path, body, "PATCH")
         }
+        if (remove && bot.id == data.botId) selectChat(null) else refresh()
+    }
+
+    fun react(message: Message, emoji: String) {
+        if (!data.canSend || data.needsYou || message.botId != data.botId || message.role != "assistant" ||
+            message.restricted || message.pending || message.turnId in data.verification) return
+        post("react:${message.id}", "messages/${message.id}/reaction", buildJsonObject {
+            put("reaction", JsonPrimitive(emoji.takeUnless { it == message.reaction }))
+        })
+    }
+
+    suspend fun picture(id: String) = checkNotNull(api).picture(id)
+    suspend fun upload(resolver: android.content.ContentResolver, uri: android.net.Uri) =
+        checkNotNull(api).upload(resolver, uri)
+
+    suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?) {
+        check(data.canSend && botId == data.botId && safeInput(text))
+        val body = data.payload(text, UUID.randomUUID().toString(), reply)
+        checkNotNull(api).voice(file, body)
+        refresh()
+    }
 
     fun safeInput(text: String) = !text.contains("nodpair:", true) && api?.pair?.token?.let { !text.contains(it) } == true
 
-    fun send(text: String, reply: String? = null, retryId: String? = null): Boolean {
-        if (!data.canSend || text.isBlank() || !safeInput(text)) return false
+    fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList()): Boolean {
+        if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
-        val pending = Message(id, "user", text, replyToMessageId = reply)
+        val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files)
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
-        post(id, "messages", payload(text, id, reply))
+        post(id, "messages", data.payload(text, id, reply, files))
         return true
     }
 
@@ -378,7 +439,7 @@ internal class NodRepository(private val store: PairingStore) {
         val message = actionable(id) ?: return
         val approval = message.approval?.takeIf { it.state == "pending" && it.allowed } ?: return
         val label = approval.label(approved, message.work?.kind == "task" && data.tasks.any { it.id == message.work.id })
-        val body = payload(label, approval.clientId(id, approved), id) {
+        val body = data.payload(label, approval.clientId(id, approved), id) {
             putJsonObject("approvalAnswer") {
                 put("approvalId", approval.id)
                 put("approved", approved)
@@ -396,7 +457,7 @@ internal class NodRepository(private val store: PairingStore) {
         if (target != null) {
             post(id, "interactions/$target/select", buildJsonObject { put("optionIds", options) }, answer.text)
         } else {
-            val body = payload(answer.text, UUID.randomUUID().toString(), id) {
+            val body = data.payload(answer.text, UUID.randomUUID().toString(), id) {
                 putJsonObject("questionAnswer") {
                     if (answer.ids.isNotEmpty()) put("choiceIds", options)
                     if (answer.custom) put("custom", true)
@@ -410,19 +471,32 @@ internal class NodRepository(private val store: PairingStore) {
         it.id == id && data.canAnswer(it)
     }
 
-    fun stop() = post("stop", "thread/stop", buildJsonObject {})
+    fun stop() = post("stop", "thread/stop", buildJsonObject {
+        data.botId?.let { put("botId", it) }
+    })
+
+    fun stopTask(id: String) {
+        val message = actionable(id) ?: return
+        val task = message.work?.takeIf { it.kind == "task" } ?: return
+        if (data.tasks.any { it.id == task.id && it.botId == data.botId }) {
+            post(id, "tasks/${task.id}/stop", buildJsonObject {}, "Stopped")
+        }
+    }
 
     private fun post(id: String, path: String, body: JsonObject, label: String? = null) {
         val client = api ?: return
+        val botId = data.botId
         if (id in data.submitting || body.toString().contains(client.pair.token)) return
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             try {
                 client.getResponse(path, body)
+                if (data.botId != botId) return@launch
                 if (label != null) data = data.copy(answered = data.answered + (id to label), success = data.success + 1)
                 refresh()
             } catch (e: Exception) {
                 ensureActive()
+                if (data.botId != botId) return@launch
                 data = data.copy(failures = data.failures + (id to e.explanation()),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
                 if (e is HttpFailure && e.code == 409) {

@@ -1,77 +1,81 @@
-# Phase 1 · Models and providers · 0.4.0 (4)
+# Phase 2 · Chat and bots · 0.5.0 (5)
 
 ## Delivered
 
-- Settings opens a catalog of all 42 model providers in Nod v0.10.16. Search matches names and IDs, five featured providers lead the catalog, and a connections filter shows providers already on the server.
-- The 40 API key forms include OpenAI’s 11 regions, Anthropic workspace discovery and manual ID entry, and the Bedrock, Azure and Cloudflare fields. Bundled catalogs explain when access is checked. Bifrost and OpenAI-compatible forms accept a server-reachable endpoint and optional key.
-- OpenRouter and ChatGPT open in a browser Custom Tab. The app polls the active attempt and accepts pasted callbacks. ChatGPT’s browser page normally ends at the phone’s loopback address. OpenRouter requires the advertised HTTPS callback origin to match the paired address, including after a quick tunnel URL change.
-- Select the chat model and reasoning effort, choose up to three ordered backups, and route schedules and preparation to Chat, the server’s light model, or a specific text model. Account details show status and key endings. User-managed connections can refresh or be removed with confirmation. Server-managed connections are read-only on the phone.
-- A new pairing checks for a chat model. A server with a usable chat selection opens Chat directly. A missing selection or a model issue opens the skippable model step. A failed check offers Retry and Set up later. Setup remains available in Settings.
-- Keys and pasted callbacks use transient masked fields and secure windows. Model requests use the paired HTTPS client with redirects disabled. Nod handles provider calls, OAuth exchange, and credential storage.
+- Main chat opens by default. Use the header menu for Chats and Search chat. Switching reloads the selected history, clears transient composer state and scopes activity, verification, streams, replies, choices, uploads attached to messages, Stop and subsequent pages. Removing the active bot returns to Nod.
+- Create a named bot with an optional model. Edit its job, instructions, name or model after creation. Removal requires confirmation and warns about schedules and workspace retirement.
+- Local date separators, a morning brief from delivered schedule runs, server suggestions and starter chips. Chips fill an empty composer for review. The floating Review action jumps to a pending decision or opens Tasks. Tap an assistant response for Reply and emoji reactions. Tapping the selected emoji removes it. Nod can start work on a reaction, so reactions are disabled during pending decisions.
+- The document picker uploads one file at a time before sending. Remove the chip to omit the file. Nod expires unused uploads. Voice recording requests microphone permission on demand. Cancel or backgrounding discards an active recording. Send transcribes and posts in one request. An uncertain result prompts a chat check before retrying.
+- Items, compare, schedule, facts and image cards use the original message alongside structured content. Unsupported and malformed cards fall back to the message or a computer notice. Images load by UUID from the paired origin with redirects disabled. External picture URLs are ignored.
+- Approval cards show the actual app, channel, question, fields, draft and work title when present. The primary label follows the action, including “Yes, reply”. “Skip this step” submits a negative answer using the server’s label. “Stop the task” requires a matching task. Existing deterministic answer IDs and submission locks remain. Slack replies require the exact app, a known title, a channel and a complete body. Truncated recipient lists and mismatched app names fail closed.
+- Package, signing configuration, pairing, Keystore storage, appearance and avatar implementations remain unchanged.
+
+## Deferred and limits
+
+- **Edit** cannot mutate a pending approval in v0.10.16. Only a boolean decision is supported. Ask Nod for a revised draft separately. There is no individual task Stop for an unlinked approval. No invented source attribution or controls.
+- Payments, saved sign-ins, vault actions and ambiguous approvals stay on the computer. This includes schedule approvals with empty app and slug because MCP and saved sign-in actions share those identifiers and the server can override the title. The phone cannot inspect the original action. Matching is intentionally conservative and can suppress ordinary messages mentioning sensitive topics.
+- The schedule list omits the default key and the initial onboarding brief. Recurring briefs are identified by “morning brief” in the title or prompt, then linked by run message ID. The first brief uses the server’s known run title and a matching chat message. Renamed or translated briefs without these signals remain normal messages. Only the latest 100 runs plus schedule last runs are fetched.
+- No separate transcription preview exists. Android records AAC/MP4. One attachment or one recording per send. Large files can hit proxy limits. The inline image preview caps encoded input at 8 MiB and uses sampled Android bitmap decoding. Unsupported formats use alt text. Other presentation families, interactive maps, artifact management and full link actions remain outside the five Phase 2 renderers.
+- Search displays up to 50 server snippets. Navigation to surrounding history, persistent per-bot drafts, custom avatar uploads and automatic upload renewal are outside this implementation. The server picks bot avatars. The switcher uses initials.
 
 ## Concept fidelity checklist
 
-| Page | Treatment |
+Implementation review only. Device comparisons remain pending.
+
+| Concept | Screen treatment |
 | --- | --- |
-| 01 · Overview | Model setup uses the established Settings entry. Chat, Tasks, Activity and Trust keep the floating icon-only pill. |
-| 02 · Style sheet | New screens use the existing light and dark pink and teal roles, widened Roboto Flex headings, Geist body, Geist Mono for keys and prices, rounded cards and compact provider chips. |
-| 03 · Living avatar | The main floating header carries forward its six poses and working-step pill. Setup and Settings use the concept’s rounded back header. |
-| 04 · Welcome | The layered shapes, avatar, benefit rows and both pairing entry points carry forward. |
-| 05 · Pairing | Adds the Step 1 of 2 label and half-complete wavy progress. The existing QR and manual flows carry forward. Wi-Fi discovery is outside the HTTPS pairing scope. |
-| 06 · Bring your own model | Frosted step header, full wavy progress, wide headline, three selectable cards, pink expanded panel, inline provider chips and a masked key field. The finish action follows model selection. Spending controls are scheduled for Phase 3. |
-| 07–08 · Chat light and dark | Living header, floating pill, palette and type carry forward. Morning brief, reply chips and composer additions are scheduled for Phase 2. |
-| 09 · Approval | Allowlisted approval and choice flows carry forward. The expanded card is scheduled for Phase 2. |
-| 10 · Spending check-in | Payment and private entry stay on the computer. |
-| 11 · Tasks | Today, All and Scheduled carry forward. Task search and management are scheduled for Phase 3. |
-| 12 · Task detail | The read-only checklist and wavy progress carry forward. Task controls are scheduled for Phase 3. |
-| 13 · Scheduled | The read-only list and last runs carry forward. Schedule editing and the speed dial are scheduled for Phase 3. |
-| 14 · Activity | Recent activity carries forward. Spending, filters and export are scheduled for Phase 3. |
-| 15 · Trust / Memory | The segmented Trust surface carries forward. Memory editing is scheduled for Phase 5. |
-| 16 · Trust / Vault | The teal privacy panel carries forward. Read-only vault metadata is scheduled for Phase 5. |
-| 17 · Apps and channels | The Settings entry carries forward. Connections are scheduled for Phase 4. |
-| 18 · Settings | The Models group opens the live manager and summarizes the chat selection. Overview, catalog, forms, connection details, sign-in and pickers share the frosted header, rounded groups and emphasized type. Server and appearance controls carry forward. |
+| 01 | Chat stays home with the four floating destinations. |
+| 02 | Existing pink, teal, Geist, Geist Mono, stretched Roboto Flex, 28 dp cards, 32 dp sheets and compact chips. |
+| 03 | Centre living avatar and work pill use the active chat. Six existing poses retained. |
+| 04 | Welcome unchanged. |
+| 05 | Pairing, QR and manual connection unchanged. |
+| 06 | Existing model setup retained. Bot editing reuses the connected model picker. |
+| 07 | Light chat uses the brief card, date labels, suggestions, asymmetric user bubble, Nod mark, frosted Review and composer, plus, mic and up arrow. |
+| 08 | Dark chat uses the same components with themed roles, including AMOLED and Material You. |
+| 09 | Rounded approval panel, app mark, Needs your nod chip, emphasized question, inset draft, mono origin, primary and connected secondary actions. See limits above. |
+| 10 | Computer notice only for private entry and payment. |
+| 11 | Review can open the active chat’s task list. |
+| 12 | Existing task detail retained. Linked approvals support task-specific Stop. |
+| 13 | Scheduled stays inside Tasks. Runs supply the chat brief. |
+| 14 | Existing activity list follows the active chat. |
+| 15 | Trust and Memory unchanged. |
+| 16 | Vault unchanged. No new secret access. |
+| 17 | Apps and channels unchanged. |
+| 18 | Settings and appearance unchanged. |
+| Chats, bot editor, search | Rounded sheets over the existing shell, pink selection, shaped initials, emphasized headings, themed fields and confirmation for removal. |
 
-## Verified server contracts
+## Verified API contracts
 
-Source is the read-only Nod tag nod-v0.10.16 at b90b9561ba98358f7d8e383f96bc23a18cb8a501.
+Read-only Nod tag nod-v0.10.16, commit b90b956. Paths below are relative to src/. All requests use the existing paired client.
 
-| Request | Payload and server source |
+| Request | Payload and source |
 | --- | --- |
-| GET /api/session | Existing pairing checks the user and settings objects before saving. src/server/account.ts:138–159,197–200. |
-| GET /api/models | Connections, selection, selection status, backups, routes and light model. src/server/models.ts:1561–1592,1899 and src/shared/models.ts:89–118,312–343. |
-| POST /api/models/keys | Provider and key plus the relevant fields: region, workspaceId, url/model/deployment, or accountId/gatewayId. Returns model state. Anthropic discovery can return 400 with a workspaces array of ID/name objects. src/server/models.ts:66–78,168–226,1648–1679,1888–1904 and src/providers/pi/models.ts:865–938. Provider IDs, key links, regions and catalog flags come from src/shared/models.ts:1–65,345–547. |
-| GET /api/models/azure | Models array with ID/name objects. src/server/models.ts:1905–1910. |
-| POST /api/models/endpoints | URL, provider (compatible or bifrost), and an optional key. Returns model state. src/server/models.ts:137–155,1682–1700,1911–1922. |
-| PUT /api/models/selection | connectionId, modelId and effort. Returns model state. Audio choices require a text companion reported as textModelName. src/server/models.ts:79–85,262–276,1564–1580,1702–1715,1923–1926 and src/shared/model-defaults.ts:69–74. |
-| PUT /api/models/backups | Backups array of selections. Maximum three, ordered, with duplicates removed by connection and model. Returns model state. src/server/models.ts:122–123,850–862,1508–1524,1927–1931. |
-| PUT /api/models/routes | Lane is schedule. Route is null, light, or a selection. Returns model state. src/server/models.ts:122,1525–1555,1932–1939 and src/shared/models.ts:156–177. |
-| POST /api/models/connections/:id/refresh | UUID path and empty body. Returns model state. src/server/models.ts:1103–1143,1947–1952. |
-| DELETE /api/models/connections/:id | UUID path. Clears affected selection, routes and backups and returns model state. src/server/models.ts:1743–1771,1940–1946. |
-| POST /api/models/oauth | Provider with optional connectionId for reconnection. Returns URL and attempt ID. Nod sets ten-minute expiry. src/server/models.ts:1256–1326,1954–1963. OpenRouter uses src/providers/pi/authorize.ts:3–15 and src/providers/pi/models.ts:1158–1183. ChatGPT’s authorization URL contains the advertised loopback listener port. src/providers/pi/models.ts:688–725,763–805. |
-| GET /api/models/oauth/status/:attempt | Waiting, connected or failed with an optional error. src/server/models.ts:1144–1151,1180–1223,1964–1975. |
-| DELETE /api/models/oauth/:attempt | Cancels the attempt and returns model state. src/server/models.ts:1976–1988. |
-| POST /api/models/oauth/complete | URL containing the pasted callback. Nod checks state and exchanges the code. Returns model state. src/server/models.ts:1153–1179,1989–1996. |
-| Browser GET /api/models/oauth/callback | OpenRouter returns to Nod’s public HTTPS callback. Android sends its bearer token to the paired API. src/server/models.ts:1299–1302,1997–2010 and src/server/access.ts:95–176. |
+| GET /api/state and /api/events | Main messages, bots, turns, pending IDs and verification. SSE refresh, activity and bot-scoped deltas. server/app.ts:83–119,232–284,551–661,1223–1298. |
+| GET /api/messages and /api/bots/:id/messages | before and beforeId, plus threadId for main. Returns messages and hasMore. server/app.ts:722–784. |
+| GET /api/messages/search | Encoded q of 1–200 characters, optional botId. server/app.ts:662–704. |
+| POST /api/messages/:id/reaction | reaction is one emoji or null. server/app.ts:785–800, shared/emoji.ts:1–9, server/thread.ts:1469–1549. |
+| POST /api/messages | text, attachmentIds, clientMessageId, threadId, chatClearedAt for main or botId for bots, optional replyToMessageId. approvalAnswer contains approvalId and approved. questionAnswer contains choiceIds and/or custom. server/audio-messages.ts:22–43, server/app.ts:1116–1210, server/thread.ts:880–895,983–1090, web/pages/chat.tsx:2728–2742. |
+| Approval rendering | server/app.ts:103–119,260–275, server/action-presentation.ts:6–77,289–313,361–395, web/components/action-card.tsx:178–240. |
+| POST /api/interactions/:id/select | optionIds for open, pure selections. server/app.ts:819–869. |
+| POST /api/thread/stop and /api/tasks/:id/stop | Empty object for main or task stop. Thread stop takes botId for bot chat. server/app.ts:1211–1222, server/tasks.ts:1137–1146. |
+| GET /api/tasks, /api/schedules, /api/schedule-runs?limit=100 | Task and schedule arrays, paginated runs with delivery IDs. server/tasks.ts:1064, server/schedules.ts:54–70,121–126,269–289,827–870,1117–1152,1659,1708, shared/morning-brief.ts:1–8. |
+| POST /api/uploads | One multipart file, 90 MiB maximum, returns an artifact. server/app.ts:510,1299–1303, server/artifacts.ts:276–286, shared/files.ts:1. |
+| POST /api/messages/audio | Multipart file of type audio/mp4 plus message JSON string with clientMessageId and threadId. Maximum 25 MiB. server/audio-messages.ts:78–145,208–308. |
+| GET /api/artifacts/:id | UUID, image bytes only. server/app.ts:1355–1378. Cards and suggestions follow shared/presentation.ts:31–37,187–204,227–307,377–510,619–625 and shared/onboarding.ts:104–119. |
+| POST /api/bots, PATCH and DELETE /api/bots/:id | Create with name and optional model. Patch name, job, instructions and changed model. Delete without body. server/bots.ts:31–39,96–145,203–246,315–377, shared/bots.ts:36–70. |
+| GET /api/models | Reused connected model picker. Model selection includes connectionId, modelId, effort. server/models.ts:79–85,1561–1592,1899. |
 
-## Deferred and computer-only
+## Phone tests
 
-- ChatGPT WebView interception is deferred. An embedded web view would let the app observe the provider sign-in page and its credentials. The external browser and paste flow use Nod’s existing loopback exchange. Form fields and active OAuth attempts are transient. If Android kills the app, restart sign-in in Models. [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-8.12)
-- Claude plan sign-in is computer-only. Nod v0.10.16 requires its desktop runtime and Claude Code. src/server/models.ts:1256–1261.
-- Spending limits and check-ins belong to Phase 3. Speech-only ElevenLabs belongs to Voice & audio in Phase 6. Per-task, per-schedule and per-bot overrides belong with their owning screens.
-- Payment approvals, CVV, saved sign-ins, ambiguous approvals and vault secrets remain computer-only.
-
-## Phone checklist
-
-1. Install a signed upgrade over 0.3.0. Check that pairing, theme, AMOLED and Material You survive. Exercise Chat, the six avatar poses, ordinary approvals and computer-only prompts.
-2. Pair by QR and by HTTPS address. Try a server with a chat model and one without. Verify direct Chat on the configured server, setup on the unconfigured server, Retry after a failed model check, Set up later, and reopening Models from Settings.
-3. Search for featured, regional and endpoint providers. Toggle Connections and verify that accounts display separately. Check that server-managed account details expose no credential or modification controls.
-4. Connect an OpenAI key in its region, an Anthropic key with multiple workspaces, a bundled provider, and an endpoint. Try Azure, Bedrock and Cloudflare validation. Verify workspace rediscovery after entering a different key. Check keyboard insets, rotating with a key entered, and TalkBack.
-5. Complete OpenRouter in the browser, then test paste fallback with a fresh attempt. For ChatGPT, paste the browser’s loopback callback address. Try an old attempt, cancellation, expiration and a changed tunnel host. Rotate while the browser is open and return to the same app process.
-6. Select a chat model at a supported effort. Add, replace and remove backups. Choose schedule defaults and a specific text model. Refresh a connection, confirm removal, and check routing and selection against the Nod web UI.
-7. Review light, dark, AMOLED and wallpaper colors. Check the wavy indicators, pink option cards, teal connection accents, widescreen layout, and large system font sizes.
+1. Install the signed update over 0.4.0. Verify pairing survives, cold start opens Nod and all appearance modes retain the avatar, header and nav. Check large text and the keyboard on a narrow phone.
+2. Compare light and dark chat with pages 07 and 08. Test no schedule, paused schedule, a real delivered brief, date changes, filling a draft, scrolling during streaming and Review on a pending card.
+3. On disposable test tasks verify safe Slack reply, Skip and task-specific Stop separately. Check repeat taps, stale answers and lost network. Verify no affirmative control on payment, sign-in, vault, unknown, truncated or unlinked ambiguous requests.
+4. Pick, cancel, remove and send a file. Retry a failed send. Check oversized files and denied access. Deny microphone permission, then allow it. Cancel, background and send separate clips. Verify transcript, missing transcription setup and offline behavior.
+5. Exercise all five card types, a broken image, an external URL and unknown JSON. Search both chats, tap a reply to react, remove the reaction, and confirm changes after refresh.
+6. Create two bots, edit name, model, job and instructions, switch during streaming, load older pages and stop one bot. Verify no cross-chat replies or payment prompts. Cancel removal, then remove a disposable bot and confirm fallback to main.
 
 ## Verification
 
-- The local Kotlin/JUnit run passed 27 tests covering the model catalog, forms, snapshot parsing, usable model selection, backup edits, OAuth callback validation, and existing pairing and chat protocol logic. The model repository also passed a Kotlin type check against the transport signatures. AAPT2 compiled the Android resources.
-- The `./gradlew testDebugUnitTest assembleDebug` run stopped at the Gradle 9.6.0 download. The sandbox blocked network access and automatic approval review failed to authorize the retry. The local Android SDK has API 37.0 and lacks the pinned 37.2 platform. Compose compilation, the DataStore test, APK assembly and a signed device upgrade still need CI or a fully provisioned Android environment.
-- Live provider connections, OAuth round trips and concept fidelity on a physical phone remain unverified. The package ID and GitHub secret-based signing configuration carry forward from Phase 0.
+- 33 JVM tests passed with the cached standalone Kotlin compiler, Android platform jar, Kotlin serialization runtime, JUnit and temporary transport signatures. This exercises protocol, repository state, cards, bot payloads, model logic and approval guards. The separate generated-serializer fixture in ChatWireTest requires the Gradle serialization plugin and awaits CI.
+- Kotlin syntax parsing and Android resource compilation passed. Standalone resource linking could not resolve AndroidX splash-screen attributes without the dependency.
+- The requested Gradle test and assemble command could not download Gradle 9.6.0 in the sandbox. The elevated request failed. The available platform is 37.0 and the project requests 37.2. CI must verify Compose, OkHttp, serialization and the complete Android build. No live device or tunnel run.

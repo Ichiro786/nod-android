@@ -82,11 +82,11 @@ internal data class ModelsSnapshot(
 
 internal fun effortName(effort: String) = if (effort == "xhigh") "Extra high" else effort.replaceFirstChar { it.uppercase() }
 
-private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull
-private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+internal fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
-private fun JsonElement?.selection(): ModelSelection? {
+internal fun JsonElement?.selection(): ModelSelection? {
     val value = this as? JsonObject ?: return null
     return ModelSelection(value.text("connectionId") ?: return null, value.text("modelId") ?: return null,
         value.text("effort") ?: return null)

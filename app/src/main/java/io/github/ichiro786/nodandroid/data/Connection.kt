@@ -1,6 +1,16 @@
 package io.github.ichiro786.nodandroid.data
 
 import android.content.Context
+import android.content.ContentResolver
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okio.BufferedSink
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -70,6 +80,7 @@ internal class HttpFailure(val code: Int) : IOException()
 internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     401 -> "That token didn’t work. Disconnect and pair again with the current token."
     403 -> "Host not permitted. Check the public URL and the proxy’s Host header."
+    413 -> "That file is too large. Choose a smaller file."
     409 -> "This conversation or request changed. Refresh and try again."
     400 -> "Nod couldn’t accept this answer. Check it and try again."
     503 -> "Check that Nod has a model configured on your computer."
@@ -117,6 +128,73 @@ internal class NodApi(val pair: Pairing) {
                 throw HttpFailure(response.code)
             }
             json?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
+        }
+    }
+
+    private fun multipart(path: String, form: MultipartBody.Builder): String {
+        val request = Request.Builder().url(pair.origin + "/api/" + path)
+            .post(form.setType(MultipartBody.FORM).build()).build()
+        return client.newBuilder().readTimeout(130, TimeUnit.SECONDS).build()
+            .newCall(request).execute().use { response ->
+                if (response.code != 200) throw HttpFailure(response.code)
+                response.body?.takeIf { it.contentType()?.subtype == "json" }
+                    ?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
+            }
+    }
+
+    suspend fun upload(resolver: ContentResolver, uri: Uri): Attachment = withContext(Dispatchers.IO) {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }?.substringAfterLast('/')?.take(200)?.takeIf { it.isNotBlank() && !it.contains(pair.token) } ?: "attachment"
+        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+        val file = object : RequestBody() {
+            override fun contentType() = mime
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) {
+                val input = resolver.openInputStream(uri) ?: throw IOException()
+                input.use {
+                    val buffer = ByteArray(32768)
+                    var total = 0
+                    while (true) {
+                        val count = it.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 90 * 1024 * 1024) throw HttpFailure(413)
+                        sink.write(buffer, 0, count)
+                    }
+                }
+            }
+        }
+        wire.decodeFromString<Attachment>(multipart("uploads",
+            MultipartBody.Builder().addFormDataPart("file", name, file)))
+    }
+
+    suspend fun voice(file: File, message: JsonObject) = withContext(Dispatchers.IO) {
+        if (file.length() !in 1L..25L * 1024 * 1024) throw HttpFailure(413)
+        wire.decodeFromString<JsonObject>(multipart("messages/audio", MultipartBody.Builder()
+            .addFormDataPart("message", message.toString())
+            .addFormDataPart("file", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))))
+    }
+
+    suspend fun picture(id: String) = withContext(Dispatchers.IO) {
+        require(artifactId.matches(id))
+        val request = Request.Builder().url(pair.origin + "/api/artifacts/" + id).build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body ?: throw IOException()
+            require(response.code == 200 && body.contentType()?.type == "image")
+            val limit = 8L * 1024 * 1024
+            require(!body.source().request(limit + 1))
+            val bytes = body.source().readByteArray()
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            val edge = maxOf(options.outWidth, options.outHeight)
+            require(edge in 1..32768)
+            options.inJustDecodeBounds = false
+            while (edge / options.inSampleSize.coerceAtLeast(1) > 1536) {
+                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
     }
 
