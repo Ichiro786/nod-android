@@ -78,10 +78,15 @@ internal fun rulesPatch(rules: String) = buildJsonObject {
 
 @Serializable internal data class VaultStatus(
     val kind: String, val id: String, val label: String, val origin: String? = null,
-    val brand: String? = null, val last4: String? = null, val unreadable: Boolean = false,
+    val brand: String? = null,
+    @kotlinx.serialization.SerialName("last4") private val last4Raw: String? = null,
+    val unreadable: Boolean = false,
 ) {
+    val last4: String? get() = last4Raw?.takeIf { it.matches(Regex("[0-9]{4}")) }
     val displayTitle get() = if (kind == "card" && brand?.isNotBlank() == true &&
-        last4?.matches(Regex("[0-9]{4}")) == true) "$brand ending $last4" else label
+        last4 != null) "$brand ending $last4" else label
+    override fun toString() =
+        "VaultStatus(kind=$kind, id=$id, label=$label, origin=$origin, brand=$brand, last4=$last4, unreadable=$unreadable)"
 }
 
 private val headingPattern = Regex("^#{1,6}\\s+(.+?)[\\s:#]*$")
