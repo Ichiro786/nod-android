@@ -59,8 +59,11 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
         })
     }
     val clockTransition = rememberInfiniteTransition(label = "Avatar")
-    val clock = clockTransition.animateFloat(
-        0f, 36f, infiniteRepeatable(tween(36000, easing = LinearEasing)), label = "Seconds",
+    val clock by clockTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 36f,
+        animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
+        label = "Seconds",
     )
     val cookie = remember { MaterialShapes.Cookie9Sided.toPath() }
     val morphs = remember {
@@ -73,7 +76,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
         contentDescription = "Nod, $label"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
-        val t = if (motion) clock.value else 0f
+        val t = if (motion) clock else 0f
         val phase = t * (2 * PI / 3.6).toFloat()
         val wave = sin(phase)
         val pulse = (1f - cos(phase * 2)) / 2
