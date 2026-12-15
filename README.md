@@ -7,6 +7,8 @@ in development and requires no changes to the upstream Nod project.
 Step 1 includes the app shell, placeholder tabs, theme, and saved appearance
 settings. The app has no networking yet.
 
+Geist (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font License 1.1. See [licenses/](licenses/).
+
 ## Build
 
 Use JDK 17 and install Android SDK Platform 37.2 and Build Tools 36.0.0.

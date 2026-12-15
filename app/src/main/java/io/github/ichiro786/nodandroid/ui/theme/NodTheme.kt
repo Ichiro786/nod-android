@@ -16,9 +16,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.R
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 
 private val LightPink = lightColorScheme(
@@ -132,19 +135,32 @@ internal fun NodTheme(appearance: Appearance, dark: Boolean, content: @Composabl
 
 private fun nodTypography(): Typography {
     val defaults = Typography()
-    // TODO: Bundle Geist and Roboto Flex from their official distributions when reachable.
-    val ui = FontFamily.SansSerif
-    val headline = defaults.headlineLarge.copy(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
+    // Compose matches the weight declared on each Font, so register each Geist instance.
+    val ui = FontFamily(
+        listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+            Font(
+                R.font.geist_variable,
+                weight = weight,
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            )
+        },
     )
+    val headline = FontFamily(Font(R.font.roboto_flex_headline, weight = FontWeight.ExtraBold))
     return Typography(
-        headlineLarge = headline,
+        displayLarge = defaults.displayLarge.copy(fontFamily = headline),
+        displayMedium = defaults.displayMedium.copy(fontFamily = headline),
+        displaySmall = defaults.displaySmall.copy(fontFamily = headline),
+        headlineLarge = defaults.headlineLarge.copy(fontFamily = headline, fontWeight = FontWeight.ExtraBold),
+        headlineMedium = defaults.headlineMedium.copy(fontFamily = headline),
+        headlineSmall = defaults.headlineSmall.copy(fontFamily = headline),
         titleLarge = defaults.titleLarge.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold),
         titleMedium = defaults.titleMedium.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold),
+        titleSmall = defaults.titleSmall.copy(fontFamily = ui),
         bodyLarge = defaults.bodyLarge.copy(fontFamily = ui),
         bodyMedium = defaults.bodyMedium.copy(fontFamily = ui),
+        bodySmall = defaults.bodySmall.copy(fontFamily = ui),
         labelLarge = defaults.labelLarge.copy(fontFamily = ui),
         labelMedium = defaults.labelMedium.copy(fontFamily = ui),
+        labelSmall = defaults.labelSmall.copy(fontFamily = ui),
     )
 }
