@@ -137,6 +137,9 @@ internal class NodRepository(private val store: PairingStore) {
             screenState.value = value.withoutReplyText()
         }
     private var api: NodApi? = null
+    private val pairLinkState = MutableStateFlow<PairLinkOffer?>(null)
+    /** A pairing link opened from outside the app, in memory only, until the owner confirms or dismisses it. */
+    val pairLink = pairLinkState.asStateFlow()
     var companion: CompanionRepository? = null
         private set
     var work: WorkRepository? = null
@@ -191,7 +194,29 @@ internal class NodRepository(private val store: PairingStore) {
                 return@launch
             }
             save(next, newPairing = api == null)
+            // Paired: any link still waiting for a tap is settled, whichever way the owner paired.
+            if (api === next) pairLinkState.value = null
         }
+    }
+
+    /** Holds [link] for confirmation. Never connects: [confirmPairLink] or the pair form's Connect does. */
+    fun offerPairLink(link: String) {
+        scope.launch {
+            // A cold start from the link: wait for the saved pairing so a paired phone is asked before replacing it.
+            mutable.first { it.connection != Connection.Loading }
+            pairLinkState.value = pairLinkOffer(link, api?.pair)
+        }
+    }
+
+    fun dismissPairLink() {
+        pairLinkState.value = null
+        if (!data.pairing) clearPairErrors()
+    }
+
+    /** The owner tapped Replace: check the new server like any pairing. The offer clears once it's saved. */
+    fun confirmPairLink() {
+        val offer = pairLinkState.value as? PairLinkOffer.Replace ?: return
+        pair(offer.pair.origin, offer.pair.token)
     }
 
     fun clearPairErrors(address: Boolean = true, token: Boolean = true) {

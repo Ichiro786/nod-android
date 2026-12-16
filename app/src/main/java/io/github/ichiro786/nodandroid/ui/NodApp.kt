@@ -106,6 +106,9 @@ internal fun NodApp(
     // Without live reply text: a streaming delta recomposes only the streaming chat row, not the whole app.
     val home by repository.screen.collectAsStateWithLifecycle()
     if (home.connection == Connection.Loading) return
+    // A nodpair: link from outside the app. Over any screen, onboarding included; it connects only on a tap.
+    val pairLink by repository.pairLink.collectAsStateWithLifecycle()
+    pairLink?.let { PairLinkPrompt(it, home, repository) }
     if (home.origin == null) {
         PairScreen(home, repository)
         return
