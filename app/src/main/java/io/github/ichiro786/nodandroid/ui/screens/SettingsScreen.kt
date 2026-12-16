@@ -10,10 +10,24 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountBox
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Create
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,35 +37,31 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.ichiro786.nodandroid.data.Connection
+import io.github.ichiro786.nodandroid.data.CompanionRepository
 import io.github.ichiro786.nodandroid.data.Home
+import io.github.ichiro786.nodandroid.data.LibraryRepository
 import io.github.ichiro786.nodandroid.data.NodRepository
+import io.github.ichiro786.nodandroid.data.TrustRepository
+import io.github.ichiro786.nodandroid.data.WorkRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
+import io.github.ichiro786.nodandroid.ui.components.pairedLine
 import io.github.ichiro786.nodandroid.ui.components.serverInitial
+import io.github.ichiro786.nodandroid.ui.components.serverName
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
-/** Settings groups a server link such as `/settings/privacy` can scroll to. [item] is its LazyColumn index below. */
-internal enum class SettingsSection(val item: Int, private vararg val slugs: String) {
-    Phone(1, "phone", "server", "appearance", "theme", "display", "connection"),
-    General(2, "general", "preferences", "regional", "region", "language", "locale", "timezone", "time-zone"),
-    Nod(3, "nod"),
-    Notifications(5, "notifications", "alerts"),
-    Privacy(6, "privacy", "account", "data"),
-    ComputerUse(7, "computer", "computer-use", "permissions"),
-    Feedback(8, "feedback");
-
-    companion object {
-        fun forSlug(slug: String): SettingsSection? = entries.firstOrNull { slug.lowercase() in it.slugs }
-    }
-}
+/** Chip on rows whose setting exists only in Nod on the computer. */
+internal const val ComputerOnlyChip = "Computer only"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsScreen(
     home: Home,
     repository: NodRepository,
-    companion: io.github.ichiro786.nodandroid.data.CompanionRepository,
+    companion: CompanionRepository,
+    trust: TrustRepository,
+    work: WorkRepository,
+    library: LibraryRepository,
     appearance: Appearance,
     padding: PaddingValues,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -60,13 +70,12 @@ internal fun SettingsScreen(
     modelSummary: String?,
     onOpenModels: () -> Unit,
     onOpenApps: () -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenVoice: () -> Unit,
-    onFeedback: () -> Unit,
-    onOpenArtifacts: () -> Unit,
     onOpenSpending: () -> Unit,
     onOpenTrust: (TrustSegment) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenVoice: () -> Unit,
     onOpenSkills: () -> Unit,
+    onFeedback: () -> Unit,
     section: SettingsSection? = null,
 ) {
     val list = rememberLazyListState()
@@ -81,14 +90,18 @@ internal fun SettingsScreen(
     var editing by remember(home.origin) { mutableStateOf(false) }
     var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
     var choosingTheme by remember { mutableStateOf(false) }
+    var quietHours by remember { mutableStateOf(false) }
+    var disconnecting by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
-    val connection = when (home.connection) {
-        Connection.Connected -> "Connected"
-        Connection.Checking -> "Checking connection…"
-        Connection.Unauthorized -> "Token rejected"
-        else -> "Offline"
-    }
+    // Live summaries. Each row falls back to a plain description while loading, offline or on error.
+    val phone = workRead(companion, home.online) { companion.preferences() }
+    val speech = workRead(companion, home.online) { companion.speech() }
+    val memory = workRead(trust, home.online) { trust.memory() }
+    val vault = workRead(trust, home.online) { trust.vault() }
+    val rules = workRead(trust, home.online) { trust.preferences() }
+    val spend = workRead(work, home.online) { work.trust() }
+    val apps = workRead(library, home.online) { library.apps() }
 
     LazyColumn(
         state = list,
@@ -96,103 +109,137 @@ internal fun SettingsScreen(
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
-            Row(
-                Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                    contentAlignment = Alignment.Center,
-                ) { Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall, color = colors.onSecondaryContainer) }
-                Column(Modifier.weight(1f)) {
-                    Text("Nod server", style = MaterialTheme.typography.headlineSmall)
-                    Text(connection, color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            SettingsGroup("This phone") {
-                SettingsRow("Server address", home.origin.orEmpty(), Icons.Default.Lock)
-                if (editing) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ServerAddress(address, !home.pairing, home.pairErrors.address) {
-                            address = it
-                            repository.clearPairErrors()
+        // One item per block, in order, so SettingsSection.item always points at its own group.
+        SettingsBlock.entries.forEach { block ->
+            item(key = block.name) {
+                when (block) {
+                    SettingsBlock.Header -> Row(
+                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
+                                color = colors.onSecondaryContainer)
                         }
-                        Text("Only use a trusted server. This sends your existing token to the new address.", style = MaterialTheme.typography.bodySmall)
-                        Button({ repository.pair(address) }, enabled = !home.pairing && address != home.origin) {
-                            Text(if (home.pairing) "Checking…" else "Check and save")
+                        Column(Modifier.weight(1f)) {
+                            Text("Nod", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                            Text(pairedLine(home.origin, home.connection),
+                                color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
                         }
                     }
+                    SettingsBlock.Nod -> SettingsGroup("Nod") {
+                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", Icons.Outlined.Star, onOpenModels)
+                        SettingsDivider()
+                        SettingsRow("Apps and channels", apps.value?.let(::appsSummary) ?: "Accounts, Telegram and WhatsApp",
+                            Icons.Outlined.Share, onOpenApps)
+                        SettingsDivider()
+                        SettingsRow("Spending", spend.value?.let(::spendSummary) ?: "Model spending and limits",
+                            Icons.Outlined.ShoppingCart, onOpenSpending)
+                    }
+                    SettingsBlock.Trust -> SettingsGroup("Trust") {
+                        SettingsRow("Approval rules", rules.value?.let { rulesSummary(it.rules) } ?: "When Nod asks before acting",
+                            Icons.Outlined.CheckCircle) { onOpenTrust(TrustSegment.Rules) }
+                        SettingsDivider()
+                        SettingsRow("Memory", memory.value?.let(::memorySummary) ?: "What Nod remembers about you",
+                            Icons.Outlined.Create) { onOpenTrust(TrustSegment.Memory) }
+                        SettingsDivider()
+                        SettingsRow("Vault", vault.value?.let(::vaultSummary) ?: "Saved logins and cards",
+                            Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
+                    }
+                    SettingsBlock.Phone -> SettingsGroup("This phone") {
+                        SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
+                            Icons.Outlined.Notifications, onOpenNotifications)
+                        SettingsDivider()
+                        SettingsRow("Quiet hours", phone.value?.let(::quietSummary) ?: "Delay proactive check-ins",
+                            Icons.Outlined.DateRange, { quietHours = true }.takeIf { phone.value != null && home.online })
+                        SettingsDivider()
+                        SwitchRow(
+                            "Dynamic color",
+                            if (dynamicAvailable) "Use your wallpaper colors" else "Requires Android 12 or later",
+                            dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable, Icons.Outlined.Face,
+                        )
+                        SettingsDivider()
+                        SettingsRow("Theme", appearance.themeMode.name, Icons.Outlined.Refresh) { choosingTheme = true }
+                        SettingsDivider()
+                        SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
+                    }
+                    SettingsBlock.More -> Text(
+                        "More", Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge, color = colors.onSurfaceVariant,
+                    )
+                    SettingsBlock.General -> GeneralPreferences(companion, home.online, phone)
+                    SettingsBlock.Voice -> SettingsGroup(null) {
+                        SettingsRow("Voice & audio", speech.value?.let(::voiceSummary) ?: "Voice messages and spoken replies",
+                            Icons.Outlined.PlayArrow, onOpenVoice)
+                    }
+                    SettingsBlock.Skills -> SettingsGroup(null) {
+                        SettingsRow("Skills", memory.value?.let(::skillsSummary) ?: "Learned and added skills",
+                            Icons.Outlined.Build, onOpenSkills)
+                    }
+                    SettingsBlock.ComputerUse -> SettingsGroup(null) {
+                        SettingsInfoRow("Computer use", "App access, permissions and keep-out list", Icons.Outlined.AccountBox,
+                            ComputerOnlyChip)
+                    }
+                    SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
+                    SettingsBlock.Server -> SettingsGroup("Server") {
+                        SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
+                            editing = !editing
+                            address = home.origin.orEmpty()
+                            repository.clearPairErrors()
+                        }.takeIf { !home.pairing })
+                        if (editing) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ServerAddress(address, !home.pairing, home.pairErrors.address) {
+                                    address = it
+                                    repository.clearPairErrors()
+                                }
+                                Text("Only use a trusted server. This sends your existing token to the new address.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton({
+                                        editing = false
+                                        address = home.origin.orEmpty()
+                                        repository.clearPairErrors()
+                                    }, enabled = !home.pairing) { Text("Cancel") }
+                                    Button({ repository.pair(address) }, enabled = !home.pairing && address != home.origin) {
+                                        Text(if (home.pairing) "Checking…" else "Check and save")
+                                    }
+                                }
+                            }
+                        }
+                        if (home.pairErrors.token != null) {
+                            PairConnectionError("The new server rejected the saved token. Disconnect and pair with its current token if you want to switch servers.")
+                        }
+                        home.pairErrors.connection?.let { PairConnectionError(it) }
+                        SettingsDivider()
+                        SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
+                            { disconnecting = true }.takeIf { !home.pairing }, chip = null, danger = true)
+                    }
+                    SettingsBlock.Feedback -> SettingsGroup(null) {
+                        SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
+                    }
                 }
-                TextButton({
-                    editing = !editing
-                    address = home.origin.orEmpty()
-                    repository.clearPairErrors()
-                }, Modifier.padding(horizontal = 8.dp), enabled = !home.pairing) {
-                    Text(if (editing) "Cancel" else "Change server URL")
-                }
-                if (home.pairErrors.token != null) {
-                    PairConnectionError("The new server rejected the saved token. Disconnect and pair with its current token if you want to switch servers.")
-                }
-                home.pairErrors.connection?.let { PairConnectionError(it) }
-                TextButton(repository::disconnect, Modifier.padding(horizontal = 8.dp), enabled = !home.pairing) {
-                    Text("Disconnect", color = colors.error)
-                }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Theme", appearance.themeMode.name, Icons.Default.Settings) { choosingTheme = true }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SwitchRow("AMOLED", "Use true black in dark mode.", appearance.amoled, onAmoledChange)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SwitchRow(
-                    "Material You",
-                    if (dynamicAvailable) "Use your wallpaper colors." else "Requires Android 12 or later.",
-                    dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable,
-                )
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Voice & audio", "Choose a voice and when Nod speaks", Icons.Default.Settings, onOpenVoice)
             }
         }
-        item { GeneralPreferences(companion, home.online) }
-        item {
-            SettingsGroup("Nod") {
-                SettingsRow("Model", modelSummary ?: "Providers, backups and scheduled work", Icons.Default.Settings, onOpenModels)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Apps and channels", "Manage app accounts, Telegram and WhatsApp", Icons.Default.Info, onOpenApps)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Artifacts", "Browse files Nod created", Icons.Default.Info, onOpenArtifacts)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Spending", "Model usage and spending limits", Icons.Default.Info, onOpenSpending)
-            }
-        }
-        item {
-            SettingsGroup("Trust") {
-                SettingsRow("Approval rules", "Preferences for how Nod asks", Icons.Default.Settings) { onOpenTrust(TrustSegment.Rules) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Memory", "Notes and sensitive details", Icons.Default.Info) { onOpenTrust(TrustSegment.Memory) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Vault", "Login and card status", Icons.Default.Lock) { onOpenTrust(TrustSegment.Vault) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
-                SettingsRow("Skills", "Learned and added skills", Icons.Default.Info, onOpenSkills)
-            }
-        }
-        item { NotificationPreferences(companion, home.online, onOpenAlerts) }
-        item { PrivacyPreferences(companion, home.online) }
-        item {
-            SettingsGroup("Computer use") {
-                SettingsRow("App access, permissions and keep-out list", "Computer only", Icons.Default.Lock)
-            }
-        }
-        item {
-            SettingsGroup("Feedback") {
-                SettingsRow("Send feedback", "Report a problem or suggest an improvement", Icons.Default.Info, onFeedback)
-            }
-        }
-
     }
 
+    if (quietHours) phone.value?.let { saved ->
+        QuietHoursSheet(companion, saved, home.online, { phone.value = it }) { quietHours = false }
+    }
+    if (disconnecting) {
+        TrustConfirm(
+            "Disconnect from ${serverName(home.origin) ?: "this server"}?",
+            "This phone forgets the server address and token. You’ll need to pair again to use Nod here.",
+            "Disconnect", { disconnecting = false },
+        ) {
+            disconnecting = false
+            repository.disconnect()
+        }
+    }
     if (choosingTheme) {
         ModalBottomSheet(
             onDismissRequest = { choosingTheme = false },
@@ -222,10 +269,11 @@ internal fun SettingsScreen(
     }
 }
 
+/** A titled card of rows. A null [title] gives a single untitled card, used for one-row More entries. */
 @Composable
-internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
+        if (title != null) Text(
             title, Modifier.padding(start = 4.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
         )
@@ -236,27 +284,69 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
     }
 }
 
+/** A row that opens something when [onClick] is set (chevron, ripple), otherwise a visibly static row. */
 @Composable
-internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) {
+internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) =
+    SettingsRowLayout(title, detail, icon, onClick, chip = null, danger = false)
+
+/** A static row for something this phone can't change, labelled with [chip] such as [ComputerOnlyChip]. */
+@Composable
+internal fun SettingsInfoRow(title: String, detail: String, icon: ImageVector, chip: String? = null) =
+    SettingsRowLayout(title, detail, icon, onClick = null, chip = chip, danger = false)
+
+/**
+ * Interactive rows get a chevron and ripple. Static rows get no chevron, no ripple, a muted title and icon,
+ * and an optional [chip] instead.
+ */
+@Composable
+private fun SettingsRowLayout(
+    title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)?, chip: String?, danger: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val static = onClick == null
     val content: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(22.dp), tint = when {
+                danger -> colors.error
+                static -> colors.outline
+                else -> colors.onSurfaceVariant
+            })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = when {
+                    danger -> colors.error
+                    static -> colors.onSurfaceVariant
+                    else -> colors.onSurface
+                })
+                if (detail.isNotBlank()) {
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
             }
-            if (onClick != null) Icon(Icons.Default.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (chip != null) {
+                Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer) {
+                    Text(chip, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            } else if (!static) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+            }
         }
     }
-    if (onClick == null) content() else Surface(onClick, color = MaterialTheme.colorScheme.surfaceContainer, content = content)
+    if (onClick == null) {
+        Box(Modifier.semantics(mergeDescendants = true) {}) { content() }
+    } else {
+        Surface(onClick, color = colors.surfaceContainer, content = content)
+    }
 }
 
 @Composable
-internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchRow(
+    title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
@@ -264,6 +354,7 @@ internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

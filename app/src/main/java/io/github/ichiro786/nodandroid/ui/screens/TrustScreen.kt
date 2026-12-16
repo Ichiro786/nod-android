@@ -77,6 +77,22 @@ internal fun TrustScreen(
     }
 }
 
+/**
+ * One Trust page pushed from Settings. No segmented control: the Settings header carries the title and Back,
+ * which returns to Settings instead of leaving the user on the Trust tab.
+ */
+@Composable
+internal fun TrustPageScreen(
+    segment: TrustSegment, home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
+    openSkills: () -> Unit, openUsage: () -> Unit,
+) {
+    when (segment) {
+        TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, openSkills, openUsage)
+        TrustSegment.Vault -> VaultScreen(home, trust, work, padding, openUsage, offlineNote = true)
+        TrustSegment.Rules -> RulesScreen(trust, home.online, padding, openUsage)
+    }
+}
+
 @Composable
 internal fun TrustHeading(title: String) {
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
@@ -124,6 +140,8 @@ internal fun TrustConfirm(title: String, detail: String, actionLabel: String, cl
 @Composable
 private fun VaultScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues, openActivity: () -> Unit,
+    /** The Trust tab shows offline state above its segments; a pushed Vault page shows it in the list. */
+    offlineNote: Boolean = false,
 ) {
     val status = workRead(trust, home.refreshCount) { trust.vault() }
     val activity = workRead(work, home.refreshCount) { work.vault() }
@@ -133,6 +151,7 @@ private fun VaultScreen(
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (offlineNote && !home.online) item { Text("Your Nod server is offline", color = colors.onSurfaceVariant) }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
                 contentColor = colors.onTertiaryContainer) {
