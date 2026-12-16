@@ -197,7 +197,7 @@ internal class ModelsRepository(
                 action()
             } catch (error: Exception) {
                 ensureActive()
-                val message = when ((error as? HttpFailure)?.code) {
+                val message = error.serverMessage() ?: when ((error as? HttpFailure)?.code) {
                     401, 403 -> error.explanation()
                     else -> failure
                 }

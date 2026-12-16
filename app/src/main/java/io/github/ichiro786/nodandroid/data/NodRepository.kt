@@ -51,9 +51,12 @@ internal data class Home(
     val finished: Boolean = false,
     val earlier: Boolean = false,
     val paging: Boolean = false,
-    val refreshing: Boolean = false,
+    // Only a refresh the user started (pull to refresh, Retry). Background refreshes never show a spinner.
+    val userRefreshing: Boolean = false,
     val refreshCount: Int = 0,
     val listErrors: Set<String> = emptySet(),
+    // Lists ([TasksList], [ScheduledList]) loaded at least once for this chat: until then, empty isn't "nothing here".
+    val loadedLists: Set<String> = emptySet(),
     val submitting: Set<String> = emptySet(),
     val answered: Map<String, String> = emptyMap(),
     val failures: Map<String, String> = emptyMap(),
@@ -61,6 +64,12 @@ internal data class Home(
     val failedSends: Set<String> = emptySet(),
     val pendingQuestions: Set<String>? = null,
     val phoneSetup: PhoneSetup = PhoneSetup.Done,
+    // A search result to scroll to. With [jumpWindow], the chat shows the server's messages around it instead
+    // of the latest ones until the owner goes back to latest or sends.
+    val jumpTarget: String? = null,
+    val jumpWindow: List<Message>? = null,
+    // Dismissed on this phone and confirmed by Nod; hidden at once instead of waiting for the next snapshot.
+    val dismissed: Set<String> = emptySet(),
 ) {
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
@@ -99,17 +108,38 @@ internal data class Home(
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
+
+    /** This state as screens see it: live reply text lives in [NodRepository.replies], so a delta doesn't change it. */
+    fun withoutReplyText() = if (streams.active.isEmpty()) this else copy(streams = streams.withoutText())
 }
 
 internal class NodRepository(private val store: PairingStore) {
     private val scope = MainScope()
     private var session = MainScope()
     private val mutable = MutableStateFlow(Home())
+    /** Everything, including live reply text. For reads outside composition; screens collect [screen]. */
     val home = mutable.asStateFlow()
+    private val screenState = MutableStateFlow(Home())
+    private val replyState = MutableStateFlow<Map<String, String>>(emptyMap())
+    /**
+     * [home] without live reply text. A delta to an open stream leaves it equal, so StateFlow doesn't emit and
+     * the app, header and chat list don't recompose ~60 times a second; only the streaming row reads [replies].
+     */
+    val screen = screenState.asStateFlow()
+    /** Live reply text by stream id, for the streaming chat row. */
+    val replies = replyState.asStateFlow()
     private var data: Home
         get() = mutable.value
-        set(value) { mutable.value = value }
+        set(value) {
+            mutable.value = value
+            // Set together, on Main, so a row that appears in [screen] already has its text in [replies].
+            replyState.value = value.streams.texts()
+            screenState.value = value.withoutReplyText()
+        }
     private var api: NodApi? = null
+    private val pairLinkState = MutableStateFlow<PairLinkOffer?>(null)
+    /** A pairing link opened from outside the app, in memory only, until the owner confirms or dismisses it. */
+    val pairLink = pairLinkState.asStateFlow()
     var companion: CompanionRepository? = null
         private set
     var work: WorkRepository? = null
@@ -124,8 +154,15 @@ internal class NodRepository(private val store: PairingStore) {
     private var stream: Job? = null
     private var refreshJob: Job? = null
     private var again = false
+    // A pull to refresh is waiting for the refresh loop to pick it up.
+    private var pulling = false
+    private val lists = ListSync()
     private var recentJob: Job? = null
     private var doneJob: Job? = null
+    private val liveness = Liveness()
+    // Shows a lost link once its grace runs out, unless the stream reopens or a snapshot lands first.
+    private var graceJob: Job? = null
+    private fun now() = android.os.SystemClock.elapsedRealtime()
 
     init {
         scope.launch {
@@ -157,7 +194,29 @@ internal class NodRepository(private val store: PairingStore) {
                 return@launch
             }
             save(next, newPairing = api == null)
+            // Paired: any link still waiting for a tap is settled, whichever way the owner paired.
+            if (api === next) pairLinkState.value = null
         }
+    }
+
+    /** Holds [link] for confirmation. Never connects: [confirmPairLink] or the pair form's Connect does. */
+    fun offerPairLink(link: String) {
+        scope.launch {
+            // A cold start from the link: wait for the saved pairing so a paired phone is asked before replacing it.
+            mutable.first { it.connection != Connection.Loading }
+            pairLinkState.value = pairLinkOffer(link, api?.pair)
+        }
+    }
+
+    fun dismissPairLink() {
+        pairLinkState.value = null
+        if (!data.pairing) clearPairErrors()
+    }
+
+    /** The owner tapped Replace: check the new server like any pairing. The offer clears once it's saved. */
+    fun confirmPairLink() {
+        val offer = pairLinkState.value as? PairLinkOffer.Replace ?: return
+        pair(offer.pair.origin, offer.pair.token)
     }
 
     fun clearPairErrors(address: Boolean = true, token: Boolean = true) {
@@ -187,11 +246,19 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    suspend fun advanceSetup(stage: PhoneSetup) {
-        if (stage == PhoneSetup.Done || data.phoneSetup != stage) return
-        val next = stage.next()
-        store.saveSetup(next)
-        data = data.copy(phoneSetup = next)
+    /**
+     * Ends onboarding, from Finish setup or a skip. Done is persisted so a cold start goes straight
+     * to chat instead of showing the model step again. A failed write only means the step may show once more.
+     */
+    fun finishSetup() {
+        models?.doneWithSetup()
+        data = data.copy(phoneSetup = PhoneSetup.Done)
+        scope.launch {
+            try {
+                store.saveSetup(PhoneSetup.Done)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun switch(next: NodApi?, setup: PhoneSetup) {
@@ -199,7 +266,7 @@ internal class NodRepository(private val store: PairingStore) {
         session = MainScope()
         api = next
         work = next?.let { client ->
-            WorkRepository(client, { if (api === client) refresh() }, { id ->
+            WorkRepository(client, { if (api === client) refresh(allLists = true) }, { id ->
                 if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
             })
         }
@@ -208,27 +275,52 @@ internal class NodRepository(private val store: PairingStore) {
         trust = next?.let(::TrustRepository)
         companion = next?.let(::CompanionRepository)
         again = false
-        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
+        pulling = false
+        lists.reset()
+        liveness.reset()
+        graceJob = null
+        data =if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
         if (foreground) retry()
         if (setup == PhoneSetup.Model) models?.load()
     }
 
     fun visible(value: Boolean) {
         foreground = value
-        if (value) retry() else stream?.cancel()
+        if (value) {
+            // A quick trip away (under a minute since the last good snapshot) keeps Connected while it refreshes.
+            retry(quiet = data.connection == Connection.Connected && liveness.fresh(now()))
+        } else {
+            stream?.cancel()
+            graceJob?.cancel()
+            liveness.paused()
+        }
     }
 
-    fun retry() {
+    /** Reconnects the event stream and refreshes. [quiet]: keep the current connection state instead of Checking. */
+    fun retry(quiet: Boolean = false) {
         val client = api ?: return
         stream?.cancel()
-        data = data.copy(connection = Connection.Checking, error = null)
-        refresh()
+        if (!quiet) {
+            graceJob?.cancel()
+            data = data.copy(connection = Connection.Checking, error = null)
+        }
+        // Back from the background or offline: lists may have changed unseen.
+        refresh(allLists = true)
         stream = session.launch {
             val frame = mutableListOf<Event>()
             var wait = 1000L
+            var dropped = false
             while (isActive) {
                 try {
                     events(client).collect { event ->
+                        if (event == null) {
+                            // Open again: cancel the grace, and catch up on whatever the gap missed.
+                            linked()
+                            if (dropped) refresh()
+                            dropped = false
+                            wait = 1000L
+                            return@collect
+                        }
                         when (event.type) {
                             "refresh" -> refresh()
                             "activity" -> {
@@ -253,7 +345,9 @@ internal class NodRepository(private val store: PairingStore) {
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    offline(e)
+                    // A closed stream alone isn't offline: stay Connected while it reconnects, within the grace.
+                    dropped = true
+                    lost(e)
                 }
                 delay((wait + Random.nextLong(500)).coerceAtMost(30000))
                 wait = (wait * 2).coerceAtMost(30000)
@@ -261,8 +355,10 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    private fun events(client: NodApi) = callbackFlow<Event> {
+    /** Server events; null marks the stream opening. */
+    private fun events(client: NodApi) = callbackFlow<Event?> {
         val source = client.events(object : EventSourceListener() {
+            override fun onOpen(eventSource: EventSource, response: Response) { trySendBlocking(null) }
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 val safe = data.replace(client.pair.token, "[redacted]")
                 runCatching { wire.decodeFromString<Event>(safe) }.getOrNull()?.let { trySendBlocking(it) }
@@ -284,6 +380,29 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
+    /**
+     * A request or the event stream failed. A network failure while Connected waits out [LinkGraceMs] first, so
+     * a blip never flashes the banner or the asleep avatar; a server error or 401 shows at once.
+     */
+    private fun lost(e: Exception) {
+        val wait = liveness.hold(now(), data.connection == Connection.Connected, e.isNetworkFailure())
+        if (wait <= 0) {
+            graceJob?.cancel()
+            offline(e)
+        } else if (graceJob?.isActive != true) {
+            graceJob = session.launch {
+                delay(wait)
+                offline(e)
+            }
+        }
+    }
+
+    /** The link answered: drop any pending grace. */
+    private fun linked() {
+        liveness.reached()
+        graceJob?.cancel()
+    }
+
     private fun offline(e: Exception) {
         val status = if (e is HttpFailure && e.code == 401) Connection.Unauthorized else Connection.Offline
         data = data.copy(connection = status, error = e.explanation())
@@ -294,12 +413,38 @@ internal class NodRepository(private val store: PairingStore) {
         refreshJob?.cancel()
         recentJob?.cancel()
         doneJob?.cancel()
+        pulling = false
+        lists.reset()
         data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id)
         refresh()
     }
 
-    fun refresh() {
+    /** Pull to refresh or Retry: refreshes every list and shows the spinner until done. */
+    fun pullRefresh() {
+        if (api == null) return
+        pulling = true
+        data = data.copy(userRefreshing = true)
+        refresh(allLists = true)
+    }
+
+    /**
+     * A screen showing [list] ([TasksList] or [ScheduledList]) keeps it fresh on every refresh while shown, and
+     * fetches it now. Call the returned function when the screen leaves.
+     */
+    fun watchList(list: String): () -> Unit {
+        lists.watch(list)
+        refresh()
+        var watching = true
+        return {
+            if (watching) lists.unwatch(list)
+            watching = false
+        }
+    }
+
+    /** [allLists]: fetch /tasks and /schedule-runs whether or not they look changed. */
+    fun refresh(allLists: Boolean = false) {
         val client = api ?: return
+        if (allLists) lists.forceAll()
         if (refreshJob?.isActive == true) {
             again = true
             return
@@ -307,7 +452,7 @@ internal class NodRepository(private val store: PairingStore) {
         refreshJob = session.launch {
             do {
                 again = false
-                data = data.copy(refreshing = true)
+                pulling = false
                 try {
                     val botId = data.botId
                     val snapshot = client.get<Snapshot>("state")
@@ -320,44 +465,62 @@ internal class NodRepository(private val store: PairingStore) {
                         messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
                         hiddenMessageIds = emptyList(),
                     ))
+                    val now = System.nanoTime() / 1_000_000
+                    val taskTurns = workSignature(snapshot.turns, botId, "task")
+                    val scheduleTurns = workSignature(snapshot.turns, botId, "schedule")
                     coroutineScope {
-                        launch { loadList("Tasks") {
-                            val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
-                            data = data.copy(tasks = items)
-                        } }
-                        launch { loadList("Scheduled") {
-                            val observedStarts = data.startingSchedules
-                            val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
-                            data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
-                            val ids = items.map { it.id }.toSet()
-                            val runs = client.get<Runs>("schedule-runs?limit=100").runs
-                            // The onboarding brief is hidden from /schedules. Match its delivery only
-                            // against messages already scoped to this chat, never display its raw preview.
-                            data = data.copy(runs = runs.filter { it.scheduleId in ids },
-                                firstBriefIds = runs.filter { it.title == "Your first morning brief" }
-                                    .mapNotNull { it.messageId }.toSet())
-                        } }
+                        // Hidden lists aren't refetched on every refresh: see [ListSync].
+                        if (lists.planTasks(taskTurns, now)) launch {
+                            val loaded = loadList(TasksList) {
+                                val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
+                                data = data.copy(tasks = items)
+                            }
+                            if (loaded) lists.tasksFetched(taskTurns, now) else lists.tasksFailed()
+                        }
+                        launch {
+                            var runsPlanned = false
+                            val loaded = loadList(ScheduledList) {
+                                val observedStarts = data.startingSchedules
+                                val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
+                                data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
+                                runsPlanned = lists.planRuns(items, scheduleTurns)
+                                if (runsPlanned) {
+                                    val ids = items.map { it.id }.toSet()
+                                    val runs = client.get<Runs>("schedule-runs?limit=100").runs
+                                    // The onboarding brief is hidden from /schedules. Match its delivery only
+                                    // against messages already scoped to this chat, never display its raw preview.
+                                    data = data.copy(runs = runs.filter { it.scheduleId in ids },
+                                        firstBriefIds = runs.filter { it.title == "Your first morning brief" }
+                                            .mapNotNull { it.messageId }.toSet())
+                                    lists.runsFetched(items, scheduleTurns)
+                                }
+                            }
+                            if (!loaded && runsPlanned) lists.runsFailed()
+                        }
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    offline(e)
+                    lost(e)
                 }
-                data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)
+                // The spinner stays only while another pull is still queued for the next pass.
+                data = data.copy(userRefreshing = data.userRefreshing && pulling, refreshCount = data.refreshCount + 1)
             } while (again)
         }
     }
 
-    private suspend fun loadList(name: String, block: suspend () -> Unit) {
-        try {
-            block()
-            data = data.copy(listErrors = data.listErrors - name)
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            data = data.copy(listErrors = data.listErrors + name)
-        }
+    private suspend fun loadList(name: String, block: suspend () -> Unit): Boolean = try {
+        block()
+        data = data.copy(listErrors = data.listErrors - name, loadedLists = data.loadedLists + name)
+        true
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        data = data.copy(listErrors = data.listErrors + name)
+        false
     }
 
     private fun applySnapshot(s: Snapshot) {
+        liveness.snapshot(now())
+        graceJob?.cancel()
         val old = data
         val botId = old.botId
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
@@ -418,7 +581,7 @@ internal class NodRepository(private val store: PairingStore) {
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                offline(e)
+                lost(e)
             }
             data = data.copy(paging = false)
         }
@@ -430,6 +593,64 @@ internal class NodRepository(private val store: PairingStore) {
             (botId?.let { "&botId=$it" } ?: "")
         return checkNotNull(api).get<List<Message>>(path).filter { it.botId == botId }
     }
+
+    /**
+     * Opens this chat at a search result: scrolls to it when it's loaded, otherwise shows the server's
+     * messages around it (`GET /api/messages/around/:id`) until [leaveJump].
+     */
+    fun jumpTo(id: String) {
+        val client = api ?: return
+        val botId = data.botId
+        if (data.messages.any { it.id == id }) {
+            data = data.copy(jumpTarget = id, jumpWindow = null, failures = data.failures - "jump")
+            return
+        }
+        if ("jump" in data.submitting) return
+        data = data.copy(submitting = data.submitting + "jump", failures = data.failures - "jump")
+        session.launch {
+            try {
+                val query = botId?.let { "?botId=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                val window = aroundMessages(client.request("messages/around/${messageSegment(id)}$query"))
+                    .filter { it.botId == botId }.map { it.withPending(data.pendingQuestions) }
+                if (data.botId != botId) return@launch
+                check(window.any { it.id == id })
+                data = data.copy(jumpTarget = id, jumpWindow = window)
+            } catch (e: Exception) {
+                ensureActive()
+                if (data.botId != botId) return@launch
+                val reason = e.serverMessage() ?: if (e is HttpFailure && e.code != 404) e.explanation()
+                    else "Couldn’t open that message. It may have been cleared or dismissed."
+                data = data.copy(failures = data.failures + ("jump" to reason))
+            }
+            data = data.copy(submitting = data.submitting - "jump")
+        }
+    }
+
+    /** Back to the latest messages, or done scrolling to a loaded one. */
+    fun leaveJump() {
+        data = data.copy(jumpTarget = null, jumpWindow = null, failures = data.failures - "jump")
+    }
+
+    /** Hides a settled assistant reply for good: `POST /api/messages/:id/dismiss`. */
+    fun dismiss(message: Message) {
+        if (!data.online || !message.dismissible || message.botId != data.botId) return
+        val id = message.id
+        val segment = runCatching { messageSegment(id) }.getOrNull() ?: return
+        post("dismiss:$id", "messages/$segment/dismiss", buildJsonObject {}) {
+            data = data.copy(dismissed = data.dismissed + id)
+        }
+    }
+
+    /** Main chat only: sends Nod's `/clear` command, exactly as if the owner typed it. */
+    fun clearChat(): Boolean = data.botId == null && send("/clear")
+
+    /** Sends a failed turn's message again, as a new message with the same text, attachments and reply. */
+    fun tryAgain(message: Message): Boolean =
+        retryMessage(data.failedTurn, data.messages)?.id == message.id &&
+            send(message.text, message.replyToMessageId, files = message.attachments)
+
+    /** Bytes of a chat attachment, for audio playback. Capped like artifact previews. */
+    suspend fun attachmentBytes(id: String) = checkNotNull(api).artifactBytes(id, range = false)
 
     suspend fun saveBot(bot: Bot, choice: ModelSelection?, remove: Boolean = false) {
         val client = checkNotNull(api)
@@ -470,7 +691,9 @@ internal class NodRepository(private val store: PairingStore) {
         if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files)
-        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
+        // Sending returns to the latest messages, where the reply will appear.
+        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id,
+            jumpTarget = null, jumpWindow = null)
         post(id, "messages", data.payload(text, id, reply, files))
         return true
     }
@@ -523,7 +746,7 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    private fun post(id: String, path: String, body: JsonObject, label: String? = null) {
+    private fun post(id: String, path: String, body: JsonObject, label: String? = null, done: () -> Unit = {}) {
         val client = api ?: return
         val botId = data.botId
         if (id in data.submitting || body.toString().contains(client.pair.token)) return
@@ -533,17 +756,18 @@ internal class NodRepository(private val store: PairingStore) {
                 client.getResponse(path, body)
                 if (data.botId != botId) return@launch
                 if (label != null) data = data.copy(answered = data.answered + (id to label), success = data.success + 1)
-                refresh()
+                done()
+                // An approval, answer or stop can move a task or schedule on: fetch the lists too.
+                refresh(allLists = true)
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                data = data.copy(failures = data.failures + (id to e.explanation()),
+                // The server's reason (with its field) beats a generic guess when Nod sent one.
+                data = data.copy(failures = data.failures + (id to (e.serverMessage() ?: e.explanation())),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
-                if (e is HttpFailure && e.code == 409) {
-                    data = data.copy(connection = Connection.Checking)
-                    refresh()
-                }
-                if (e !is HttpFailure || e.code == 401) offline(e)
+                // A 409 means the chat moved on, not that the link broke: refresh quietly, connection untouched.
+                if (e is HttpFailure && e.code == 409) refresh()
+                if (e !is HttpFailure || e.code == 401) lost(e)
             }
             data = data.copy(submitting = data.submitting - id)
         }

@@ -100,7 +100,7 @@ internal fun AppsScreen(
                 WorkError(action.error)
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
                 if (apps.value == null && !apps.error || !connected && catalog.value == null && !catalog.error) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LoadingRows()
                 } else if (visible.isEmpty() && !apps.error && (connected || !catalog.error)) {
                     Text(if (query.isBlank() && category == null && connected) "Your connected apps will appear here." else "No matching apps.")
                 }
@@ -284,7 +284,7 @@ private fun DiscoveryForm(
         WorkError(action.error)
         if (browserError) WorkError("Couldn’t open a browser.")
         if (discovery == null) {
-            if (!read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!read.error) LoadingRows(rows = 2)
             return@ConnectionForm
         }
         LaunchedEffect(discovery.oauthStatus) { if (discovery.oauthStatus == "connected") connected() }

@@ -84,7 +84,7 @@ internal fun SettingsHeader(
 @Composable
 internal fun SetupProgress(step: Int) {
     LinearWavyProgressIndicator(
-        progress = { step / 4f },
+        progress = { io.github.ichiro786.nodandroid.data.setupFraction(step) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         color = MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.secondaryContainer,

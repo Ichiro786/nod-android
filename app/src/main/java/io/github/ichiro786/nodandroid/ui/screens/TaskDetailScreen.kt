@@ -30,6 +30,11 @@ internal fun TaskDetailScreen(
     val record = workRead(work to id, home.refreshCount) { work.task(id) }
     val usage = workRead(work, home.refreshCount) { work.costs() }
     val task = home.tasks.firstOrNull { it.id == id } ?: record.value?.task
+    // The task above prefers the shared list, so keep it fresh on every refresh while this screen shows.
+    DisposableEffect(repository) {
+        val stop = repository.watchList(TasksList)
+        onDispose(stop)
+    }
     var sheet by remember(id) { mutableStateOf<String?>(null) }
     var stop by remember(id) { mutableStateOf(false) }
     var title by remember(id) { mutableStateOf("") }
@@ -40,13 +45,13 @@ internal fun TaskDetailScreen(
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
+        PullToRefreshBox(home.userRefreshing, repository::pullRefresh,
             Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(66),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (record.error) item { WorkError("Couldn’t load task details.") { record.retry++ } }
                 if (action.error != null) item { WorkError(action.error) }
-                if (task == null && !record.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (task == null && !record.error) item { LoadingRows() }
                 if (task != null) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +174,7 @@ internal fun TaskDetailScreen(
                         { save(it) }, {}, botChoice = task?.model, taskPicker = true)
                 }
                 modelState.error != null -> WorkError(modelState.error, models::load)
-                else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> LoadingRows(rows = 2)
             }
         }
         "Commands" -> WorkSheet("Workspace commands", { sheet = null }) {
@@ -180,7 +185,7 @@ internal fun TaskDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         commands.value?.commands?.isEmpty() == true -> item { Text("No commands recorded.") }
-                        commands.value == null && !commands.error -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        commands.value == null && !commands.error -> item { LoadingRows() }
                         else -> items(commands.value?.commands.orEmpty().asReversed(), key = { it.id }) { command ->
                             Panel {
                                 Caption(command.command)

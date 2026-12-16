@@ -1,5 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -7,20 +9,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBox
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.BelowPadding
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
+import io.github.ichiro786.nodandroid.ui.fadeThroughEnter
+import io.github.ichiro786.nodandroid.ui.fadeThroughExit
 
 internal enum class TrustSegment { Memory, Vault, Rules }
 
@@ -36,21 +39,55 @@ internal fun TrustScreen(
             requestHandled()
         }
     }
-    key(segment) {
-        when (segment) {
-            TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, { segment = it }, openSkills, openActivity)
-            TrustSegment.Vault -> VaultScreen(home, trust, work, padding, { segment = it }, openActivity)
-            TrustSegment.Rules -> RulesScreen(trust, home.online, padding, { segment = it }, openActivity)
+    val direction = LocalLayoutDirection.current
+    // The heading and segments stay mounted across segment changes; only the body below fades through.
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
+                top = padding.calculateTopPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                TrustHeading("Trust")
+                if (segment == TrustSegment.Vault && !home.online) {
+                    Text("Your Nod server is offline", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { segment = TrustSegment.entries[it] }
+        }
+        val body = BelowPadding(padding, top = 12.dp)
+        AnimatedContent(
+            targetState = segment,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = { fadeThroughEnter() togetherWith fadeThroughExit() using null },
+            contentAlignment = Alignment.TopCenter,
+            label = "Trust segment",
+        ) { shown ->
+            when (shown) {
+                TrustSegment.Memory -> MemoryScreen(trust, home.online, body, openSkills, openActivity)
+                TrustSegment.Vault -> VaultScreen(home, trust, work, body, openActivity)
+                TrustSegment.Rules -> RulesScreen(trust, home.online, body, openActivity)
+            }
         }
     }
 }
 
-internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: (TrustSegment) -> Unit, subtitle: String? = null) {
-    item {
-        TrustHeading("Trust")
-        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+/**
+ * One Trust page pushed from Settings. No segmented control: the Settings header carries the title and Back,
+ * which returns to Settings instead of leaving the user on the Trust tab.
+ */
+@Composable
+internal fun TrustPageScreen(
+    segment: TrustSegment, home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
+    openSkills: () -> Unit, openUsage: () -> Unit,
+) {
+    when (segment) {
+        TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, openSkills, openUsage)
+        TrustSegment.Vault -> VaultScreen(home, trust, work, padding, openUsage, offlineNote = true)
+        TrustSegment.Rules -> RulesScreen(trust, home.online, padding, openUsage)
     }
-    item { NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { choose(TrustSegment.entries[it]) } }
 }
 
 @Composable
@@ -61,7 +98,7 @@ internal fun TrustHeading(title: String) {
 internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
     item {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            SettingsRow("Usage and limits", "Model spending and activity", Icons.Default.Info, openActivity)
+            SettingsRow("Usage and limits", "Model spending and activity", NodIcons.Chart, openActivity)
         }
     }
 }
@@ -69,7 +106,7 @@ internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
 @Composable
 internal fun <T> TrustReadStatus(read: WorkRead<T>, error: String) {
     if (read.error) WorkError(error) { read.retry++ }
-    else if (read.value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (read.value == null) LoadingRows()
 }
 
 @Composable
@@ -99,8 +136,9 @@ internal fun TrustConfirm(title: String, detail: String, actionLabel: String, cl
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun VaultScreen(
-    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues, openActivity: () -> Unit,
+    /** The Trust tab shows offline state above its segments; a pushed Vault page shows it in the list. */
+    offlineNote: Boolean = false,
 ) {
     val status = workRead(trust, home.refreshCount) { trust.vault() }
     val activity = workRead(work, home.refreshCount) { work.vault() }
@@ -110,7 +148,7 @@ private fun VaultScreen(
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your Nod server is offline")
+        if (offlineNote && !home.online) item { Text("Your Nod server is offline", color = colors.onSurfaceVariant) }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
                 contentColor = colors.onTertiaryContainer) {
@@ -118,7 +156,7 @@ private fun VaultScreen(
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(60.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, null, tint = colors.onTertiary)
+                        Icon(NodIcons.Lock, null, tint = colors.onTertiary)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
@@ -151,7 +189,7 @@ private fun VaultScreen(
                             else -> entry.origin.orEmpty().ifBlank { "Saved login" }
                         }
                         SettingsRow(entry.displayTitle, detail,
-                            if (entry.kind == "card") Icons.Default.AccountBox else Icons.Default.Lock)
+                            if (entry.kind == "card") NodIcons.Card else NodIcons.Key)
                     }
                 }
             }
@@ -181,15 +219,13 @@ private fun VaultScreen(
 
 @Composable
 private fun RulesScreen(
-    trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    trust: TrustRepository, online: Boolean, padding: PaddingValues, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.preferences() }
     val action = rememberWorkAction()
     var edited by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        trustHeading(TrustSegment.Rules, choose)
         item { TrustReadStatus(read, "Couldn’t load approval rules.") }
         read.value?.let { preferences ->
             item {

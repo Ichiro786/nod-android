@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -14,6 +11,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.CompanionRepository
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 
 private val replyModes = mapOf("auto" to "Automatic", "voice" to "After audio", "always" to "Always", "never" to "Never")
 
@@ -37,20 +35,20 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
         item {
             WorkError(action.error)
             WorkError("Couldn’t load voice settings.".takeIf { read.error }) { read.retry++ }
-            if (settings == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (settings == null && !read.error) LoadingRows(rows = 3)
         }
         if (settings != null) item {
             val canEdit = online && !read.error && !action.busy
             SettingsGroup("Audio in Chat") {
                 SettingsRow("Microphone", if (settings.transcription) "Tap the microphone in Chat to record."
-                    else "Nod needs a transcription provider for voice messages.", Icons.Default.Info)
+                    else "Nod needs a transcription provider for voice messages.", NodIcons.Mic)
                 SettingsDivider()
                 val voice = settings.voices.find { it.id == settings.speechVoice }
                 SettingsRow("Voice", voice?.name ?: if (settings.speechVoice == null) "Automatic"
-                    else "Saved voice is unavailable", Icons.Default.Settings,
+                    else "Saved voice is unavailable", NodIcons.Waveform,
                     { editor = "Voice" }.takeIf { canEdit && settings.voices.isNotEmpty() })
                 SettingsDivider()
-                SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", Icons.Default.Settings,
+                SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", NodIcons.Speaker,
                     { editor = "Spoken replies" }.takeIf { canEdit })
             }
             if (!settings.synthesis) {

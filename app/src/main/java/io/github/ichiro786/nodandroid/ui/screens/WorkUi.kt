@@ -6,13 +6,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
-import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
+import io.github.ichiro786.nodandroid.data.serverMessage
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -52,7 +49,8 @@ internal class WorkAction(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? HttpFailure)?.code) {
+                // Schedule saves, preferences and other actions show the server's reason when it gave one.
+                error = e.serverMessage() ?: when ((e as? HttpFailure)?.code) {
                     409 -> "Nod’s state changed. Review the latest update and try again."
                     413 -> "This export is too large to share from the phone."
                     else -> label
@@ -123,16 +121,13 @@ internal class WorkRead<T> {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A titled sheet in [NodSheet]: the shared inset, title size and title-to-content gap. */
 @Composable internal fun WorkSheet(
     title: String, close: () -> Unit, secure: Boolean = false, content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        properties = ModalBottomSheetProperties(securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
-        shape = NodSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
+    NodSheet(close, secure) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = SheetInset)) {
+            SheetTitle(title, Modifier.padding(bottom = 12.dp))
             content()
         }
     }

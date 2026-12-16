@@ -49,6 +49,22 @@ class WorkTest {
         assertNull(limitValue("1.005"))
         assertNull(limitValue("0.99"))
     }
+
+    @Test fun onboardingMonthlyLimitSendsOnlyAChangedValidLimit() {
+        assertEquals("", limitText(null))
+        assertEquals("50", limitText(50.0))
+        assertEquals("12.5", limitText(12.5))
+        assertEquals(buildJsonObject { put("monthlyUsd", 50.0) }, monthlyLimitPatch("50", null))
+        assertEquals(buildJsonObject { put("monthlyUsd", 12.5) }, monthlyLimitPatch(" 12.50 ", 50.0))
+        // Blank turns an existing limit off.
+        assertEquals(buildJsonObject { put("monthlyUsd", JsonNull) }, monthlyLimitPatch("", 50.0))
+        // Nothing to save: unchanged, blank with no limit, or invalid.
+        assertNull(monthlyLimitPatch("50", 50.0))
+        assertNull(monthlyLimitPatch("50.00", 50.0))
+        assertNull(monthlyLimitPatch("", null))
+        assertNull(monthlyLimitPatch("0.5", null))
+        assertNull(monthlyLimitPatch("abc", null))
+    }
     @Test fun savedPastOneOffCanBeRenamedWithoutRescheduling() {
         val schedule = Schedule("id", "Check", false, prompt = "Read updates", kind = "once",
             runAt = "2026-12-14T10:00:03Z", revision = 2)

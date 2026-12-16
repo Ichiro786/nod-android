@@ -1,6 +1,11 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,17 +23,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.GrowSpot
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 
 private enum class TaskSegment { Today, All, Scheduled }
 
@@ -38,9 +49,17 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    sideBySide: Boolean, openTask: (String) -> Unit, prefill: (String) -> Unit,
+    sideBySide: Boolean, openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit,
+    requestScheduled: Boolean = false, requestHandled: () -> Unit = {},
 ) {
     var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
+    // A /tasks/scheduled link opens straight onto the Scheduled segment.
+    LaunchedEffect(requestScheduled) {
+        if (requestScheduled) {
+            segment = TaskSegment.Scheduled
+            requestHandled()
+        }
+    }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var scheduleId by rememberSaveable(home.botId) { mutableStateOf<String?>(null) }
@@ -48,8 +67,17 @@ internal fun TasksScreen(
     var ideas by rememberSaveable { mutableStateOf(false) }
     var fab by rememberSaveable { mutableStateOf(false) }
     val scheduled = segment == TaskSegment.Scheduled
-    BackHandler(fab || scheduleId != null) {
-        if (fab) fab = false else scheduleId = null
+    // Predictive Back shrinks and fades the open schedule menu with the gesture; releasing closes it,
+    // cancelling restores it. Schedule info is a modal sheet, which handles predictive Back in its own window.
+    var menuBack by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = fab) { events ->
+        try {
+            events.collect { menuBack = it.progress }
+            fab = false
+        } catch (e: CancellationException) {
+            menuBack = 0f
+            throw e
+        }
     }
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
@@ -59,16 +87,24 @@ internal fun TasksScreen(
             listOf(it.title, it.now, it.result).any { text -> text.contains(needle, true) }
     }.groupBy { it.status }
     val schedules = home.schedules.filter { it.title.contains(needle, true) }
-    val listName = if (scheduled) "Scheduled" else "Tasks"
+    val listName = if (scheduled) ScheduledList else TasksList
     val listError = listName in home.listErrors
+    // Only the list on screen is refetched on every refresh; hidden ones follow ListSync's rules.
+    DisposableEffect(repository, listName) {
+        val stop = repository.watchList(listName)
+        onDispose(stop)
+    }
+    // Empty means "nothing here" only once this list has loaded, so background refreshes never flash it.
+    val listReady = listName in home.loadedLists || listError
     val picked = home.schedules.find { it.id == scheduleId }
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val haze = rememberHazeState()
     val end = padding.calculateEndPadding(LocalLayoutDirection.current)
     val bottom = padding.calculateBottomPadding() + if (sideBySide) (-72).dp else 4.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
+        PullToRefreshBox(home.userRefreshing, repository::pullRefresh,
             Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(if (sideBySide) 8 else 68),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -83,9 +119,9 @@ internal fun TasksScreen(
                 }
                 item { NodSegments(TaskSegment.entries.map { it.name }, segment.ordinal) { segment = TaskSegment.entries[it] } }
                 if (searching) item { WorkField(query, { query = it }, if (scheduled) "Search schedules" else "Search tasks") }
-                if (listError) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::refresh) }
+                if (listError) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::pullRefresh) }
                 if (scheduled) {
-                    if (schedules.isEmpty() && !home.refreshing && (!listError || query.isNotBlank())) item {
+                    if (schedules.isEmpty() && listReady && (!listError || query.isNotBlank())) item {
                         Panel { Text(if (query.isBlank()) "Nothing scheduled yet." else "No schedules match your search.") }
                     }
                     items(schedules, key = { it.id }) { row ->
@@ -105,12 +141,12 @@ internal fun TasksScreen(
                         }
                     }
                 } else {
-                    if (taskGroups.isEmpty() && !home.refreshing && !listError) item {
-                        Panel { Text(when {
+                    if (taskGroups.isEmpty() && listReady && !listError) item {
+                        EmptyState(when {
                             query.isNotBlank() -> "No tasks match your search."
                             segment == TaskSegment.Today -> "No active tasks or updates today."
                             else -> "No tasks yet. Ask Nod to take care of something in Chat."
-                        }) }
+                        }, if (query.isNotBlank()) NodIcons.Search else NodIcons.Check)
                     }
                     taskGroups.entries.sortedBy { (status, _) -> taskOrder.indexOf(status).takeIf { it >= 0 } ?: taskOrder.size }
                         .forEach { (status, rows) ->
@@ -119,7 +155,9 @@ internal fun TasksScreen(
                                     style = MaterialTheme.typography.titleMedium)
                             }
                             items(rows, key = { it.id }) { row ->
-                                Surface({ openTask(row.id) }, Modifier.fillMaxWidth().animateItem(),
+                                // The task grows out of this row when opened.
+                                val spot = remember { GrowSpot() }
+                                Surface({ openTask(row.id, spot.origin()) }, Modifier.fillMaxWidth().animateItem().onPlaced(spot::place),
                                     shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                                     Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
@@ -139,21 +177,35 @@ internal fun TasksScreen(
             }
         }
         if (scheduled) {
-            if (fab) {
-                Surface({ fab = false }, Modifier.fillMaxSize().frosted(haze, MaterialTheme.shapes.extraSmall),
-                    color = Color.Transparent) {}
+            AnimatedVisibility(fab, Modifier.fillMaxSize(), enter = fadeIn(motion.defaultEffectsSpec()),
+                exit = fadeOut(motion.fastEffectsSpec())) {
+                Surface({ fab = false }, Modifier.fillMaxSize().graphicsLayer { alpha = 1f - menuBack }
+                    .frosted(haze, MaterialTheme.shapes.extraSmall), color = Color.Transparent) {}
             }
             Column(Modifier.align(Alignment.BottomEnd).padding(end = end, bottom = bottom)
                 .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fab) {
-                    FabOption("Watch a page", Icons.Default.Search) { fab = false; prefill("Schedule a watch for ") }
-                    FabOption("Daily brief", Icons.Default.DateRange) { fab = false; prefill("Schedule a daily brief ") }
-                    FabOption("New schedule", Icons.Default.Add) { fab = false; editor = "" }
-                    FabOption("Schedule ideas", Icons.Default.Star) { fab = false; ideas = true }
-                    FabOption("Ask Nod to schedule", Icons.Default.Send) { fab = false; prefill("Schedule ") }
+                AnimatedVisibility(fab,
+                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec(), Alignment.Bottom),
+                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec(), Alignment.Bottom)) {
+                    Column(
+                        Modifier.graphicsLayer {
+                            val shrink = 1f - 0.1f * menuBack
+                            scaleX = shrink
+                            scaleY = shrink
+                            alpha = 1f - menuBack
+                            transformOrigin = TransformOrigin(1f, 1f)
+                        },
+                        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FabOption("Watch a page", Icons.Default.Search) { fab = false; prefill("Schedule a watch for ") }
+                        FabOption("Daily brief", Icons.Default.DateRange) { fab = false; prefill("Schedule a daily brief ") }
+                        FabOption("New schedule", Icons.Default.Add) { fab = false; editor = "" }
+                        FabOption("Schedule ideas", Icons.Default.Star) { fab = false; ideas = true }
+                        FabOption("Ask Nod to schedule", Icons.Default.Send) { fab = false; prefill("Schedule ") }
+                    }
                 }
-                FloatingActionButton({ fab = !fab }, shape = MaterialTheme.shapes.large,
+                FloatingActionButton({ menuBack = 0f; fab = !fab }, shape = MaterialTheme.shapes.large,
                     containerColor = if (fab) colors.primary else colors.primaryContainer,
                     contentColor = if (fab) colors.onPrimary else colors.onPrimaryContainer) {
                     Icon(if (fab) Icons.Default.Close else Icons.Default.Add, if (fab) "Close schedule menu" else "Open schedule menu")

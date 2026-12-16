@@ -1,24 +1,22 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.serialization.json.*
 
+/** Region, clock and time zone. [read] is shared with Settings, which also summarises quiet hours from it. */
 @Composable
-internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean) {
-    val read = workRead(repository, online) { repository.preferences() }
+internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean, read: WorkRead<PhonePreferences>) {
     val action = rememberWorkAction()
     var editor by remember { mutableStateOf<String?>(null) }
     val saved = read.value
@@ -26,17 +24,18 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
         read.value = repository.updatePreferences(patch)
         editor = null
     }
-    SettingsGroup("Server general") {
+    SettingsGroup("General") {
         WorkError(action.error)
         WorkError("Couldn’t load regional preferences.".takeIf { read.error }) { read.retry++ }
-        if (saved == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (saved == null && !read.error) LoadingRows(rows = 3)
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SettingsRow("Region", saved.locale ?: "Automatic", Icons.Default.Settings, { editor = "Region" }.takeIf { canEdit })
+            SettingsRow("Region", saved.locale ?: "Automatic", NodIcons.Flag, { editor = "Region" }.takeIf { canEdit })
             SettingsDivider()
-            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, Icons.Default.Settings, { editor = "Clock" }.takeIf { canEdit })
+            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, NodIcons.Clock,
+                { editor = "Clock" }.takeIf { canEdit })
             SettingsDivider()
-            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", Icons.Default.Settings,
+            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", NodIcons.Globe,
                 { editor = "Time zone" }.takeIf { canEdit })
         }
     }
@@ -72,6 +71,15 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
 
 private val clocks = mapOf("auto" to "Automatic", "h12" to "12-hour", "h23" to "24-hour")
 
+/** The Notifications page Settings pushes, under the Settings header. */
+@Composable
+internal fun NotificationsScreen(repository: CompanionRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding) {
+        item { NotificationPreferences(repository, online, openAlerts) }
+    }
+}
+
+/** Alerts, automatic preparation, quiet hours and notification instructions. */
 @Composable
 internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, openAlerts: (() -> Unit)? = null) {
     val read = workRead(repository, online) { repository.preferences() }
@@ -82,13 +90,13 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         read.value = repository.updatePreferences(patch)
         editor = null
     }
-    SettingsGroup("Notifications") {
+    SettingsGroup("Check-ins") {
         SettingsRow("Phone alerts", "Check-ins appear in Chat while connected. Use Telegram for alerts while this app is closed.",
-            Icons.Default.Info, openAlerts)
+            NodIcons.Bell, openAlerts)
         SettingsDivider()
         WorkError(action.error)
         WorkError("Couldn’t load notification preferences.".takeIf { read.error }) { read.retry++ }
-        if (saved == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (saved == null && !read.error) LoadingRows(rows = 3)
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
             SwitchRow("Automatic preparation", "Nod can prepare work before you ask.", !saved.proactivePaused,
@@ -98,34 +106,63 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
                 { enabled -> save(buildJsonObject { put("quietHoursEnabled", enabled) }) }, canEdit)
             SettingsDivider()
             SettingsRow("Quiet hours schedule", "${saved.quietStart}–${saved.quietEnd} · ${saved.timeZone ?: "UTC"}",
-                Icons.Default.Settings, { editor = "Quiet hours schedule" }.takeIf { canEdit })
+                NodIcons.Moon, { editor = "Quiet hours schedule" }.takeIf { canEdit })
             SettingsDivider()
             SettingsRow("Notification instructions", if (saved.notificationRule.isBlank()) "Choose what Nod should bring to you." else "Custom instructions",
-                Icons.Default.Settings, { editor = "Notification instructions" }.takeIf { canEdit })
+                NodIcons.Pencil, { editor = "Notification instructions" }.takeIf { canEdit })
         }
     }
-    editor?.let { field ->
-        if (saved == null) return@let
-        WorkSheet(field, { if (!action.busy) editor = null }) {
+    val current = saved ?: return
+    when (editor) {
+        "Quiet hours schedule" -> QuietHoursSheet(repository, current, online, { read.value = it }) { editor = null }
+        "Notification instructions" -> WorkSheet("Notification instructions", { if (!action.busy) editor = null }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorkError(action.error)
-                if (field == "Quiet hours schedule") {
-                    var start by remember { mutableStateOf(saved.quietStart) }
-                    var end by remember { mutableStateOf(saved.quietEnd) }
-                    val patch = quietHoursPatch(start, end)
-                    WorkField(start, { if (repository.safeInput(it)) start = it.take(5) }, "From (HH:mm)")
-                    WorkField(end, { if (repository.safeInput(it)) end = it.take(5) }, "Until (HH:mm)")
-                    if (patch == null) Text("Enter two times in 24-hour format.")
-                    if (patch != null && start == end) Text("Matching times leave no quiet period.")
-                    Button({ patch?.let(::save) }, Modifier.fillMaxWidth(), enabled = online && patch != null && !action.busy) { Text("Save") }
-                } else {
-                    var value by remember { mutableStateOf(saved.notificationRule) }
-                    WorkField(value, { if (repository.safeInput(it)) value = it.take(4000) },
-                        "What should Nod notify you about?", singleLine = false)
-                    Button({ save(buildJsonObject { put("notificationRule", value) }) }, Modifier.fillMaxWidth(),
-                        enabled = online && !action.busy) { Text("Save") }
-                }
+                var value by remember { mutableStateOf(current.notificationRule) }
+                WorkField(value, { if (repository.safeInput(it)) value = it.take(4000) },
+                    "What should Nod notify you about?", singleLine = false)
+                Button({ save(buildJsonObject { put("notificationRule", value) }) }, Modifier.fillMaxWidth(),
+                    enabled = online && !action.busy) { Text("Save") }
             }
+        }
+    }
+}
+
+/** Quiet hours on and off plus its times, saved together. Used by Settings and the Notifications page. */
+@Composable
+internal fun QuietHoursSheet(
+    repository: CompanionRepository, saved: PhonePreferences, online: Boolean,
+    updated: (PhonePreferences) -> Unit, close: () -> Unit,
+) {
+    val action = rememberWorkAction()
+    var enabled by remember { mutableStateOf(saved.quietHoursEnabled) }
+    var start by remember { mutableStateOf(saved.quietStart) }
+    var end by remember { mutableStateOf(saved.quietEnd) }
+    val times = quietHoursPatch(start, end)
+    // Turning quiet hours off never needs valid times; turning them on does.
+    val body = when {
+        times != null -> JsonObject(times + ("quietHoursEnabled" to JsonPrimitive(enabled)))
+        !enabled -> buildJsonObject { put("quietHoursEnabled", false) }
+        else -> null
+    }
+    WorkSheet("Quiet hours", { if (!action.busy) close() }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WorkError(action.error)
+            SwitchRow("Quiet hours", "Delay proactive check-ins during these hours.", enabled, { enabled = it }, !action.busy)
+            WorkField(start, { if (repository.safeInput(it)) start = it.take(5) }, "From (HH:mm)", enabled && !action.busy)
+            WorkField(end, { if (repository.safeInput(it)) end = it.take(5) }, "Until (HH:mm)", enabled && !action.busy)
+            if (enabled && times == null) Text("Enter two times in 24-hour format.")
+            if (enabled && times != null && start == end) Text("Matching times leave no quiet period.")
+            Text("Times are in ${saved.timeZone ?: "UTC"}. Change the time zone under General.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({
+                body?.let { patch ->
+                    action.perform("Couldn’t save quiet hours.") {
+                        updated(repository.updatePreferences(patch))
+                        close()
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = online && body != null && !action.busy) { Text("Save") }
         }
     }
 }
@@ -140,38 +177,40 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
         read.value = repository.updateAccount(field, value)
         theme = false
     }
-    SettingsGroup("Privacy & data") {
-        WorkError(action.error)
-        WorkError("Couldn’t load account preferences.".takeIf { read.error }) { read.retry++ }
-        if (read.value == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
-        read.value?.let { account ->
-            val canEdit = online && !read.error && !action.busy
-            SwitchRow("Share usage data", "Share product usage with Nod.", account.settings.usageData,
-                { save("usageData", JsonPrimitive(it)) }, canEdit)
-            SettingsDivider()
-            if (account.capabilities.traces || account.settings.traces) {
-                SwitchRow("Share conversation traces", "Allow Nod to use conversation traces for debugging.",
-                    account.settings.traces, { save("traces", JsonPrimitive(it)) },
-                    canEdit && (account.capabilities.traces || account.settings.traces))
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsGroup("Privacy & data") {
+            WorkError(action.error)
+            WorkError("Couldn’t load account preferences.".takeIf { read.error }) { read.retry++ }
+            if (read.value == null && !read.error) LoadingRows(rows = 2)
+            read.value?.let { account ->
+                val canEdit = online && !read.error && !action.busy
+                SwitchRow("Share usage data", "Share product usage with Nod.", account.settings.usageData,
+                    { save("usageData", JsonPrimitive(it)) }, canEdit)
                 SettingsDivider()
+                if (account.capabilities.traces || account.settings.traces) {
+                    SwitchRow("Share conversation traces", "Allow Nod to use conversation traces for debugging.",
+                        account.settings.traces, { save("traces", JsonPrimitive(it)) },
+                        canEdit && (account.capabilities.traces || account.settings.traces))
+                    SettingsDivider()
+                }
+                SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", NodIcons.Document) {
+                    privacy = true
+                }
+                SettingsDivider()
+                SettingsInfoRow("Local files and remove all data", "", NodIcons.Trash, ComputerOnlyChip)
             }
-            SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", Icons.Default.Info) {
-                privacy = true
-            }
-            SettingsDivider()
-            SettingsRow("Local files and remove all data", "Computer only", Icons.Default.Lock)
         }
-    }
-    read.value?.let { account ->
-        SettingsGroup("Other Nod clients") {
-            SettingsRow("Nod account theme", account.settings.theme.replaceFirstChar { it.uppercase() }, Icons.Default.Settings,
-                { theme = true }.takeIf { online && !read.error && !action.busy })
+        read.value?.let { account ->
+            SettingsGroup("Other Nod clients") {
+                SettingsRow("Nod account theme", account.settings.theme.replaceFirstChar { it.uppercase() }, NodIcons.Contrast,
+                    { theme = true }.takeIf { online && !read.error && !action.busy })
+            }
         }
     }
     if (privacy) WorkSheet("Privacy notice", { privacy = false }) {
         val notice = workRead(repository, online) { repository.privacy() }
         WorkError("Couldn’t load the privacy notice.".takeIf { notice.error }) { notice.retry++ }
-        if (notice.value == null && !notice.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (notice.value == null && !notice.error) LoadingRows(rows = 2)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             notice.value?.let { Text(it.content ?: "This server has no published privacy notice.") }
             TextButton({ privacy = false }) { Text("Close") }

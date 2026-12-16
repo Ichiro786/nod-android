@@ -25,12 +25,26 @@ class CompanionWireTest {
         assertNull(quietHoursPatch("22:00", "7:15"))
     }
 
-    @Test fun olderPairingsOpenChatAndNewPairingsVisitAllThreeSteps() {
+    @Test fun onboardingIsTwoStepsAndSavedDoneOpensChat() {
+        assertEquals(listOf(PhoneSetup.Model, PhoneSetup.Done), PhoneSetup.entries)
         assertEquals(PhoneSetup.Done, PhoneSetup.restore(null))
-        assertEquals(PhoneSetup.Apps, PhoneSetup.Model.next())
-        assertEquals(PhoneSetup.Alerts, PhoneSetup.Apps.next())
-        assertEquals(PhoneSetup.Done, PhoneSetup.Alerts.next())
-        assertEquals(PhoneSetup.Alerts, PhoneSetup.restore("Alerts"))
+        assertEquals(PhoneSetup.Model, PhoneSetup.restore("Model"))
+        // Finish setup or skip persists Done: a cold start must not show the model step again.
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore(PhoneSetup.Done.name))
+        // Phones that saved a removed Apps or Alerts stage are past the model step.
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("Apps"))
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("Alerts"))
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("garbage"))
+    }
+
+    @Test fun setupStepsReadOneAndTwoOfTwo() {
+        assertEquals(2, SetupSteps)
+        assertEquals("Step 1 of 2", setupStepLabel(1))
+        assertEquals("Step 2 of 2", setupStepLabel(2))
+        assertEquals("Step 2 of 2", setupStepLabel(4))
+        assertEquals(0.5f, setupFraction(1), 0f)
+        assertEquals(1f, setupFraction(2), 0f)
+        assertEquals(1f, setupFraction(4), 0f)
     }
 
     @Test fun feedbackUsesServerContextAndExplicitlyOmitsDiagnosticsByDefault() {

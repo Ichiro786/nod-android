@@ -24,7 +24,9 @@ class ChatWireTest {
         assertTrue(history.messages.all { it.botId == "b" })
         val first = history.messages.first()
         assertEquals("Draft a plan", first.suggestions?.tasks?.single()?.request)
-        assertNull(first.card())
+        // A future type or version renders what text it has (here, only its title) and ignores fields it can't read.
+        assertEquals("Preview", first.card()?.title)
+        assertTrue(first.card()!!.columns.isEmpty())
         assertEquals("Plan", first.text)
         assertEquals("👍", first.reaction)
         assertEquals("note.txt", history.messages.last().attachments.single().name)

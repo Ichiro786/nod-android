@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +31,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MemoryScreen(
-    trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    segment: TrustSegment, choose: (TrustSegment) -> Unit, openSkills: () -> Unit, openActivity: () -> Unit,
+    trust: TrustRepository, online: Boolean, padding: PaddingValues, openSkills: () -> Unit, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.memory() }
     val action = rememberWorkAction()
@@ -52,7 +52,6 @@ internal fun MemoryScreen(
     }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        trustHeading(segment, choose)
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +126,7 @@ internal fun MemoryScreen(
         }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                SettingsRow("Skills", "Learned procedures and skills you added", Icons.Default.Info, openSkills)
+                SettingsRow("Skills", "Learned procedures and skills you added", NodIcons.Bolt, openSkills)
             }
         }
         usageLink(openActivity)

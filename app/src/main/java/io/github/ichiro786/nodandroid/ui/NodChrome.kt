@@ -1,0 +1,59 @@
+package io.github.ichiro786.nodandroid.ui
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.offset
+
+/**
+ * Space content leaves under the floating header. It is fixed: the Working pill and the error banner
+ * float over content instead of pushing it down.
+ */
+internal fun headerClearance(settingsChrome: Boolean): Dp = if (settingsChrome) 68.dp else 86.dp
+
+/** Space content leaves above the bottom edge: room for the floating pill nav, or a small margin without it. */
+internal fun navClearance(pillNav: Boolean): Dp = if (pillNav) 84.dp else 16.dp
+
+/** Clear the system bars plus chrome; when the keyboard is taller, sit right on top of it instead. */
+internal fun contentBottom(bars: Dp, chrome: Dp, ime: Dp): Dp = max(bars + chrome, ime)
+
+/**
+ * Content padding for destinations. Insets are read only when a side is calculated, so lists that take it as
+ * contentPadding follow the keyboard in layout without recomposing the whole NavHost on every frame.
+ */
+@Immutable
+internal data class ChromePadding(
+    private val bars: PaddingValues,
+    private val ime: PaddingValues,
+    private val top: Dp,
+    private val bottom: Dp,
+    private val side: Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = bars.calculateLeftPadding(layoutDirection) + side
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = bars.calculateRightPadding(layoutDirection) + side
+    override fun calculateTopPadding() = bars.calculateTopPadding() + top
+    override fun calculateBottomPadding() =
+        contentBottom(bars.calculateBottomPadding(), bottom, ime.calculateBottomPadding())
+}
+
+/** [base] with its top replaced by [top], for content that sits under a pinned heading. */
+@Immutable
+internal data class BelowPadding(private val base: PaddingValues, private val top: Dp) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = base.calculateLeftPadding(layoutDirection)
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = base.calculateRightPadding(layoutDirection)
+    override fun calculateTopPadding() = top
+    override fun calculateBottomPadding() = base.calculateBottomPadding()
+}
+
+/** Bottom padding resolved during layout, so keyboard motion relayouts instead of recomposing. */
+internal fun Modifier.bottomPadding(padding: PaddingValues): Modifier = layout { measurable, constraints ->
+    val bottom = padding.calculateBottomPadding().roundToPx().coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.offset(vertical = -bottom))
+    val height = (placeable.height + bottom).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, height) { placeable.placeRelative(0, 0) }
+}

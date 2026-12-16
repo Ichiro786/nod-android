@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,6 +70,8 @@ internal fun ModelsScreen(
     state: ModelsState,
     onboarding: Boolean,
     onExit: () -> Unit,
+    // Onboarding only: the Monthly limit row saves through the existing trust/limit PUT.
+    work: WorkRepository? = null,
 ) {
     var page by remember { mutableStateOf<ModelPage>(ModelPage.Overview) }
     var parents by remember { mutableStateOf(emptyList<ModelPage>()) }
@@ -126,7 +130,7 @@ internal fun ModelsScreen(
     BackHandler { back() }
 
     val title = when {
-        onboarding -> "Step 2 of 4"
+        onboarding -> setupStepLabel(2)
         signIn != null -> "Sign in"
         page is ModelPage.Catalog -> "Providers"
         page is ModelPage.Connect -> "Connect a provider"
@@ -179,6 +183,7 @@ internal fun ModelsScreen(
                                         openCatalog = { navigate(ModelPage.Catalog) },
                                         chooseModel = { navigate(ModelPage.Pick(ModelTarget.Chat)) },
                                         onExit = onExit,
+                                        work = work,
                                     )
                                 } else {
                                     ModelOverview(
@@ -454,6 +459,7 @@ private fun ModelOnboarding(
     openCatalog: () -> Unit,
     chooseModel: () -> Unit,
     onExit: () -> Unit,
+    work: WorkRepository?,
 ) {
     var mode by remember { mutableStateOf("key") }
     var provider by remember { mutableStateOf(modelProviders.first()) }
@@ -479,7 +485,6 @@ private fun ModelOnboarding(
         }
         if (configured) {
             ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, chooseModel)
-            ModelPrimary("Continue to apps", enabled, onExit)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SetupOption("Sign in with ChatGPT", "Use your ChatGPT plan.", "chatgpt", mode, enabled, {
@@ -527,12 +532,55 @@ private fun ModelOnboarding(
                 state.error?.let { ModelError(it) }
             }
         }
+        if (work != null) MonthlyLimitRow(work, enabled)
+        // Step 2 of 2 ends here: the limit row sits above so Finish setup is the last action.
+        if (configured) ModelPrimary("Finish setup", enabled, onExit)
     }
     if (!configured) {
         ModelHint("You can finish setup in Settings. Nod needs a chat model before it can reply.")
         TextButton(onExit, Modifier.fillMaxWidth(), enabled = enabled || state.setup == ModelSetup.Checking) {
             Text("Set up later")
         }
+    }
+}
+
+/** Onboarding's Monthly limit row. Saves through `trust/limit`; Activity keeps the full Spending limits sheet. */
+@Composable
+private fun MonthlyLimitRow(work: WorkRepository, enabled: Boolean) {
+    val read = workRead(work, null) { work.trust() }
+    val loaded = read.value
+    var saved by remember { mutableStateOf<Double?>(null) }
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(loaded) {
+        if (loaded != null) {
+            saved = loaded.limit?.monthlyUsd
+            text = limitText(saved)
+        }
+    }
+    val action = rememberWorkAction()
+    val patch = if (loaded == null) null else monthlyLimitPatch(text, saved)
+    val valid = limitValue(text) != null
+    ModelCard {
+        ModelHeading("Monthly limit")
+        ModelHint("Cap model spending each month, in USD. Leave it blank for no limit. You can change it later in Activity.")
+        if (read.error) WorkError("Couldn’t load your spending limit.") { read.retry++ }
+        WorkField(text, {
+            text = it
+            action.error = null
+        }, "Monthly limit (USD)", enabled && loaded != null && !action.busy,
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        if (!valid) Text("Enter a dollar amount of at least $1 with up to two decimal places.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        WorkError(action.error)
+        OutlinedButton({
+            patch?.let { body ->
+                action.perform("Couldn’t save your monthly limit.") {
+                    work.limits(body)
+                    saved = (body["monthlyUsd"] as? JsonPrimitive)?.doubleOrNull
+                    text = limitText(saved)
+                }
+            }
+        }, enabled = enabled && patch != null && !action.busy) { Text("Save limit") }
     }
 }
 
