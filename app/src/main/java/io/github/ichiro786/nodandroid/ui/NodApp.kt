@@ -87,7 +87,8 @@ internal fun NodApp(
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
 ) {
-    val home by repository.home.collectAsStateWithLifecycle()
+    // Without live reply text: a streaming delta recomposes only the streaming chat row, not the whole app.
+    val home by repository.screen.collectAsStateWithLifecycle()
     if (home.connection == Connection.Loading) return
     if (home.origin == null) {
         PairScreen(home, repository)

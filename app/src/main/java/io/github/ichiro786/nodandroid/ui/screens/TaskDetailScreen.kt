@@ -30,6 +30,11 @@ internal fun TaskDetailScreen(
     val record = workRead(work to id, home.refreshCount) { work.task(id) }
     val usage = workRead(work, home.refreshCount) { work.costs() }
     val task = home.tasks.firstOrNull { it.id == id } ?: record.value?.task
+    // The task above prefers the shared list, so keep it fresh on every refresh while this screen shows.
+    DisposableEffect(repository) {
+        val stop = repository.watchList(TasksList)
+        onDispose(stop)
+    }
     var sheet by remember(id) { mutableStateOf<String?>(null) }
     var stop by remember(id) { mutableStateOf(false) }
     var title by remember(id) { mutableStateOf("") }
@@ -40,7 +45,7 @@ internal fun TaskDetailScreen(
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
+        PullToRefreshBox(home.userRefreshing, repository::pullRefresh,
             Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(66),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

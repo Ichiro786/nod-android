@@ -51,9 +51,12 @@ internal data class Home(
     val finished: Boolean = false,
     val earlier: Boolean = false,
     val paging: Boolean = false,
-    val refreshing: Boolean = false,
+    // Only a refresh the user started (pull to refresh, Retry). Background refreshes never show a spinner.
+    val userRefreshing: Boolean = false,
     val refreshCount: Int = 0,
     val listErrors: Set<String> = emptySet(),
+    // Lists ([TasksList], [ScheduledList]) loaded at least once for this chat: until then, empty isn't "nothing here".
+    val loadedLists: Set<String> = emptySet(),
     val submitting: Set<String> = emptySet(),
     val answered: Map<String, String> = emptyMap(),
     val failures: Map<String, String> = emptyMap(),
@@ -99,16 +102,34 @@ internal data class Home(
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
+
+    /** This state as screens see it: live reply text lives in [NodRepository.replies], so a delta doesn't change it. */
+    fun withoutReplyText() = if (streams.active.isEmpty()) this else copy(streams = streams.withoutText())
 }
 
 internal class NodRepository(private val store: PairingStore) {
     private val scope = MainScope()
     private var session = MainScope()
     private val mutable = MutableStateFlow(Home())
+    /** Everything, including live reply text. For reads outside composition; screens collect [screen]. */
     val home = mutable.asStateFlow()
+    private val screenState = MutableStateFlow(Home())
+    private val replyState = MutableStateFlow<Map<String, String>>(emptyMap())
+    /**
+     * [home] without live reply text. A delta to an open stream leaves it equal, so StateFlow doesn't emit and
+     * the app, header and chat list don't recompose ~60 times a second; only the streaming row reads [replies].
+     */
+    val screen = screenState.asStateFlow()
+    /** Live reply text by stream id, for the streaming chat row. */
+    val replies = replyState.asStateFlow()
     private var data: Home
         get() = mutable.value
-        set(value) { mutable.value = value }
+        set(value) {
+            mutable.value = value
+            // Set together, on Main, so a row that appears in [screen] already has its text in [replies].
+            replyState.value = value.streams.texts()
+            screenState.value = value.withoutReplyText()
+        }
     private var api: NodApi? = null
     var companion: CompanionRepository? = null
         private set
@@ -124,6 +145,9 @@ internal class NodRepository(private val store: PairingStore) {
     private var stream: Job? = null
     private var refreshJob: Job? = null
     private var again = false
+    // A pull to refresh is waiting for the refresh loop to pick it up.
+    private var pulling = false
+    private val lists = ListSync()
     private var recentJob: Job? = null
     private var doneJob: Job? = null
 
@@ -207,7 +231,7 @@ internal class NodRepository(private val store: PairingStore) {
         session = MainScope()
         api = next
         work = next?.let { client ->
-            WorkRepository(client, { if (api === client) refresh() }, { id ->
+            WorkRepository(client, { if (api === client) refresh(allLists = true) }, { id ->
                 if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
             })
         }
@@ -216,7 +240,9 @@ internal class NodRepository(private val store: PairingStore) {
         trust = next?.let(::TrustRepository)
         companion = next?.let(::CompanionRepository)
         again = false
-        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
+        pulling = false
+        lists.reset()
+        data =if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
         if (foreground) retry()
         if (setup == PhoneSetup.Model) models?.load()
     }
@@ -230,7 +256,8 @@ internal class NodRepository(private val store: PairingStore) {
         val client = api ?: return
         stream?.cancel()
         data = data.copy(connection = Connection.Checking, error = null)
-        refresh()
+        // Back from the background or offline: lists may have changed unseen.
+        refresh(allLists = true)
         stream = session.launch {
             val frame = mutableListOf<Event>()
             var wait = 1000L
@@ -302,12 +329,38 @@ internal class NodRepository(private val store: PairingStore) {
         refreshJob?.cancel()
         recentJob?.cancel()
         doneJob?.cancel()
+        pulling = false
+        lists.reset()
         data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id)
         refresh()
     }
 
-    fun refresh() {
+    /** Pull to refresh or Retry: refreshes every list and shows the spinner until done. */
+    fun pullRefresh() {
+        if (api == null) return
+        pulling = true
+        data = data.copy(userRefreshing = true)
+        refresh(allLists = true)
+    }
+
+    /**
+     * A screen showing [list] ([TasksList] or [ScheduledList]) keeps it fresh on every refresh while shown, and
+     * fetches it now. Call the returned function when the screen leaves.
+     */
+    fun watchList(list: String): () -> Unit {
+        lists.watch(list)
+        refresh()
+        var watching = true
+        return {
+            if (watching) lists.unwatch(list)
+            watching = false
+        }
+    }
+
+    /** [allLists]: fetch /tasks and /schedule-runs whether or not they look changed. */
+    fun refresh(allLists: Boolean = false) {
         val client = api ?: return
+        if (allLists) lists.forceAll()
         if (refreshJob?.isActive == true) {
             again = true
             return
@@ -315,7 +368,7 @@ internal class NodRepository(private val store: PairingStore) {
         refreshJob = session.launch {
             do {
                 again = false
-                data = data.copy(refreshing = true)
+                pulling = false
                 try {
                     val botId = data.botId
                     val snapshot = client.get<Snapshot>("state")
@@ -328,41 +381,57 @@ internal class NodRepository(private val store: PairingStore) {
                         messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
                         hiddenMessageIds = emptyList(),
                     ))
+                    val now = System.nanoTime() / 1_000_000
+                    val taskTurns = workSignature(snapshot.turns, botId, "task")
+                    val scheduleTurns = workSignature(snapshot.turns, botId, "schedule")
                     coroutineScope {
-                        launch { loadList("Tasks") {
-                            val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
-                            data = data.copy(tasks = items)
-                        } }
-                        launch { loadList("Scheduled") {
-                            val observedStarts = data.startingSchedules
-                            val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
-                            data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
-                            val ids = items.map { it.id }.toSet()
-                            val runs = client.get<Runs>("schedule-runs?limit=100").runs
-                            // The onboarding brief is hidden from /schedules. Match its delivery only
-                            // against messages already scoped to this chat, never display its raw preview.
-                            data = data.copy(runs = runs.filter { it.scheduleId in ids },
-                                firstBriefIds = runs.filter { it.title == "Your first morning brief" }
-                                    .mapNotNull { it.messageId }.toSet())
-                        } }
+                        // Hidden lists aren't refetched on every refresh: see [ListSync].
+                        if (lists.planTasks(taskTurns, now)) launch {
+                            val loaded = loadList(TasksList) {
+                                val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
+                                data = data.copy(tasks = items)
+                            }
+                            if (loaded) lists.tasksFetched(taskTurns, now) else lists.tasksFailed()
+                        }
+                        launch {
+                            var runsPlanned = false
+                            val loaded = loadList(ScheduledList) {
+                                val observedStarts = data.startingSchedules
+                                val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
+                                data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
+                                runsPlanned = lists.planRuns(items, scheduleTurns)
+                                if (runsPlanned) {
+                                    val ids = items.map { it.id }.toSet()
+                                    val runs = client.get<Runs>("schedule-runs?limit=100").runs
+                                    // The onboarding brief is hidden from /schedules. Match its delivery only
+                                    // against messages already scoped to this chat, never display its raw preview.
+                                    data = data.copy(runs = runs.filter { it.scheduleId in ids },
+                                        firstBriefIds = runs.filter { it.title == "Your first morning brief" }
+                                            .mapNotNull { it.messageId }.toSet())
+                                    lists.runsFetched(items, scheduleTurns)
+                                }
+                            }
+                            if (!loaded && runsPlanned) lists.runsFailed()
+                        }
                     }
                 } catch (e: Exception) {
                     ensureActive()
                     offline(e)
                 }
-                data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)
+                // The spinner stays only while another pull is still queued for the next pass.
+                data = data.copy(userRefreshing = data.userRefreshing && pulling, refreshCount = data.refreshCount + 1)
             } while (again)
         }
     }
 
-    private suspend fun loadList(name: String, block: suspend () -> Unit) {
-        try {
-            block()
-            data = data.copy(listErrors = data.listErrors - name)
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            data = data.copy(listErrors = data.listErrors + name)
-        }
+    private suspend fun loadList(name: String, block: suspend () -> Unit): Boolean = try {
+        block()
+        data = data.copy(listErrors = data.listErrors - name, loadedLists = data.loadedLists + name)
+        true
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        data = data.copy(listErrors = data.listErrors + name)
+        false
     }
 
     private fun applySnapshot(s: Snapshot) {
@@ -541,7 +610,8 @@ internal class NodRepository(private val store: PairingStore) {
                 client.getResponse(path, body)
                 if (data.botId != botId) return@launch
                 if (label != null) data = data.copy(answered = data.answered + (id to label), success = data.success + 1)
-                refresh()
+                // An approval, answer or stop can move a task or schedule on: fetch the lists too.
+                refresh(allLists = true)
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch

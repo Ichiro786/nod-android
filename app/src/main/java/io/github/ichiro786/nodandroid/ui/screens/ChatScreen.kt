@@ -15,7 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import io.github.ichiro786.nodandroid.ui.components.NodAvatarStill
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -156,7 +159,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         ChatRow.Reply -> {
                             val card = remember(message) { message.card() }
                             val content: @Composable () -> Unit = {
-                                val text = message.replyText
+                                // A live row's text comes from [NodRepository.replies], read only here, so a delta
+                                // recomposes this row alone. Same ReplyText call site either way: the row carries on.
+                                val text = if (entry.streaming) streamingText(message.streamId.orEmpty(), repository.replies)
+                                    else message.replyText
                                 if (text.isNotBlank()) ReplyText(text, links)
                                 if (card != null) Presentation(card, repository)
                                 message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
@@ -175,7 +181,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
                                 if (message.id in deliveries) Brief(message.createdAt) { content() }
                                 else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    NodAvatar(NodState.Idle, Modifier.size(28.dp))
+                                    // Drawn once: no clock or transitions per row, so scrolling never redraws it.
+                                    NodAvatarStill(Modifier.size(28.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
                                 }
                             }
@@ -299,6 +306,18 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
             }
         }
     }
+}
+
+/**
+ * A streaming reply's text, updated at most every [StreamRenderMs] (the newest text always lands), so Markdown
+ * re-parses about ten times a second instead of on every 16 ms delta frame. The saved reply replaces it in full.
+ */
+@Composable
+private fun streamingText(streamId: String, replies: StateFlow<Map<String, String>>): String {
+    val text by produceState(replies.value[streamId].orEmpty(), streamId, replies) {
+        replies.mapNotNull { it[streamId] }.distinctUntilChanged().throttleLatest(StreamRenderMs).collect { value = it }
+    }
+    return text
 }
 
 @Composable

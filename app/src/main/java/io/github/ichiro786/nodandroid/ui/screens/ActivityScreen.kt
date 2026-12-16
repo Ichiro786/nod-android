@@ -104,7 +104,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             }
         }
     }
-    PullToRefreshBox(home.refreshing, repository::refresh,
+    PullToRefreshBox(home.userRefreshing, repository::pullRefresh,
         Modifier.widthIn(max = 640.dp).fillMaxSize().padding(top = padding.calculateTopPadding())) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(8),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {

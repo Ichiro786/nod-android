@@ -84,8 +84,15 @@ internal fun TasksScreen(
             listOf(it.title, it.now, it.result).any { text -> text.contains(needle, true) }
     }.groupBy { it.status }
     val schedules = home.schedules.filter { it.title.contains(needle, true) }
-    val listName = if (scheduled) "Scheduled" else "Tasks"
+    val listName = if (scheduled) ScheduledList else TasksList
     val listError = listName in home.listErrors
+    // Only the list on screen is refetched on every refresh; hidden ones follow ListSync's rules.
+    DisposableEffect(repository, listName) {
+        val stop = repository.watchList(listName)
+        onDispose(stop)
+    }
+    // Empty means "nothing here" only once this list has loaded, so background refreshes never flash it.
+    val listReady = listName in home.loadedLists || listError
     val picked = home.schedules.find { it.id == scheduleId }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -94,7 +101,7 @@ internal fun TasksScreen(
     val bottom = padding.calculateBottomPadding() + if (sideBySide) (-72).dp else 4.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
+        PullToRefreshBox(home.userRefreshing, repository::pullRefresh,
             Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(if (sideBySide) 8 else 68),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -109,9 +116,9 @@ internal fun TasksScreen(
                 }
                 item { NodSegments(TaskSegment.entries.map { it.name }, segment.ordinal) { segment = TaskSegment.entries[it] } }
                 if (searching) item { WorkField(query, { query = it }, if (scheduled) "Search schedules" else "Search tasks") }
-                if (listError) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::refresh) }
+                if (listError) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::pullRefresh) }
                 if (scheduled) {
-                    if (schedules.isEmpty() && !home.refreshing && (!listError || query.isNotBlank())) item {
+                    if (schedules.isEmpty() && listReady && (!listError || query.isNotBlank())) item {
                         Panel { Text(if (query.isBlank()) "Nothing scheduled yet." else "No schedules match your search.") }
                     }
                     items(schedules, key = { it.id }) { row ->
@@ -131,7 +138,7 @@ internal fun TasksScreen(
                         }
                     }
                 } else {
-                    if (taskGroups.isEmpty() && !home.refreshing && !listError) item {
+                    if (taskGroups.isEmpty() && listReady && !listError) item {
                         Panel { Text(when {
                             query.isNotBlank() -> "No tasks match your search."
                             segment == TaskSegment.Today -> "No active tasks or updates today."
