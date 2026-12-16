@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -33,10 +34,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import io.github.ichiro786.nodandroid.ui.morphThrough
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import java.time.Instant
 import java.time.LocalDate
@@ -456,6 +459,25 @@ private fun ReceiptRow(title: String, receipt: ApprovalReceipt) {
 @Composable
 internal fun ApprovalCard(message: Message, home: Home, repository: NodRepository) {
     val approval = message.approval ?: return
+    val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    // Deciding morphs the card into its receipt: the bounds shrink while the card fades out before the receipt fades
+    // in. Keyed on settled or not, so a receipt's own label change (Answered to Approved) updates in place. A row that
+    // first appears already settled shows its receipt straight away.
+    AnimatedContent(
+        targetState = approvalReceipt(approval.state, home.answered[message.id]),
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = { morphThrough(size) },
+        contentKey = { it != null },
+        label = "Approval receipt",
+    ) { receipt ->
+        if (receipt != null) ReceiptRow(approval.title, receipt) else ApprovalPrompt(message, approval, home, repository)
+    }
+}
+
+/** An approval still waiting for a nod here: the question, its details and the Yes, Skip and Stop actions. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ApprovalPrompt(message: Message, approval: Approval, home: Home, repository: NodRepository) {
     val id = message.id
     val colors = MaterialTheme.colorScheme
     val enabled = home.canAnswer(message)
@@ -463,10 +485,6 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
     val channel = approval.fields?.find { it.label == "Channel" }?.value
     val reply = approval.title.startsWith("Reply") || (approval.slug == "slack" && message.text.contains("reply", true))
     val verb = if (reply) "reply" else approval.title.substringBefore(' ').lowercase()
-    approvalReceipt(approval.state, home.answered[id])?.let { receipt ->
-        ReceiptRow(approval.title, receipt)
-        return
-    }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 4.dp,
         color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

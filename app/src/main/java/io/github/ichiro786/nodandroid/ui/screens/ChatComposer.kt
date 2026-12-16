@@ -6,6 +6,8 @@ import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -28,12 +30,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.*
 import dev.chrisbanes.haze.HazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
+import io.github.ichiro786.nodandroid.ui.morphThrough
 import java.io.File
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -41,6 +45,7 @@ import kotlinx.coroutines.launch
 // Voice is transcribed on the server, so it can't be checked for a spoken code first.
 private const val codeRefusal = "A payment is waiting for its card security code. Enter it on your computer, not in this chat."
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
@@ -155,56 +160,70 @@ internal fun ChatComposer(
             }
         }
     }
+    // Each line and the controls morph between states (height on the spatial spec, content fading through)
+    // instead of popping: uploading collapses into the attachment chip, the field into the recording bar.
+    val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        error?.let { message ->
+        ComposerLine(error, size, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodySmall)
                 IconButton({ error = null }) { Icon(Icons.Default.Close, "Dismiss error") }
             }
         }
-        progress?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
-        attachment?.let { file ->
+        ComposerLine(progress, size, "Composer progress") { Text(it, style = MaterialTheme.typography.labelLarge) }
+        ComposerLine(attachment, size, "Composer attachment") { file ->
             InputChip(true, { changeAttachment(null) }, { Text(file.name, maxLines = 1) },
                 trailingIcon = { Icon(Icons.Default.Close, "Remove attachment") })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (recorder != null) {
-                Text("Recording · Send to transcribe and post", Modifier.weight(1f))
-                TextButton({ discard() }) { Text("Cancel") }
-            } else {
-                Row(Modifier.weight(1f).frosted(haze, MaterialTheme.shapes.extraLarge),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                            Icon(Icons.Default.Add, "Attach a file")
-                        }
-                        DropdownMenu(attachMenu, { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("From this phone") }, onClick = {
-                                attachMenu = false
-                                try {
-                                    picker.launch(arrayOf("*/*"))
-                                } catch (_: Exception) {
-                                    error = "No file picker available."
-                                }
-                            })
-                            DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
-                                attachMenu = false
-                                openArtifacts()
-                            })
-                        }
+            AnimatedContent(
+                targetState = recorder != null,
+                modifier = Modifier.weight(1f),
+                transitionSpec = { morphThrough(size) },
+                contentAlignment = Alignment.CenterStart,
+                label = "Composer controls",
+            ) { recording ->
+                if (recording) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Recording · Send to transcribe and post", Modifier.weight(1f))
+                        TextButton({ discard() }) { Text("Cancel") }
                     }
-                    TextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
-                        placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent))
-                    IconButton({
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
-                        else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }, enabled = available && attachment == null) { ComposerIcon(false) }
+                } else {
+                    Row(Modifier.fillMaxWidth().frosted(haze, MaterialTheme.shapes.extraLarge),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
+                                Icon(Icons.Default.Add, "Attach a file")
+                            }
+                            DropdownMenu(attachMenu, { attachMenu = false }) {
+                                DropdownMenuItem(text = { Text("From this phone") }, onClick = {
+                                    attachMenu = false
+                                    try {
+                                        picker.launch(arrayOf("*/*"))
+                                    } catch (_: Exception) {
+                                        error = "No file picker available."
+                                    }
+                                })
+                                DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
+                                    attachMenu = false
+                                    openArtifacts()
+                                })
+                            }
+                        }
+                        TextField(draft, { if (repository.safeInput(it.text)) change(it) },
+                            Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
+                            placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
+                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent))
+                        IconButton({
+                            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+                            else permission.launch(Manifest.permission.RECORD_AUDIO)
+                        }, enabled = available && attachment == null) { ComposerIcon(false) }
+                    }
                 }
             }
             FilledIconButton({
@@ -221,6 +240,21 @@ internal fun ChatComposer(
             }
         }
     }
+}
+
+/**
+ * A composer line shown while [value] is set (an error, upload progress, the attachment chip). Appearing and leaving
+ * morph its height while the content fades through; a new value of the same line (another error) updates in place.
+ */
+@Composable
+private fun <T : Any> ComposerLine(value: T?, size: FiniteAnimationSpec<IntSize>, label: String, content: @Composable (T) -> Unit) {
+    AnimatedContent(
+        targetState = value,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = { morphThrough(size) },
+        contentKey = { it != null },
+        label = label,
+    ) { shown -> if (shown != null) content(shown) }
 }
 
 @Composable

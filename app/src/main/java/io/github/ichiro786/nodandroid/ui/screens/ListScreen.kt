@@ -25,12 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.GrowSpot
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
 import io.github.ichiro786.nodandroid.ui.components.frosted
@@ -47,7 +49,7 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    sideBySide: Boolean, openTask: (String) -> Unit, prefill: (String) -> Unit,
+    sideBySide: Boolean, openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit,
     requestScheduled: Boolean = false, requestHandled: () -> Unit = {},
 ) {
     var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
@@ -153,7 +155,9 @@ internal fun TasksScreen(
                                     style = MaterialTheme.typography.titleMedium)
                             }
                             items(rows, key = { it.id }) { row ->
-                                Surface({ openTask(row.id) }, Modifier.fillMaxWidth().animateItem(),
+                                // The task grows out of this row when opened.
+                                val spot = remember { GrowSpot() }
+                                Surface({ openTask(row.id, spot.origin()) }, Modifier.fillMaxWidth().animateItem().onPlaced(spot::place),
                                     shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                                     Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         verticalAlignment = Alignment.CenterVertically) {

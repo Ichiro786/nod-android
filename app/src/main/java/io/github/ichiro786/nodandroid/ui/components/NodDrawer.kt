@@ -30,8 +30,12 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -41,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.Bot
 import io.github.ichiro786.nodandroid.data.Home
+import io.github.ichiro786.nodandroid.ui.GrowSpot
 
 /**
  * Navigation drawer sheet. Passing [drawerState] to [ModalDrawerSheet] gives the system
@@ -51,7 +56,8 @@ import io.github.ichiro786.nodandroid.data.Home
 internal fun NodDrawerSheet(
     drawerState: DrawerState,
     home: Home,
-    onSelectChat: (String?) -> Unit,
+    /** The chat's id and the tapped row's centre, so the chat can grow out of it (null when off screen). */
+    onSelectChat: (String?, TransformOrigin?) -> Unit,
     onEditBot: (Bot) -> Unit,
     onNewBot: () -> Unit,
     onSearch: () -> Unit,
@@ -84,7 +90,8 @@ internal fun NodDrawerSheet(
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
             Text("Chats", Modifier.padding(horizontal = 28.dp, vertical = 8.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-            chats.forEach { chat ->
+            chats.forEach { chat -> key(chat.id) {
+                val spot = remember { GrowSpot() }
                 NavigationDrawerItem(
                     label = {
                         Column {
@@ -97,7 +104,7 @@ internal fun NodDrawerSheet(
                         }
                     },
                     selected = chat.active,
-                    onClick = { onSelectChat(chat.id) },
+                    onClick = { onSelectChat(chat.id, spot.origin()) },
                     icon = { ChatInitial(chat.initial, chat.status, chat.active) },
                     badge = {
                         val bot = chat.bot
@@ -105,9 +112,9 @@ internal fun NodDrawerSheet(
                             Icon(Icons.Default.Edit, "Edit ${chat.name}")
                         }
                     },
-                    modifier = itemPadding.heightIn(min = 64.dp),
+                    modifier = itemPadding.heightIn(min = 64.dp).onPlaced(spot::place),
                 )
-            }
+            } }
             FilledTonalButton(onNewBot, Modifier.padding(horizontal = 28.dp, vertical = 8.dp).fillMaxWidth()
                 .heightIn(min = 48.dp), enabled = home.online) {
                 Icon(Icons.Default.Add, null)

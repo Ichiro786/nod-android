@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.ui
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -150,6 +153,9 @@ internal fun NodApp(
     val scope = rememberCoroutineScope()
     val closeDrawer: () -> Unit = { scope.launch { drawerState.close() } }
     var chatSheet by remember(models, home.botId) { mutableStateOf<ChatSheet?>(null) }
+    // Where the next task or chat grows from: the tapped row. Not saved: after recreation it just slides or appears.
+    var taskGrow by remember { mutableStateOf<TransformOrigin?>(null) }
+    var chatGrow by remember { mutableStateOf<ChatGrow?>(null) }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings()) { launchSingleTop = true } }
     val openApps: () -> Unit = { nav.navigate(NodRoute.Apps()) { launchSingleTop = true } }
     val openArtifacts: () -> Unit = { nav.navigate(NodRoute.Artifacts) { launchSingleTop = true } }
@@ -240,7 +246,10 @@ internal fun NodApp(
             NodDrawerSheet(
                 drawerState = drawerState,
                 home = home,
-                onSelectChat = { id ->
+                onSelectChat = { id, origin ->
+                    // Grows only when Chat is already showing and the chat changes: from another tab the NavHost
+                    // fade-through already brings Chat in, and two entrances at once would stack.
+                    if (origin != null && selected == NodTab.Chat && id != home.botId) chatGrow = ChatGrow(origin)
                     repository.selectChat(id)
                     switchTab(NodTab.Chat)
                     closeDrawer()
@@ -294,11 +303,17 @@ internal fun NodApp(
                 NavHost(
                     navController = nav,
                     startDestination = NodRoute.Chat,
+                    // Opening a task grows it out of its row (container transform, approximated). Pop specs below
+                    // are untouched, so Back and its predictive preview still slide.
                     enterTransition = {
-                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = false))
+                        val grows = taskGrow != null && targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = grows), taskGrow ?: TransformOrigin.Center)
                     },
                     exitTransition = {
-                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = false))
+                        val grows = taskGrow != null && targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = grows))
                     },
                     // Pop specs are what predictive Back seeks through while the gesture is held.
                     popEnterTransition = {
@@ -309,16 +324,23 @@ internal fun NodApp(
                     },
                 ) {
                     composable<NodRoute.Chat> {
-                        key(currentModels, home.botId, home.thread) {
-                            ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
-                                { switchTab(NodTab.Tasks) }, { scope.launch { drawerState.open() } }, openArtifacts,
-                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }, openLink)
+                        // A chat picked in the drawer grows out of its row. Outside the key: switching chats swaps
+                        // the key twice (at once, then when the thread arrives), and that must not cut the growth short.
+                        GrowIn(chatGrow) {
+                            key(currentModels, home.botId, home.thread) {
+                                ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
+                                    { switchTab(NodTab.Tasks) }, { scope.launch { drawerState.open() } }, openArtifacts,
+                                    requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }, openLink)
+                            }
                         }
                     }
                     composable<NodRoute.Tasks> {
                         key(currentWork, home.botId) {
                             TasksScreen(home, repository, currentWork, padding, currentTasksHaveRoom,
-                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill,
+                                { id, origin ->
+                                    taskGrow = origin
+                                    nav.navigate(NodRoute.TaskDetail(id))
+                                }, currentPrefill,
                                 scheduledRequest, { scheduledRequest = false })
                         }
                     }
@@ -465,4 +487,39 @@ internal fun NodApp(
         }
     }
     } // ModalNavigationDrawer
+}
+
+/**
+ * One chat switch started from a drawer row, growing from that row's centre. Compared by identity, so every tap is
+ * its own request, and [played] keeps it from replaying when Chat is composed again (a tab switch back).
+ */
+private class ChatGrow(val origin: TransformOrigin) {
+    var played = false
+}
+
+/**
+ * Grows [content] out of a tapped row once per [request]: container transform, approximated as a fade and scale
+ * from that row. Only for chat switches, where the old chat is dropped by its key, so the two are never drawn
+ * together. Compose scales the duration by the system animator duration scale and skips it when animations are off.
+ * Ends fully shown: a newer request restarts it, and leaving Chat disposes it.
+ */
+@Composable
+private fun GrowIn(request: ChatGrow?, content: @Composable () -> Unit) {
+    val grow = remember { Animatable(1f) }
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    LaunchedEffect(request) {
+        if (request == null || request.played) return@LaunchedEffect
+        request.played = true
+        origin = request.origin
+        grow.snapTo(0f)
+        grow.animateTo(1f, growInSpec())
+    }
+    Box(Modifier.graphicsLayer {
+        val shown = grow.value
+        val scale = GrowScale + (1f - GrowScale) * shown
+        alpha = shown
+        scaleX = scale
+        scaleY = scale
+        transformOrigin = origin
+    }) { content() }
 }
