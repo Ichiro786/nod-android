@@ -18,26 +18,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+/** Sheets opened from the navigation drawer. The chat list itself lives in the drawer. */
+internal sealed interface ChatSheet {
+    data object Search : ChatSheet
+    /** Edit [bot]; an empty id creates a new bot. */
+    data class Edit(val bot: Bot) : ChatSheet
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPanel(
-    action: String, home: Home, repository: NodRepository, models: ModelsSnapshot?, close: () -> Unit,
+    sheet: ChatSheet, home: Home, repository: NodRepository, models: ModelsSnapshot?, close: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf<Bot?>(null) }
+    var editing by remember(sheet) { mutableStateOf((sheet as? ChatSheet.Edit)?.bot) }
     var picking by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<ModelSelection?>(null) }
+    var selected by remember(sheet) { mutableStateOf((sheet as? ChatSheet.Edit)?.bot?.model.selection()) }
     var confirm by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val bot = editing
     val colors = MaterialTheme.colorScheme
-    fun edit(value: Bot?) {
-        editing = value
-        confirm = false
-        error = null
-        selected = value?.model.selection()
-        if (value != null && models == null) repository.models?.load()
+    LaunchedEffect(sheet) {
+        if (sheet is ChatSheet.Edit && models == null) repository.models?.load()
     }
     fun save(value: Bot, remove: Boolean = false) {
         saving = true
@@ -45,7 +48,7 @@ internal fun ChatPanel(
         scope.launch {
             try {
                 repository.saveBot(value, selected, remove)
-                edit(null)
+                close()
             } catch (e: Exception) {
                 ensureActive()
                 error = when ((e as? HttpFailure)?.code) {
@@ -64,45 +67,7 @@ internal fun ChatPanel(
         containerColor = colors.surface,
     ) {
         when {
-            action == "Search chat" -> SearchChat(home, repository)
-            bot == null -> LazyColumn(
-                Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item { Text("Chats", style = MaterialTheme.typography.headlineLarge) }
-                items(listOf(Bot(name = "Nod", job = "Main chat")) + home.bots) { entry ->
-                    val id = entry.id.takeIf { it.isNotEmpty() }
-                    val active = home.botId == id
-                    Surface(
-                        onClick = { repository.selectChat(id); close() },
-                        color = if (active) colors.secondaryContainer else colors.surfaceContainer,
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ChatMark(entry.name.take(1))
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(entry.name, style = MaterialTheme.typography.titleMedium)
-                                val summary = when (entry.status) {
-                                    "needs_you" -> "Needs your nod"
-                                    "working" -> "Working"
-                                    else -> entry.job
-                                }
-                                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (active) Icon(Icons.Default.Check, "Selected")
-                            if (id != null) IconButton({ edit(entry) }, enabled = home.online) {
-                                Icon(Icons.Default.Edit, "Edit ${entry.name}")
-                            }
-                        }
-                    }
-                }
-                item {
-                    Button({ edit(Bot()) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = home.online) {
-                        Icon(Icons.Default.Add, null)
-                        Text("New bot")
-                    }
-                }
-            }
+            sheet is ChatSheet.Search || bot == null -> SearchChat(home, repository)
             picking && models != null -> {
                 TextButton({ picking = false }) { Text("Back to bot") }
                 ModelPicker(models, ModelTarget.Chat, Modifier.weight(1f), null, true,
@@ -143,7 +108,7 @@ internal fun ChatPanel(
                         enabled = !saving && bot.name.isNotBlank()) { Text(if (creating) "Create bot" else "Save changes") }
                     if (!creating) TextButton({ confirm = true }, enabled = !saving) { Text("Remove bot", color = colors.error) }
                 }
-                TextButton({ if (confirm) confirm = false else edit(null) }, enabled = !saving) { Text("Cancel") }
+                TextButton({ if (confirm) confirm = false else close() }, enabled = !saving) { Text("Cancel") }
             }
         }
     }

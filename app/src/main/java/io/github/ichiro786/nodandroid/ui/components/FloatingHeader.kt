@@ -57,6 +57,8 @@ internal fun FloatingHeader(
     hazeState: HazeState,
     state: NodState,
     step: String,
+    /** Initial shown on the Settings button, from the paired server. */
+    initial: String,
     onMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -85,7 +87,7 @@ internal fun FloatingHeader(
             ) {
                 Icon(
                     if (onBack == null) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (onBack == null) "Open menu" else "Back",
+                    contentDescription = if (onBack == null) "Open navigation drawer" else "Back",
                     tint = colors.onSurface,
                 )
             }
@@ -111,7 +113,7 @@ internal fun FloatingHeader(
                         .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("S", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                    Text(initial, style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
                 }
             }
         }

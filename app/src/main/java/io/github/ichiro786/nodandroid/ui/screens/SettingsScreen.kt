@@ -26,6 +26,7 @@ import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.NodRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
+import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -76,7 +77,7 @@ internal fun SettingsScreen(
                 Box(
                     Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
                     contentAlignment = Alignment.Center,
-                ) { Text("N", style = MaterialTheme.typography.headlineSmall, color = colors.onSecondaryContainer) }
+                ) { Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall, color = colors.onSecondaryContainer) }
                 Column(Modifier.weight(1f)) {
                     Text("Nod server", style = MaterialTheme.typography.headlineSmall)
                     Text(connection, color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
