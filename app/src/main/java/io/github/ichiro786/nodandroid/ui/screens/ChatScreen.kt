@@ -4,7 +4,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import io.github.ichiro786.nodandroid.ui.bottomPadding
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
@@ -43,7 +47,7 @@ private const val unsupportedMessage = "Open this on your computer"
 // Fits the status pill (a 40 dp button plus 6 dp above and below) and the chat switcher alike.
 private val StatusSlotHeight = 52.dp
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
@@ -96,7 +100,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
-    val messages = (home.messages + home.outgoing).asReversed()
+    // A search jump shows the server's window around the result instead of the latest messages.
+    val window = home.jumpWindow
+    val messages = (window ?: (home.messages + home.outgoing)).filterNot { it.id in home.dismissed }.asReversed()
+    val loaded = if (window == null) home.messages else home.messages + window
+    val botName = home.bot?.name ?: "Nod"
+    val audio = rememberNodAudio()
+    // Saveable, so the Save a copy picker can hand its result back after the activity is recreated.
+    var openedFile by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    // Remembered so rows that pass it along don't recompose for a new lambda (P6).
+    val open: (Attachment) -> Unit = remember {
+        { tapped: Attachment -> openedFile = arrayListOf(tapped.id, tapped.name, tapped.mimeType.orEmpty()) }
+    }
+    var confirmClear by remember { mutableStateOf(false) }
+    // The live failed-turn notice belongs to the latest messages, not to an earlier window.
+    val failedTurn = home.failedTurn.takeIf { window == null }
+    // Rows above the first message in the reversed list.
+    val lead = (if (home.verification.isNotEmpty()) 1 else 0) + (if (failedTurn != null) 1 else 0)
     val brief = home.briefSchedules().firstOrNull()
     val deliveries = remember(home.schedules, home.runs, home.firstBriefIds, home.botId) { home.briefMessages() + home.firstBriefIds }
     val run = brief?.let { schedule -> schedule.lastRun ?: home.runs.find { it.scheduleId == schedule.id } }
@@ -110,6 +130,18 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         keyboard?.show()
     }
     val entries = chatEntries(messages, home.streams)
+    fun scrollTo(id: String): Boolean {
+        val index = entries.indexOfFirst { it.message.id == id }
+        if (index < 0) return false
+        scope.launch { list.animateScrollToItem(lead + index) }
+        return true
+    }
+    // A search result: scroll once its row is in the list. A loaded one needs no window, so the jump ends there.
+    LaunchedEffect(home.jumpTarget, window) {
+        val target = home.jumpTarget ?: return@LaunchedEffect
+        scrollTo(target)
+        if (window == null) repository.leaveJump()
+    }
     // Resolved in layout: the composer sits on the keyboard, or above the pill nav when the keyboard is closed.
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize().bottomPadding(padding)) {
         LazyColumn(
@@ -118,9 +150,16 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
             if (home.verification.isNotEmpty()) item { Notice(paymentNotice) }
-            home.failedTurn?.let { turn ->
+            failedTurn?.let { turn ->
                 item(key = "failed:${turn.id}") {
-                    Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
+                        // Only when the message that started the turn is known: it's sent again as a new message.
+                        retryMessage(turn, home.messages)?.let { retry ->
+                            TextButton({ repository.tryAgain(retry) },
+                                enabled = home.canSend && !home.refusesCode(retry.text)) { Text("Try again") }
+                        }
+                    }
                 }
             }
             // Streams and messages share one keyed list, so a finished reply keeps its row and composition.
@@ -142,11 +181,20 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         ChatRow.Approval -> ApprovalCard(message, home, repository)
                         ChatRow.User -> {
-                            Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f), shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
-                                color = colors.primary) {
-                                val lines = message.attachments.map { it.name } + (message.displayText ?: message.text)
-                                Text(lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { unsupportedMessage }, Modifier.padding(16.dp))
+                            message.replyQuote(loaded, botName)?.let { quote ->
+                                // Tapping scrolls to the quoted message, or loads the messages around it.
+                                ReplyQuoteRow(quote, Modifier.align(Alignment.End)) {
+                                    if (!scrollTo(quote.id)) repository.jumpTo(quote.id)
+                                }
                             }
+                            val text = message.displayText ?: message.text
+                            if (text.isNotBlank() || message.attachments.isEmpty()) {
+                                Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f), shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
+                                    color = colors.primary) {
+                                    Text(text.ifBlank { unsupportedMessage }, Modifier.padding(16.dp))
+                                }
+                            }
+                            ChatAttachments(message.attachments, repository, audio, open, Modifier.align(Alignment.End))
                             if (message.id in home.failedSends) {
                                 Text(home.failures[message.id].orEmpty(), color = colors.error)
                                 TextButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments) },
@@ -164,7 +212,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     else message.replyText
                                 if (text.isNotBlank()) ReplyText(text, links)
                                 if (card != null) Presentation(card, repository)
-                                message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
+                                ChatAttachments(message.attachments, repository, audio, open)
                                 if (text.isBlank() && card == null && message.answerChoices == null &&
                                     message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
                                 if (message.answerChoices != null) ChoicesCard(message, home, repository)
@@ -176,15 +224,31 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
                             }
                             var actions by remember(message.id) { mutableStateOf(false) }
+                            var menu by remember(message.id) { mutableStateOf(false) }
                             val canReply = message.answerChoices == null && !message.pending && !entry.streaming
-                            Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
+                            val canDismiss = message.dismissible && !entry.streaming
+                            // Tap shows Reply and reactions; long-press opens the message menu.
+                            Box(Modifier.combinedClickable(enabled = canReply || canDismiss, onClickLabel = "Reply or react",
+                                onLongClickLabel = "More actions", onLongClick = { menu = true },
+                                onClick = { if (canReply) actions = !actions })) {
                                 if (message.id in deliveries) Brief(message.createdAt) { content() }
                                 else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     // Drawn once: no clock or transitions per row, so scrolling never redraws it.
                                     NodAvatarStill(Modifier.size(28.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
                                 }
+                                DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                                    if (canReply) DropdownMenuItem(text = { Text("Reply") }, enabled = textEnabled, onClick = {
+                                        menu = false
+                                        reply = message.id
+                                        focus.requestFocus()
+                                    })
+                                    if (canDismiss) DropdownMenuItem(text = { Text("Dismiss") },
+                                        enabled = home.online && "dismiss:${message.id}" !in home.submitting,
+                                        onClick = { menu = false; repository.dismiss(message) })
+                                }
                             }
+                            ProgressOrError(home, "dismiss:${message.id}")
                             if (canReply && (actions || message.reaction != null)) {
                                 Row(Modifier.padding(start = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                                     TextButton({ reply = message.id; focus.requestFocus() }, enabled = textEnabled) { Text("Reply") }
@@ -214,7 +278,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
-            if (home.earlier) item {
+            // Paging extends the latest messages, so it waits until the owner is back from a search window.
+            if (home.earlier && window == null) item {
                 OutlinedButton(repository::history, Modifier.fillMaxWidth(), enabled = !home.paging && home.online) {
                     Text(if (home.paging) "Loading…" else "Load earlier messages")
                 }
@@ -261,7 +326,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
                             else if (pending >= 0) scope.launch {
                                 // Streams are rows of [entries], so [pending] already counts them.
-                                list.animateScrollToItem((if (home.failedTurn != null) 1 else 0) + pending)
+                                list.animateScrollToItem(lead + pending)
                             }
                             else tasks()
                         }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
@@ -272,7 +337,29 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 } else {
                     // Still reachable from the drawer while the slot shows status.
                     home.bot?.let { bot -> TextButton(chats) { Text("Chatting with ${bot.name} ▾") } }
+                    // Clear chat is Nod's /clear command, which applies to the main chat only.
+                    if (home.botId == null) Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
+                        var overflow by remember { mutableStateOf(false) }
+                        IconButton({ overflow = true }) { Icon(Icons.Default.MoreVert, "More chat options") }
+                        DropdownMenu(overflow, { overflow = false }, shape = MaterialTheme.shapes.large) {
+                            DropdownMenuItem(text = { Text("Clear chat") }, enabled = home.canSend && messages.isNotEmpty(),
+                                onClick = { overflow = false; confirmClear = true })
+                        }
+                    }
                 }
+            }
+        }
+        if (window != null) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Showing an earlier message", Modifier.weight(1f), color = colors.onSurfaceVariant)
+                TextButton(repository::leaveJump) { Text("Back to latest") }
+            }
+        }
+        if ("jump" in home.submitting) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        home.failures["jump"]?.let { error ->
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(error, Modifier.weight(1f), color = colors.error)
+                TextButton(repository::leaveJump) { Text("OK") }
             }
         }
         if (reply != null) {
@@ -288,6 +375,40 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             openArtifacts = openArtifacts) {
             draft = TextFieldValue()
             reply = null
+        }
+    }
+    openedFile?.let { saved ->
+        val attachment = Attachment(saved[0], saved[1], saved[2].ifEmpty { null })
+        repository.library?.let { library -> AttachmentSheet(library, attachment) { openedFile = null } }
+    }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear chat?") },
+        text = { Text("Sends /clear to Nod. The main chat starts fresh and earlier messages no longer show here.") },
+        confirmButton = {
+            TextButton({ confirmClear = false; repository.clearChat() }, enabled = home.canSend) { Text("Clear chat") }
+        },
+        dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
+    )
+}
+
+/** The message a user reply answers, quoted above the bubble. */
+@Composable
+private fun ReplyQuoteRow(quote: ReplyQuote, modifier: Modifier, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = open, modifier = modifier.widthIn(max = 420.dp), shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainer) {
+        Row(Modifier.height(IntrinsicSize.Min).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.primary, RoundedCornerShape(2.dp)))
+            Column {
+                Text(quote.author?.let { "Replying to $it" } ?: "Replying to an earlier message",
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                quote.excerpt?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

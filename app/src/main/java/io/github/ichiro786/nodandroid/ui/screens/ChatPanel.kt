@@ -68,7 +68,10 @@ internal fun ChatPanel(
         containerColor = colors.surface,
     ) {
         when {
-            sheet is ChatSheet.Search || bot == null -> SearchChat(home, repository)
+            sheet is ChatSheet.Search || bot == null -> SearchChat(home, repository) { id ->
+                repository.jumpTo(id)
+                close()
+            }
             picking && models != null -> {
                 TextButton({ picking = false }) { Text("Back to bot") }
                 ModelPicker(models, ModelTarget.Chat, Modifier.weight(1f), null, true,
@@ -119,7 +122,7 @@ internal fun ChatPanel(
 }
 
 @Composable
-private fun SearchChat(home: Home, repository: NodRepository) {
+private fun SearchChat(home: Home, repository: NodRepository, open: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf(emptyList<Message>()) }
     var status by remember { mutableStateOf("") }
@@ -146,7 +149,9 @@ private fun SearchChat(home: Home, repository: NodRepository) {
         if (status.isNotBlank()) Text(status)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             items(hits, key = { it.id }) { message ->
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                // Opens the chat at this message, loading the messages around it when it isn't on the phone yet.
+                Surface(onClick = { open(message.id) }, enabled = home.online, shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(message.dateLabel().orEmpty(), style = MaterialTheme.typography.labelMedium)
                         Text(message.snippet?.ifBlank { message.text } ?: message.text)

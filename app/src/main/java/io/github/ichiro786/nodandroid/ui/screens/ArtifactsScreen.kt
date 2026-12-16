@@ -135,34 +135,13 @@ private fun ArtifactDetail(
 ) {
     val versions = workRead(library to entry.id, Unit) { library.versions(entry.id) }
     val context = LocalContext.current
-    val save = rememberWorkAction()
+    val save = rememberArtifactSave(library)
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
-    var pickFile by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
-    var pickerError by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf<String?>(null) }
     val selectedVersion = versions.value?.let { values -> values.find { it.artifact.id == selection } ?: values.firstOrNull() }
     val file = selectedVersion?.artifact ?: entry.artifact
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val target = result.data?.data
-        val exporting = pickFile?.let { ArtifactFile(it[0], it[1], it[2], it[3].toLong()) }
-        pickFile = null
-        if (target != null && target.scheme == "content" && exporting != null) {
-            save.perform("Couldn’t save this file. Check your connection and storage.") {
-                try {
-                    library.saveArtifact(exporting) { context.contentResolver.openOutputStream(target, "w") }
-                    saved = exporting.name
-                } catch (e: Exception) {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
-                    }
-                    throw e
-                }
-            }
-        }
-    }
-    ConnectionForm(entry.title, { if (!save.busy && pickFile == null) close() }) {
+    ConnectionForm(entry.title, { if (!save.busy) close() }) {
         WorkError(if (versions.error) "Couldn’t load versions. Showing the version from the library." else null) { versions.retry++ }
-        WorkError(save.error ?: if (pickerError) "No file picker available." else null)
+        WorkError(save.error)
         if (versions.value == null && !versions.error) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (versions.value.orEmpty().size > 1) {
             var expanded by remember { mutableStateOf(false) }
@@ -182,27 +161,79 @@ private fun ArtifactDetail(
         Text("${local(selectedVersion?.createdAt ?: entry.createdAt)} · ${android.text.format.Formatter.formatFileSize(context, file.size)}",
             style = NodMono)
         key(file.id) { ArtifactPreview(library, file) }
-        Button({ attach(file.attachment()) }, Modifier.fillMaxWidth(), enabled = !save.busy && pickFile == null) {
+        Button({ attach(file.attachment()) }, Modifier.fillMaxWidth(), enabled = !save.busy) {
             Text("Attach to $chatName", maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        OutlinedButton({
-            pickerError = false
-            saved = null
-            pickFile = arrayListOf(file.id, file.name, file.mimeType, file.size.toString())
-            try {
-                picker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
-                    .setType(file.mimeType.takeIf { it.matches(Regex("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+")) }
-                        ?: "application/octet-stream")
-                    .putExtra(android.content.Intent.EXTRA_TITLE, file.name.substringAfterLast('/').take(200)))
-            } catch (_: android.content.ActivityNotFoundException) {
-                pickFile = null
-                pickerError = true
+        SaveCopyButton(save, file)
+    }
+}
+
+/** A chat attachment opened from its chip: the same preview and Save a copy as the Artifacts library. */
+@Composable
+internal fun AttachmentSheet(library: LibraryRepository, attachment: Attachment, close: () -> Unit) {
+    val save = rememberArtifactSave(library)
+    val file = attachment.file()
+    ConnectionForm(attachment.name.ifBlank { "Attachment" }, { if (!save.busy) close() }) {
+        WorkError(save.error)
+        key(file.id) { ArtifactPreview(library, file) }
+        SaveCopyButton(save, file)
+        TextButton(close, Modifier.fillMaxWidth(), enabled = !save.busy) { Text("Close") }
+    }
+}
+
+@Composable
+private fun SaveCopyButton(save: ArtifactSave, file: ArtifactFile) {
+    OutlinedButton({ save.launch(file) }, Modifier.fillMaxWidth(), enabled = !save.busy) {
+        Text(if (save.saving) "Saving…" else "Save a copy")
+    }
+    save.saved?.let { Text("Saved $it", color = MaterialTheme.colorScheme.tertiary) }
+}
+
+/** Save a copy through the system document picker. [busy] covers both the picker and the download. */
+private class ArtifactSave(
+    val saving: Boolean, val busy: Boolean, val error: String?, val saved: String?, val launch: (ArtifactFile) -> Unit,
+)
+
+@Composable
+private fun rememberArtifactSave(library: LibraryRepository): ArtifactSave {
+    val context = LocalContext.current
+    val save = rememberWorkAction()
+    var pickFile by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var pickerError by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val target = result.data?.data
+        val exporting = pickFile?.let { ArtifactFile(it[0], it[1], it[2], it[3].toLong()) }
+        pickFile = null
+        if (target != null && target.scheme == "content" && exporting != null) {
+            save.perform("Couldn’t save this file. Check your connection and storage.") {
+                try {
+                    library.saveArtifact(exporting) { context.contentResolver.openOutputStream(target, "w") }
+                    saved = exporting.name
+                } catch (e: Exception) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+                    }
+                    throw e
+                }
             }
-        }, Modifier.fillMaxWidth(), enabled = !save.busy && pickFile == null) {
-            Text(if (save.busy) "Saving…" else "Save a copy")
         }
-        saved?.let { Text("Saved $it", color = MaterialTheme.colorScheme.tertiary) }
+    }
+    return ArtifactSave(save.busy, save.busy || pickFile != null,
+        save.error ?: if (pickerError) "No file picker available." else null, saved) { file ->
+        pickerError = false
+        saved = null
+        pickFile = arrayListOf(file.id, file.name, file.mimeType, file.size.toString())
+        try {
+            picker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                .setType(file.mimeType.takeIf { it.matches(Regex("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+")) }
+                    ?: "application/octet-stream")
+                .putExtra(android.content.Intent.EXTRA_TITLE, file.name.substringAfterLast('/').take(200)))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickFile = null
+            pickerError = true
+        }
     }
 }
 

@@ -64,6 +64,12 @@ internal data class Home(
     val failedSends: Set<String> = emptySet(),
     val pendingQuestions: Set<String>? = null,
     val phoneSetup: PhoneSetup = PhoneSetup.Done,
+    // A search result to scroll to. With [jumpWindow], the chat shows the server's messages around it instead
+    // of the latest ones until the owner goes back to latest or sends.
+    val jumpTarget: String? = null,
+    val jumpWindow: List<Message>? = null,
+    // Dismissed on this phone and confirmed by Nod; hidden at once instead of waiting for the next snapshot.
+    val dismissed: Set<String> = emptySet(),
 ) {
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
@@ -563,6 +569,64 @@ internal class NodRepository(private val store: PairingStore) {
         return checkNotNull(api).get<List<Message>>(path).filter { it.botId == botId }
     }
 
+    /**
+     * Opens this chat at a search result: scrolls to it when it's loaded, otherwise shows the server's
+     * messages around it (`GET /api/messages/around/:id`) until [leaveJump].
+     */
+    fun jumpTo(id: String) {
+        val client = api ?: return
+        val botId = data.botId
+        if (data.messages.any { it.id == id }) {
+            data = data.copy(jumpTarget = id, jumpWindow = null, failures = data.failures - "jump")
+            return
+        }
+        if ("jump" in data.submitting) return
+        data = data.copy(submitting = data.submitting + "jump", failures = data.failures - "jump")
+        session.launch {
+            try {
+                val query = botId?.let { "?botId=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+                val window = aroundMessages(client.request("messages/around/${messageSegment(id)}$query"))
+                    .filter { it.botId == botId }.map { it.withPending(data.pendingQuestions) }
+                if (data.botId != botId) return@launch
+                check(window.any { it.id == id })
+                data = data.copy(jumpTarget = id, jumpWindow = window)
+            } catch (e: Exception) {
+                ensureActive()
+                if (data.botId != botId) return@launch
+                val reason = e.serverMessage() ?: if (e is HttpFailure && e.code != 404) e.explanation()
+                    else "Couldn’t open that message. It may have been cleared or dismissed."
+                data = data.copy(failures = data.failures + ("jump" to reason))
+            }
+            data = data.copy(submitting = data.submitting - "jump")
+        }
+    }
+
+    /** Back to the latest messages, or done scrolling to a loaded one. */
+    fun leaveJump() {
+        data = data.copy(jumpTarget = null, jumpWindow = null, failures = data.failures - "jump")
+    }
+
+    /** Hides a settled assistant reply for good: `POST /api/messages/:id/dismiss`. */
+    fun dismiss(message: Message) {
+        if (!data.online || !message.dismissible || message.botId != data.botId) return
+        val id = message.id
+        val segment = runCatching { messageSegment(id) }.getOrNull() ?: return
+        post("dismiss:$id", "messages/$segment/dismiss", buildJsonObject {}) {
+            data = data.copy(dismissed = data.dismissed + id)
+        }
+    }
+
+    /** Main chat only: sends Nod's `/clear` command, exactly as if the owner typed it. */
+    fun clearChat(): Boolean = data.botId == null && send("/clear")
+
+    /** Sends a failed turn's message again, as a new message with the same text, attachments and reply. */
+    fun tryAgain(message: Message): Boolean =
+        retryMessage(data.failedTurn, data.messages)?.id == message.id &&
+            send(message.text, message.replyToMessageId, files = message.attachments)
+
+    /** Bytes of a chat attachment, for audio playback. Capped like artifact previews. */
+    suspend fun attachmentBytes(id: String) = checkNotNull(api).artifactBytes(id, range = false)
+
     suspend fun saveBot(bot: Bot, choice: ModelSelection?, remove: Boolean = false) {
         val client = checkNotNull(api)
         val creating = bot.id.isEmpty()
@@ -602,7 +666,9 @@ internal class NodRepository(private val store: PairingStore) {
         if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files)
-        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
+        // Sending returns to the latest messages, where the reply will appear.
+        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id,
+            jumpTarget = null, jumpWindow = null)
         post(id, "messages", data.payload(text, id, reply, files))
         return true
     }
@@ -655,7 +721,7 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    private fun post(id: String, path: String, body: JsonObject, label: String? = null) {
+    private fun post(id: String, path: String, body: JsonObject, label: String? = null, done: () -> Unit = {}) {
         val client = api ?: return
         val botId = data.botId
         if (id in data.submitting || body.toString().contains(client.pair.token)) return
@@ -665,6 +731,7 @@ internal class NodRepository(private val store: PairingStore) {
                 client.getResponse(path, body)
                 if (data.botId != botId) return@launch
                 if (label != null) data = data.copy(answered = data.answered + (id to label), success = data.success + 1)
+                done()
                 // An approval, answer or stop can move a task or schedule on: fetch the lists too.
                 refresh(allLists = true)
             } catch (e: Exception) {
