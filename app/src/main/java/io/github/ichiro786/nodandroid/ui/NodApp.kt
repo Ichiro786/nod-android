@@ -17,9 +17,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -68,6 +72,8 @@ internal enum class NodTab(val title: String, val route: NodRoute) {
     Activity("Activity", NodRoute.Activity),
     Trust("Trust", NodRoute.Trust),
 }
+
+private fun NavDestination.isTab() = NodTab.entries.any { hasRoute(it.route::class) }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -130,13 +136,21 @@ internal fun NodApp(
             switchTab(NodTab.Chat)
         }
     }
-    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    // System bars without the keyboard: chrome stays on the bars, content follows the keyboard lazily.
+    val barInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val imeInsets = WindowInsets.ime
+    val density = LocalDensity.current
+    val safe = remember(barInsets, density) { barInsets.asPaddingValues(density) }
     val layoutDirection = LocalLayoutDirection.current
-    val topSpace by animateDpAsState(
-        targetValue = if (settingsChrome) 68.dp else if (working) 122.dp else 86.dp,
+    // Fixed: toggling Working or an error must not move content. Both float over it.
+    val topSpace = headerClearance(settingsChrome)
+    val workingDrop by animateDpAsState(
+        targetValue = if (working && !settingsChrome) 38.dp else 0.dp,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "Header clearance",
+        label = "Error banner below Working pill",
     )
+    val navSlide = with(density) { 30.dp.roundToPx() } * if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+    val transitions = remember(navSlide) { NavTransitions(navSlide, MotionScheme.standard().defaultSpatialSpec()) }
     // Destination content reads current state even when NavHost keeps the same graph.
     val currentAppearance by rememberUpdatedState(appearance)
     val currentModels by rememberUpdatedState(models)
@@ -150,14 +164,11 @@ internal fun NodApp(
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
-    val padding by rememberUpdatedState(
-        PaddingValues(
-            start = safe.calculateStartPadding(layoutDirection) + 16.dp,
-            top = safe.calculateTopPadding() + topSpace + if (home.error != null) 72.dp else 0.dp,
-            end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + if (settingsChrome || inTask) 16.dp else 84.dp,
-        ),
-    )
+    val bottomSpace = navClearance(pillNav = !(settingsChrome || inTask))
+    val chromePadding = remember(barInsets, imeInsets, density, topSpace, bottomSpace) {
+        ChromePadding(safe, imeInsets.asPaddingValues(density), top = topSpace, bottom = bottomSpace, side = 16.dp)
+    }
+    val padding by rememberUpdatedState<PaddingValues>(chromePadding)
 
     // The hamburger shows only on top-level screens; the edge swipe follows it so sub-screens keep their own gestures.
     val showsMenu = !settingsChrome && !inModels && !(inTask || inChannel || inArtifacts || inSkills)
@@ -207,12 +218,34 @@ internal fun NodApp(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tasksHaveRoom = maxWidth - safe.calculateStartPadding(layoutDirection) - safe.calculateEndPadding(layoutDirection) >= 350.dp
             val currentTasksHaveRoom by rememberUpdatedState(tasksHaveRoom)
+            // Makes room for the Tasks FAB beside the pill; animated in placement only.
+            val pillShift by animateDpAsState(
+                targetValue = if (selected == NodTab.Tasks && tasksHaveRoom) (-36).dp else 0.dp,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                label = "Pill nav shift",
+            )
             val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
             Box(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                NavHost(navController = nav, startDestination = NodRoute.Chat) {
+                NavHost(
+                    navController = nav,
+                    startDestination = NodRoute.Chat,
+                    enterTransition = {
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = false))
+                    },
+                    exitTransition = {
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = false))
+                    },
+                    // Pop specs are what predictive Back seeks through while the gesture is held.
+                    popEnterTransition = {
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                    popExitTransition = {
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                ) {
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
@@ -320,7 +353,9 @@ internal fun NodApp(
                 ChatPanel(sheet, home, repository, modelState.snapshot) { chatSheet = null }
             }
             home.error?.takeUnless { inModels }?.let { error ->
+                // Floats over content under the header; drops below the Working pill instead of resizing content.
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = safe.calculateTopPadding() + topSpace)
+                    .offset { IntOffset(0, workingDrop.roundToPx()) }
                     .padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.errorContainer) {
                     Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -336,10 +371,9 @@ internal fun NodApp(
                 onSelectTab = ::switchTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(x = if (selected == NodTab.Tasks && tasksHaveRoom) (-36).dp else 0.dp)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                    )
+                    .offset { IntOffset(pillShift.roundToPx(), 0) }
+                    // Bars only: the pill stays put behind the keyboard instead of riding on top of it.
+                    .windowInsetsPadding(barInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(bottom = 12.dp),
             )
         }

@@ -1,5 +1,8 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,11 +19,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.BelowPadding
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
+import io.github.ichiro786.nodandroid.ui.fadeThroughEnter
+import io.github.ichiro786.nodandroid.ui.fadeThroughExit
 
 internal enum class TrustSegment { Memory, Vault, Rules }
 
@@ -36,21 +43,39 @@ internal fun TrustScreen(
             requestHandled()
         }
     }
-    key(segment) {
-        when (segment) {
-            TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, { segment = it }, openSkills, openActivity)
-            TrustSegment.Vault -> VaultScreen(home, trust, work, padding, { segment = it }, openActivity)
-            TrustSegment.Rules -> RulesScreen(trust, home.online, padding, { segment = it }, openActivity)
+    val direction = LocalLayoutDirection.current
+    // The heading and segments stay mounted across segment changes; only the body below fades through.
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
+                top = padding.calculateTopPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                TrustHeading("Trust")
+                if (segment == TrustSegment.Vault && !home.online) {
+                    Text("Your Nod server is offline", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { segment = TrustSegment.entries[it] }
+        }
+        val body = BelowPadding(padding, top = 12.dp)
+        AnimatedContent(
+            targetState = segment,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = { fadeThroughEnter() togetherWith fadeThroughExit() using null },
+            contentAlignment = Alignment.TopCenter,
+            label = "Trust segment",
+        ) { shown ->
+            when (shown) {
+                TrustSegment.Memory -> MemoryScreen(trust, home.online, body, openSkills, openActivity)
+                TrustSegment.Vault -> VaultScreen(home, trust, work, body, openActivity)
+                TrustSegment.Rules -> RulesScreen(trust, home.online, body, openActivity)
+            }
         }
     }
-}
-
-internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: (TrustSegment) -> Unit, subtitle: String? = null) {
-    item {
-        TrustHeading("Trust")
-        subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-    item { NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { choose(TrustSegment.entries[it]) } }
 }
 
 @Composable
@@ -99,8 +124,7 @@ internal fun TrustConfirm(title: String, detail: String, actionLabel: String, cl
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun VaultScreen(
-    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues, openActivity: () -> Unit,
 ) {
     val status = workRead(trust, home.refreshCount) { trust.vault() }
     val activity = workRead(work, home.refreshCount) { work.vault() }
@@ -110,7 +134,6 @@ private fun VaultScreen(
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your Nod server is offline")
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
                 contentColor = colors.onTertiaryContainer) {
@@ -181,15 +204,13 @@ private fun VaultScreen(
 
 @Composable
 private fun RulesScreen(
-    trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    trust: TrustRepository, online: Boolean, padding: PaddingValues, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.preferences() }
     val action = rememberWorkAction()
     var edited by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        trustHeading(TrustSegment.Rules, choose)
         item { TrustReadStatus(read, "Couldn’t load approval rules.") }
         read.value?.let { preferences ->
             item {

@@ -11,6 +11,7 @@
         android:fullBackupContent="@xml/backup"
         android:dataExtractionRules="@xml/extraction"
         android:label="@string/app_name"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Nod">
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"

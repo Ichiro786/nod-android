@@ -1,12 +1,17 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
 import androidx.compose.foundation.clickable
+import io.github.ichiro786.nodandroid.ui.bottomPadding
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +38,10 @@ internal const val desktop = "Finish this on your computer"
 internal const val paymentNotice = "This payment needs your computer: enter the card security code there"
 internal fun approvalNotice(title: String) = "This approval needs your computer: ${title.ifBlank { "an action Nod can’t confirm here" }}"
 private const val unsupportedMessage = "Open this on your computer"
+// Fits the status pill (a 40 dp button plus 6 dp above and below) and the chat switcher alike.
+private val StatusSlotHeight = 52.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
@@ -88,6 +96,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         }
     }
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
     val messages = (home.messages + home.outgoing).asReversed()
     val brief = home.briefSchedules().firstOrNull()
@@ -102,7 +111,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         focus.requestFocus()
         keyboard?.show()
     }
-    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
+    val entries = chatEntries(messages, home.streams)
+    // Resolved in layout: the composer sits on the keyboard, or above the pill nav when the keyboard is closed.
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().bottomPadding(padding)) {
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().hazeSource(haze), state = list, reverseLayout = true,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 12.dp),
@@ -114,11 +125,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
                 }
             }
-            items(home.streams.active.values.toList().asReversed()) { stream -> ReplyText(stream.text, links) }
-            itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+            // Streams and messages share one keyed list, so a finished reply keeps its row and composition.
+            itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                val message = entry.message
                 Column(Modifier.fillMaxWidth().animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val date = message.dateLabel()
-                    if (date != null && date != messages.getOrNull(index + 1)?.dateLabel()) {
+                    if (date != null && date != entries.getOrNull(index + 1)?.message?.dateLabel()) {
                         Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
                             color = colors.surfaceContainer) {
                             Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
@@ -163,7 +175,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
                             }
                             var actions by remember(message.id) { mutableStateOf(false) }
-                            val canReply = message.answerChoices == null && !message.pending
+                            val canReply = message.answerChoices == null && !message.pending && !entry.streaming
                             Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
                                 if (message.id in deliveries) Brief(message.createdAt) { content() }
                                 else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,35 +226,50 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
-        home.bot?.let { bot ->
-            TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
-        }
-        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered }
+        val pending = entries.indexOfFirst { !it.streaming && it.message.pending && it.message.id !in home.answered }
         val waiting = messages.count { it.pending && it.id !in home.answered } + home.verification.size
         val waitingTasks = home.tasks.count { it.status == "needs_you" }
-        if (home.working || waiting + waitingTasks > 0) {
-            // Counts only this chat's own turn and items waiting in this conversation.
-            val running = if (home.working) maxOf(home.turns.size, 1) else 0
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Row(Modifier.frosted(haze, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChatMark()
-                    val needs = waiting + waitingTasks
-                    Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
-                        .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
-                    if (home.stoppable) TextButton(repository::stop, enabled = "stop" !in home.submitting,
-                        contentPadding = PaddingValues(4.dp)) { Text("Stop") }
-                    if (needs > 0) Button({
-                        if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch {
-                            list.animateScrollToItem((if (home.failedTurn != null) 1 else 0) + home.streams.active.size + pending)
+        val active = home.working || waiting + waitingTasks > 0
+        // One fixed-height slot above the composer: the chat switcher, or this chat's status while it runs or waits.
+        // Toggling Working swaps the slot's content in place, so the list above never resizes or slides.
+        AnimatedContent(
+            targetState = active,
+            modifier = Modifier.fillMaxWidth().heightIn(min = StatusSlotHeight),
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using null
+            },
+            contentAlignment = Alignment.Center,
+            label = "Chat status slot",
+        ) { showStatus ->
+            Box(Modifier.fillMaxWidth().heightIn(min = StatusSlotHeight), contentAlignment = Alignment.Center) {
+                if (showStatus) {
+                    // Counts only this chat's own turn and items waiting in this conversation.
+                    val running = if (home.working) maxOf(home.turns.size, 1) else 0
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        .frosted(haze, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChatMark()
+                        val needs = waiting + waitingTasks
+                        Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
+                            .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
+                        if (home.stoppable) TextButton(repository::stop, enabled = "stop" !in home.submitting,
+                            contentPadding = PaddingValues(4.dp)) { Text("Stop") }
+                        if (needs > 0) Button({
+                            if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
+                            else if (pending >= 0) scope.launch {
+                                // Streams are rows of [entries], so [pending] already counts them.
+                                list.animateScrollToItem((if (home.failedTurn != null) 1 else 0) + pending)
+                            }
+                            else tasks()
+                        }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                            Text("Review")
                         }
-                        else tasks()
-                    }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
-                        Text("Review")
                     }
+                } else {
+                    // Still reachable from the drawer while the slot shows status.
+                    home.bot?.let { bot -> TextButton(chats) { Text("Chatting with ${bot.name} ▾") } }
                 }
             }
         }

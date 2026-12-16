@@ -30,8 +30,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MemoryScreen(
-    trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    segment: TrustSegment, choose: (TrustSegment) -> Unit, openSkills: () -> Unit, openActivity: () -> Unit,
+    trust: TrustRepository, online: Boolean, padding: PaddingValues, openSkills: () -> Unit, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.memory() }
     val action = rememberWorkAction()
@@ -52,7 +51,6 @@ internal fun MemoryScreen(
     }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        trustHeading(segment, choose)
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
