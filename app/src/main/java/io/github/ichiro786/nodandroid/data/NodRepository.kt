@@ -187,11 +187,19 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    suspend fun advanceSetup(stage: PhoneSetup) {
-        if (stage == PhoneSetup.Done || data.phoneSetup != stage) return
-        val next = stage.next()
-        store.saveSetup(next)
-        data = data.copy(phoneSetup = next)
+    /**
+     * Ends onboarding, from Finish setup or a skip. Done is persisted so a cold start goes straight
+     * to chat instead of showing the model step again. A failed write only means the step may show once more.
+     */
+    fun finishSetup() {
+        models?.doneWithSetup()
+        data = data.copy(phoneSetup = PhoneSetup.Done)
+        scope.launch {
+            try {
+                store.saveSetup(PhoneSetup.Done)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun switch(next: NodApi?, setup: PhoneSetup) {

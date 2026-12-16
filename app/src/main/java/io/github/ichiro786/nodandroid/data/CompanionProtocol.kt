@@ -73,15 +73,24 @@ internal data class FeedbackContext(
 @Serializable internal data class FeedbackReport(val id: String, val content: String)
 @Serializable internal data class FeedbackReceipt(val status: String)
 
+/**
+ * Phone onboarding is two steps: pairing (step 1) and the model step (step 2), which ends in
+ * Finish setup. Apps and notification channels live in Settings and the drawer, not onboarding.
+ */
 internal enum class PhoneSetup {
-    Model, Apps, Alerts, Done;
-
-    fun next() = entries.getOrElse(ordinal + 1) { Done }
+    Model, Done;
 
     companion object {
+        // Older builds saved "Apps" or "Alerts" for removed stages: those phones are past the model step.
         fun restore(saved: String?) = entries.firstOrNull { it.name == saved } ?: Done
     }
 }
+
+internal const val SetupSteps = 2
+
+internal fun setupStepLabel(step: Int) = "Step ${step.coerceIn(1, SetupSteps)} of $SetupSteps"
+
+internal fun setupFraction(step: Int) = step.coerceIn(0, SetupSteps).toFloat() / SetupSteps
 
 private val clockTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 

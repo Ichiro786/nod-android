@@ -193,3 +193,17 @@ internal fun limitValue(raw: String): JsonElement? {
     if (java.math.BigDecimal.valueOf(dollars).compareTo(amount) != 0) return null
     return JsonPrimitive(dollars)
 }
+
+/** A saved limit as the user would type it: 50, 12.5. Blank for no limit. */
+internal fun limitText(value: Double?) =
+    value?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }.orEmpty()
+
+/**
+ * The `trust/limit` PUT body for onboarding's Monthly limit row. Blank turns the limit off.
+ * Null when [raw] isn't a valid limit or matches the [current] saved one.
+ */
+internal fun monthlyLimitPatch(raw: String, current: Double?): JsonObject? {
+    val value = limitValue(raw) ?: return null
+    if (value == (current?.let(::JsonPrimitive) ?: JsonNull)) return null
+    return buildJsonObject { put("monthlyUsd", value) }
+}

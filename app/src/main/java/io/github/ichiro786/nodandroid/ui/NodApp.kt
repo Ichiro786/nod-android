@@ -100,7 +100,8 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
+        // Step 2 of 2. Finish setup, Set up later and the skip arrow all persist Done, so a cold start opens chat.
+        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = repository::finishSetup, work = work) }
         return
     }
     val nav = rememberNavController()
