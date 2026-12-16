@@ -34,6 +34,14 @@ class PillNavModelTest {
         assertEquals(mapOf(NodTab.Chat to NavBadge(0)), navBadges(home, null))
     }
 
+    @Test fun answeredItemIsNotADotButOtherWaitingItemsStillCount() {
+        val stale = Home(Connection.Connected, botId = "b", bots = listOf(Bot("b", "Nod", status = "needs_you")),
+            messages = listOf(approval), answered = mapOf("a" to "Yes"))
+        assertTrue(navBadges(stale, null).isEmpty())
+        val another = approval.copy(id = "a2")
+        assertEquals(NavBadge(1), navBadges(stale.copy(messages = listOf(approval, another)), null)[NodTab.Chat])
+    }
+
     @Test fun theSelectedTabShowsNoBadge() {
         val home = Home(Connection.Connected, messages = listOf(approval), tasks = listOf(waitingTask))
         assertEquals(setOf(NodTab.Tasks), navBadges(home, NodTab.Chat).keys)
