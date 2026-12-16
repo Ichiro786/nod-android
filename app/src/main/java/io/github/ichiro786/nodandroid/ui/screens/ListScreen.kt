@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
@@ -139,11 +140,11 @@ internal fun TasksScreen(
                     }
                 } else {
                     if (taskGroups.isEmpty() && listReady && !listError) item {
-                        Panel { Text(when {
+                        EmptyState(when {
                             query.isNotBlank() -> "No tasks match your search."
                             segment == TaskSegment.Today -> "No active tasks or updates today."
                             else -> "No tasks yet. Ask Nod to take care of something in Chat."
-                        }) }
+                        }, if (query.isNotBlank()) NodIcons.Search else NodIcons.Check)
                     }
                     taskGroups.entries.sortedBy { (status, _) -> taskOrder.indexOf(status).takeIf { it >= 0 } ?: taskOrder.size }
                         .forEach { (status, rows) ->

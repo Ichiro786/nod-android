@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -34,6 +35,8 @@ internal val ButtonRest = 28.dp
 internal val ButtonPressed = 12.dp
 /** The inner corners of a connected group, which stay tight so the buttons read as one control. */
 internal val ConnectedInner = 6.dp
+/** The gap between buttons in a connected group. */
+internal val ConnectedGap = 2.dp
 
 /** A lone button that squares off while pressed (M3 Expressive shape morph). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -152,6 +155,24 @@ internal fun LoadingRows(modifier: Modifier = Modifier, rows: Int = 3) {
 @Composable
 private fun Bone(color: Color, fraction: Float, height: Dp) {
     Box(Modifier.fillMaxWidth(fraction).height(height).background(color, RoundedCornerShape(height / 2)))
+}
+
+// ---- Empty states --------------------------------------------------------------------------------------------
+
+/** A list with nothing in it: a Flower-shaped mark with [icon] above one line of [text]. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun EmptyState(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 16.dp).semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(72.dp).background(colors.secondaryContainer, MaterialShapes.Flower.toShape()),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(28.dp), tint = colors.onSecondaryContainer)
+        }
+        Text(text, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center)
+    }
 }
 
 // ---- Sheets --------------------------------------------------------------------------------------------------

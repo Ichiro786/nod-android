@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -37,12 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.ensureActive
@@ -53,6 +54,23 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
         LocalDate.now() -> "Today"
         LocalDate.now().minusDays(1) -> "Yesterday"
         else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    }
+}
+
+/**
+ * A message's own time, shown on long-press: the time alone today, "Yesterday" and the time, otherwise the date
+ * and the time. Null when the server sent no readable time (a reply still streaming).
+ */
+internal fun messageTime(
+    createdAt: String, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone),
+    locale: Locale = Locale.getDefault(),
+): String? {
+    val at = runCatching { Instant.parse(createdAt).atZone(zone) }.getOrNull() ?: return null
+    val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+    return when (at.toLocalDate()) {
+        today -> time
+        today.minusDays(1) -> "Yesterday, $time"
+        else -> "${at.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))}, $time"
     }
 }
 
@@ -390,6 +408,51 @@ private fun ChartPanel(chart: Chart) {
     }
 }
 
+internal enum class ReceiptKind { Approved, Skipped, Expired, Answered, Computer }
+
+/** What became of an approval, for its receipt row. */
+internal data class ApprovalReceipt(val label: String, val kind: ReceiptKind)
+
+/**
+ * The receipt for an approval in [state], or null while it still waits for a nod here. [answered] is the answer
+ * this phone already sent for a pending one. Any state this app doesn't know is finished on the computer.
+ */
+internal fun approvalReceipt(state: String, answered: String?): ApprovalReceipt? = when (state) {
+    "working" -> ApprovalReceipt("Approved · Working", ReceiptKind.Approved)
+    "done" -> ApprovalReceipt("Approved · Done", ReceiptKind.Approved)
+    "declined" -> ApprovalReceipt("Skipped", ReceiptKind.Skipped)
+    "expired" -> ApprovalReceipt("Expired", ReceiptKind.Expired)
+    "pending" -> answered?.let { ApprovalReceipt("Answered · $it", ReceiptKind.Answered) }
+    else -> ApprovalReceipt(desktop, ReceiptKind.Computer)
+}
+
+/** A settled approval: an icon for how it ended, its title, and the outcome as a chip. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ReceiptRow(title: String, receipt: ApprovalReceipt) {
+    val colors = MaterialTheme.colorScheme
+    val (icon, fill, ink) = when (receipt.kind) {
+        ReceiptKind.Approved -> Triple(NodIcons.Check, colors.tertiaryContainer, colors.onTertiaryContainer)
+        ReceiptKind.Answered -> Triple(NodIcons.Chat, colors.secondaryContainer, colors.onSecondaryContainer)
+        ReceiptKind.Computer -> Triple(NodIcons.Monitor, colors.secondaryContainer, colors.onSecondaryContainer)
+        ReceiptKind.Skipped -> Triple(NodIcons.Stop, colors.surfaceContainerHighest, colors.onSurfaceVariant)
+        ReceiptKind.Expired -> Triple(NodIcons.Clock, colors.surfaceContainerHighest, colors.onSurfaceVariant)
+    }
+    Surface(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainer) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp).background(fill, MaterialShapes.Sunny.toShape()), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(20.dp), tint = ink)
+            }
+            Text(title.ifBlank { "Approval" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            CardChip(receipt.label, highlight = receipt.kind == ReceiptKind.Approved)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ApprovalCard(message: Message, home: Home, repository: NodRepository) {
     val approval = message.approval ?: return
@@ -400,18 +463,8 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
     val channel = approval.fields?.find { it.label == "Channel" }?.value
     val reply = approval.title.startsWith("Reply") || (approval.slug == "slack" && message.text.contains("reply", true))
     val verb = if (reply) "reply" else approval.title.substringBefore(' ').lowercase()
-    val receipt = when (approval.state) {
-        "working" -> "Approved · Working"
-        "done" -> "Approved · Done"
-        "declined" -> "Skipped"
-        "expired" -> "Expired"
-        "pending" -> home.answered[id]?.let { "Answered · $it" }
-        else -> desktop
-    }
-    if (receipt != null) {
-        Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer) {
-            Text("${approval.title} · $receipt", Modifier.fillMaxWidth().padding(14.dp))
-        }
+    approvalReceipt(approval.state, home.answered[id])?.let { receipt ->
+        ReceiptRow(approval.title, receipt)
         return
     }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 4.dp,
@@ -440,16 +493,21 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
             }
             message.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
             message.work?.title?.takeIf { it.isNotBlank() }?.let { Text("From $it", style = NodMono) }
-            Button({ repository.approve(id, true) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled) {
+            Button({ repository.approve(id, true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                enabled = enabled, shapes = pressMorph()) {
                 Icon(Icons.Default.Check, null)
                 Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                FilledTonalButton({ repository.approve(id, false) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled,
-                    shape = if (task == null) RoundedCornerShape(28.dp) else RoundedCornerShape(28.dp, 6.dp, 6.dp, 28.dp),
-                    contentPadding = PaddingValues(6.dp)) { Text("Skip this step") }
-                if (task != null) FilledTonalButton({ repository.stopTask(id) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled,
-                    shape = RoundedCornerShape(6.dp, 28.dp, 28.dp, 6.dp), contentPadding = PaddingValues(6.dp)) {
+            // M3 Expressive connected button group: round outer ends, tight joins, each button squares off on press.
+            // No Edit button: the approval answer this app sends carries only yes or no, and there's no edit flow.
+            val count = if (task != null) 2 else 1
+            Row(horizontalArrangement = Arrangement.spacedBy(ConnectedGap)) {
+                FilledTonalButton({ repository.approve(id, false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    enabled = enabled, shapes = connectedShapes(0, count), contentPadding = PaddingValues(6.dp)) {
+                    Text("Skip this step")
+                }
+                if (task != null) FilledTonalButton({ repository.stopTask(id) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    enabled = enabled, shapes = connectedShapes(1, count), contentPadding = PaddingValues(6.dp)) {
                     Text("Stop the task")
                 }
             }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.ichiro786.nodandroid.ui.components.NodAvatarStill
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
@@ -28,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -41,9 +44,17 @@ import com.mikepenz.markdown.m3.Markdown
 import io.github.ichiro786.nodandroid.data.*
 
 internal const val desktop = "Finish this on your computer"
-internal const val paymentNotice = "This payment needs your computer: enter the card security code there"
-internal fun approvalNotice(title: String) = "This approval needs your computer: ${title.ifBlank { "an action Nod can’t confirm here" }}"
 private const val unsupportedMessage = "Open this on your computer"
+
+/** A chat notice's words: a short [title] saying what to do, and the [reason] it's shown, if known. */
+internal data class NoticeText(val title: String, val reason: String? = null)
+
+internal val paymentNotice = NoticeText("This payment needs your computer", "Enter the card security code there.")
+internal fun approvalNotice(title: String) =
+    NoticeText("This approval needs your computer", title.ifBlank { "An action Nod can’t confirm here." })
+internal val unsupportedNotice = NoticeText(unsupportedMessage, "This message can’t be shown on your phone.")
+internal fun failedTurnNotice(error: String?) =
+    NoticeText("Nod couldn’t finish this request", error?.takeIf { it.isNotBlank() })
 // Fits the status pill (a 40 dp button plus 6 dp above and below) and the chat switcher alike.
 private val StatusSlotHeight = 52.dp
 
@@ -149,17 +160,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
-            if (home.verification.isNotEmpty()) item { Notice(paymentNotice) }
+            if (home.verification.isNotEmpty()) item { ChatNotice(paymentNotice, NodIcons.Card) }
             failedTurn?.let { turn ->
                 item(key = "failed:${turn.id}") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
-                        // Only when the message that started the turn is known: it's sent again as a new message.
-                        retryMessage(turn, home.messages)?.let { retry ->
-                            TextButton({ repository.tryAgain(retry) },
-                                enabled = home.canSend && !home.refusesCode(retry.text)) { Text("Try again") }
-                        }
-                    }
+                    // Try again only when the message that started the turn is known: it's sent again as a new message.
+                    val retry = retryMessage(turn, home.messages)
+                    ChatNotice(failedTurnNotice(turn.error), NodIcons.Alert, NoticeTone.Error,
+                        action = retry?.let { "Try again" },
+                        actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text),
+                        onAction = { if (retry != null) repository.tryAgain(retry) })
                 }
             }
             // Streams and messages share one keyed list, so a finished reply keeps its row and composition.
@@ -174,10 +183,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                     }
                     when (message.row) {
-                        ChatRow.Unsupported -> Notice(unsupportedMessage)
+                        ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                         ChatRow.ComputerOnly -> {
                             if (message.text.isNotBlank()) ReplyText(message.text, links)
-                            Notice(approvalNotice(message.approval?.title.orEmpty()))
+                            ChatNotice(approvalNotice(message.approval?.title.orEmpty()))
                         }
                         ChatRow.Approval -> ApprovalCard(message, home, repository)
                         ChatRow.User -> {
@@ -188,12 +197,21 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                             val text = message.displayText ?: message.text
+                            val sent = remember(message.createdAt) { messageTime(message.createdAt) }
+                            var showTime by remember(message.id) { mutableStateOf(false) }
                             if (text.isNotBlank() || message.attachments.isEmpty()) {
-                                Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f), shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp),
-                                    color = colors.primary) {
+                                val bubble = RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
+                                // Long-press (or tap) shows when it was sent; a message still on the phone has no time yet.
+                                Surface(Modifier.align(Alignment.End).widthIn(max = 480.dp).fillMaxWidth(.84f).clip(bubble)
+                                    .combinedClickable(enabled = sent != null, onClickLabel = "Show time",
+                                        onLongClickLabel = "Show time", onLongClick = { showTime = !showTime },
+                                        onClick = { showTime = !showTime }),
+                                    shape = bubble, color = colors.primary) {
                                     Text(text.ifBlank { unsupportedMessage }, Modifier.padding(16.dp))
                                 }
                             }
+                            if (showTime && sent != null) Text("Sent $sent", Modifier.align(Alignment.End),
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                             ChatAttachments(message.attachments, repository, audio, open, Modifier.align(Alignment.End))
                             if (message.id in home.failedSends) {
                                 Text(home.failures[message.id].orEmpty(), color = colors.error)
@@ -214,7 +232,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 if (card != null) Presentation(card, repository, links)
                                 ChatAttachments(message.attachments, repository, audio, open)
                                 if (text.isBlank() && card == null && message.answerChoices == null &&
-                                    message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
+                                    message.suggestions == null && message.attachments.isEmpty()) ChatNotice(unsupportedNotice)
                                 if (message.answerChoices != null) ChoicesCard(message, home, repository)
                                 val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
                                     if (message.id in deliveries && message.answerChoices == null)
@@ -227,8 +245,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             var menu by remember(message.id) { mutableStateOf(false) }
                             val canReply = message.answerChoices == null && !message.pending && !entry.streaming
                             val canDismiss = message.dismissible && !entry.streaming
-                            // Tap shows Reply and reactions; long-press opens the message menu.
-                            Box(Modifier.combinedClickable(enabled = canReply || canDismiss, onClickLabel = "Reply or react",
+                            val sent = remember(message.createdAt) { messageTime(message.createdAt) }
+                            // Tap shows Reply and reactions; long-press opens the message menu, headed by its time.
+                            Box(Modifier.combinedClickable(enabled = canReply || canDismiss || sent != null,
+                                onClickLabel = if (canReply) "Reply or react" else null,
                                 onLongClickLabel = "More actions", onLongClick = { menu = true },
                                 onClick = { if (canReply) actions = !actions })) {
                                 if (message.id in deliveries) Brief(message.createdAt) { content() }
@@ -238,6 +258,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
                                 }
                                 DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                                    sent?.let { time ->
+                                        // Information only: disabled, so it reads as a label rather than an action.
+                                        DropdownMenuItem(text = { Text("Sent $time") }, onClick = {}, enabled = false,
+                                            leadingIcon = { Icon(NodIcons.Clock, null) })
+                                        if (canReply || canDismiss) HorizontalDivider()
+                                    }
                                     if (canReply) DropdownMenuItem(text = { Text("Reply") }, enabled = textEnabled, onClick = {
                                         menu = false
                                         reply = message.id
@@ -447,14 +473,12 @@ private fun ReplyText(text: String, links: UriHandler) {
     }
 }
 
+/** The shared [Notice] (icon, title, reason, action) for a chat [NoticeText]; computer-only by default. */
 @Composable
-private fun Notice(text: String, error: Boolean = false) {
-    val colors = if (error) CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-        else CardDefaults.cardColors()
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = colors) {
-        Text(text, Modifier.padding(20.dp), style = if (error) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium)
-    }
-}
+private fun ChatNotice(
+    text: NoticeText, icon: ImageVector = NodIcons.Monitor, tone: NoticeTone = NoticeTone.Info,
+    action: String? = null, actionEnabled: Boolean = true, onAction: (() -> Unit)? = null,
+) = Notice(text.title, text.reason, icon, tone, action, actionEnabled, onAction)
 
 @Composable
 private fun ChoicesCard(message: Message, home: Home, repository: NodRepository) {

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -25,7 +24,7 @@ internal sealed interface ChatSheet {
     data class Edit(val bot: Bot) : ChatSheet
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChatPanel(
     sheet: ChatSheet, home: Home, repository: NodRepository, models: ModelsSnapshot?, close: () -> Unit,
@@ -62,11 +61,7 @@ internal fun ChatPanel(
             }
         }
     }
-    ModalBottomSheet(
-        onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = colors.surface,
-    ) {
+    NodSheet(close) {
         when {
             sheet is ChatSheet.Search || bot == null -> SearchChat(home, repository) { id ->
                 repository.jumpTo(id)
@@ -78,11 +73,12 @@ internal fun ChatPanel(
                     { selected = it; picking = false }, {}, selected)
             }
             else -> Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = SheetInset, end = SheetInset, bottom = SheetInset),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val creating = bot.id.isEmpty()
-                Text(if (creating) "New bot" else "Edit bot", style = MaterialTheme.typography.headlineLarge)
+                SheetTitle(if (creating) "New bot" else "Edit bot")
                 @Composable fun field(label: String, value: String, max: Int, update: (String) -> Bot) {
                     OutlinedTextField(value, {
                         if (it.length <= max && repository.safeInput(it)) editing = update(it)
@@ -106,13 +102,16 @@ internal fun ChatPanel(
                 if (confirm) {
                     Text("Remove this bot and its schedules? Its workspace will be retired.")
                     Button({ save(bot, true) }, enabled = !saving,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.error)) { Text("Remove bot") }
+                        shapes = pressMorph(),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
+                        Text("Remove bot")
+                    }
                 } else {
                     // Tappable with a blank name so the reason is shown instead of a silently disabled button.
                     Button({
                         if (bot.name.isBlank()) error = "${fieldLabel("name")}: Enter a name for this bot." else save(bot)
-                    }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        enabled = !saving) { Text(if (creating) "Create bot" else "Save changes") }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        enabled = !saving, shapes = pressMorph()) { Text(if (creating) "Create bot" else "Save changes") }
                     if (!creating) TextButton({ confirm = true }, enabled = !saving) { Text("Remove bot", color = colors.error) }
                 }
                 TextButton({ if (confirm) confirm = false else close() }, enabled = !saving) { Text("Cancel") }
@@ -140,8 +139,8 @@ private fun SearchChat(home: Home, repository: NodRepository, open: (String) -> 
             status = e.explanation()
         }
     }
-    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Search chat", style = MaterialTheme.typography.headlineLarge)
+    Column(Modifier.padding(horizontal = SheetInset), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SheetTitle("Search chat")
         OutlinedTextField(query, { if (it.length <= 200 && repository.safeInput(it)) query = it },
             Modifier.fillMaxWidth(), placeholder = { Text("Search ${home.bot?.name ?: "Nod"}") },
             shape = MaterialTheme.shapes.extraLarge, singleLine = true,
