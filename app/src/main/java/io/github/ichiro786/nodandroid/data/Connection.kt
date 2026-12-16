@@ -118,8 +118,6 @@ internal fun httpFailure(code: Int, body: String?, secrets: Collection<String> =
     return HttpFailure(code, text?.let(::clean), issue?.first?.let(::clean))
 }
 
-private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
 /** The first (field, message) from a zod issue list or flattened field errors. Field is null for form-level issues. */
 private fun JsonObject.zodIssue(): Pair<String?, String>? {
     val issues = (this["issues"] ?: this["errors"]) as? JsonArray
