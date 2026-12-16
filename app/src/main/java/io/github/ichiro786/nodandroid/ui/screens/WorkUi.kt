@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
+import io.github.ichiro786.nodandroid.data.serverMessage
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 import java.text.NumberFormat
 import java.time.Instant
@@ -52,7 +53,8 @@ internal class WorkAction(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? HttpFailure)?.code) {
+                // Schedule saves, preferences and other actions show the server's reason when it gave one.
+                error = e.serverMessage() ?: when ((e as? HttpFailure)?.code) {
                     409 -> "Nod’s state changed. Review the latest update and try again."
                     413 -> "This export is too large to share from the phone."
                     else -> label

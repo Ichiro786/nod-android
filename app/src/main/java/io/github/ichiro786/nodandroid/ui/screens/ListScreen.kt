@@ -47,8 +47,16 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
     sideBySide: Boolean, openTask: (String) -> Unit, prefill: (String) -> Unit,
+    requestScheduled: Boolean = false, requestHandled: () -> Unit = {},
 ) {
     var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
+    // A /tasks/scheduled link opens straight onto the Scheduled segment.
+    LaunchedEffect(requestScheduled) {
+        if (requestScheduled) {
+            segment = TaskSegment.Scheduled
+            requestHandled()
+        }
+    }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var scheduleId by rememberSaveable(home.botId) { mutableStateOf<String?>(null) }

@@ -45,7 +45,7 @@ private val StatusSlotHeight = 52.dp
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
-    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openDiscovery: (String) -> Unit,
+    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openLink: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
     val haze = rememberHazeState()
@@ -57,17 +57,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             consumedFile()
         }
     }
-    val systemLinks = LocalUriHandler.current
-    val links = object : UriHandler {
-        override fun openUri(uri: String) {
-            val origin = home.origin
-            val id = origin?.let { discoveryId(uri, it) }
-            // Server links such as /settings/models are relative; resolve them against the paired server.
-            val target = if (origin != null) runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull() else uri
-            if (id != null) openDiscovery(id) else if (target != null) try {
-                systemLinks.openUri(target)
-            } catch (_: Exception) {
-                // No app can open this link; ignore rather than crash the chat.
+    // Server links such as /settings/models are relative: NodLinkRouter resolves them against the paired
+    // server and opens the matching screen. The system handler never sees a relative URI.
+    val currentOpenLink by rememberUpdatedState(openLink)
+    val links = remember {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                runCatching { currentOpenLink(uri) }
             }
         }
     }

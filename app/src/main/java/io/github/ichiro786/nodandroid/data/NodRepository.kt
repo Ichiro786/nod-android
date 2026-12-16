@@ -537,7 +537,8 @@ internal class NodRepository(private val store: PairingStore) {
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                data = data.copy(failures = data.failures + (id to e.explanation()),
+                // The server's reason (with its field) beats a generic guess when Nod sent one.
+                data = data.copy(failures = data.failures + (id to (e.serverMessage() ?: e.explanation())),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
                 if (e is HttpFailure && e.code == 409) {
                     data = data.copy(connection = Connection.Checking)

@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -29,6 +31,21 @@ import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
+/** Settings groups a server link such as `/settings/privacy` can scroll to. [item] is its LazyColumn index below. */
+internal enum class SettingsSection(val item: Int, private vararg val slugs: String) {
+    Phone(1, "phone", "server", "appearance", "theme", "display", "connection"),
+    General(2, "general", "preferences", "regional", "region", "language", "locale", "timezone", "time-zone"),
+    Nod(3, "nod"),
+    Notifications(5, "notifications", "alerts"),
+    Privacy(6, "privacy", "account", "data"),
+    ComputerUse(7, "computer", "computer-use", "permissions"),
+    Feedback(8, "feedback");
+
+    companion object {
+        fun forSlug(slug: String): SettingsSection? = entries.firstOrNull { slug.lowercase() in it.slugs }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsScreen(
@@ -50,7 +67,17 @@ internal fun SettingsScreen(
     onOpenSpending: () -> Unit,
     onOpenTrust: (TrustSegment) -> Unit,
     onOpenSkills: () -> Unit,
+    section: SettingsSection? = null,
 ) {
+    val list = rememberLazyListState()
+    // A link to a section opens Settings already scrolled there, once.
+    var shownSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    LaunchedEffect(section) {
+        if (section != null && section != shownSection) {
+            shownSection = section
+            list.scrollToItem(section.item)
+        }
+    }
     var editing by remember(home.origin) { mutableStateOf(false) }
     var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
     var choosingTheme by remember { mutableStateOf(false) }
@@ -64,6 +91,7 @@ internal fun SettingsScreen(
     }
 
     LazyColumn(
+        state = list,
         modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(18.dp),

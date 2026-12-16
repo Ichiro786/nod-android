@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
@@ -58,7 +59,9 @@ internal sealed interface NodRoute {
     @Serializable data object Activity : NodRoute
     @Serializable data object Trust : NodRoute
     @Serializable data object Skills : NodRoute
-    @Serializable data object Settings : NodRoute
+    /** [section] is a [SettingsSection] name to scroll to, from a server link. */
+    @Serializable data class Settings(val section: String? = null) : NodRoute
+    @Serializable data class Prepared(val id: String) : NodRoute
     @Serializable data object Models : NodRoute
     @Serializable data class Apps(val proposal: String? = null) : NodRoute
     @Serializable data class Channel(val provider: String) : NodRoute
@@ -104,7 +107,8 @@ internal fun NodApp(
     val entry by nav.currentBackStackEntryAsState()
     val inSkills = entry?.destination?.hasRoute<NodRoute.Skills>() == true
     val selected = if (inSkills) NodTab.Trust else NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
-    val inTask = entry?.destination?.hasRoute<NodRoute.TaskDetail>() == true
+    // Prepared work is a detail screen like a task: back arrow, no pill nav, no drawer swipe.
+    val inTask = entry?.destination?.let { it.hasRoute<NodRoute.TaskDetail>() || it.hasRoute<NodRoute.Prepared>() } == true
     val settings = entry?.destination?.hasRoute<NodRoute.Settings>() == true
     val inApps = entry?.destination?.hasRoute<NodRoute.Apps>() == true
     val inChannel = entry?.destination?.hasRoute<NodRoute.Channel>() == true
@@ -119,7 +123,7 @@ internal fun NodApp(
     val scope = rememberCoroutineScope()
     val closeDrawer: () -> Unit = { scope.launch { drawerState.close() } }
     var chatSheet by remember(models, home.botId) { mutableStateOf<ChatSheet?>(null) }
-    val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
+    val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings()) { launchSingleTop = true } }
     val openApps: () -> Unit = { nav.navigate(NodRoute.Apps()) { launchSingleTop = true } }
     val openArtifacts: () -> Unit = { nav.navigate(NodRoute.Artifacts) { launchSingleTop = true } }
     fun switchTab(tab: NodTab) {
@@ -161,6 +165,36 @@ internal fun NodApp(
     var feedback by remember { mutableStateOf(false) }
     var trustRequest by remember { mutableStateOf<TrustSegment?>(null) }
     val openSkills: () -> Unit = { nav.navigate(NodRoute.Skills) { launchSingleTop = true } }
+    var scheduledRequest by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Every link in a reply goes through the router: in-app screens for the paired server's pages,
+    // a Custom Tab for other https pages, and nothing for anything that can't be resolved safely.
+    val openLink: (String) -> Unit = { raw ->
+        runCatching {
+            when (val link = NodLinkRouter.route(raw, home.origin)) {
+                null -> Unit
+                NodLink.Chat -> switchTab(NodTab.Chat)
+                NodLink.Models -> nav.navigate(NodRoute.Models) { launchSingleTop = true }
+                is NodLink.Settings -> nav.navigate(NodRoute.Settings(link.section?.name))
+                is NodLink.Trust -> {
+                    trustRequest = link.segment
+                    switchTab(NodTab.Trust)
+                }
+                NodLink.Skills -> openSkills()
+                NodLink.Voice -> nav.navigate(NodRoute.Voice) { launchSingleTop = true }
+                NodLink.Artifacts -> openArtifacts()
+                is NodLink.Apps -> nav.navigate(NodRoute.Apps(link.proposal)) { launchSingleTop = true }
+                is NodLink.Channel -> nav.navigate(NodRoute.Channel(link.provider)) { launchSingleTop = true }
+                is NodLink.Tasks -> {
+                    scheduledRequest = link.scheduled
+                    switchTab(NodTab.Tasks)
+                }
+                is NodLink.Prepared -> nav.navigate(NodRoute.Prepared(link.id)) { launchSingleTop = true }
+                NodLink.Activity -> switchTab(NodTab.Activity)
+                is NodLink.Browser -> openModelLink(context, link.url)
+            }
+        }
+    }
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
@@ -250,15 +284,14 @@ internal fun NodApp(
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { scope.launch { drawerState.open() } }, openArtifacts,
-                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }) {
-                                nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
-                            }
+                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }, openLink)
                         }
                     }
                     composable<NodRoute.Tasks> {
                         key(currentWork, home.botId) {
                             TasksScreen(home, repository, currentWork, padding, currentTasksHaveRoom,
-                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill)
+                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill,
+                                scheduledRequest, { scheduledRequest = false })
                         }
                     }
                     composable<NodRoute.TaskDetail> { detail ->
@@ -279,7 +312,14 @@ internal fun NodApp(
                     composable<NodRoute.Skills> {
                         key(currentTrust) { SkillsScreen(currentTrust, padding, home.online) }
                     }
-                    composable<NodRoute.Settings> {
+                    composable<NodRoute.Prepared> { prepared ->
+                        key(currentCompanion) {
+                            PreparedScreen(prepared.toRoute<NodRoute.Prepared>().id, home, currentCompanion, padding)
+                        }
+                    }
+                    composable<NodRoute.Settings> { settingsEntry ->
+                        val section = settingsEntry.toRoute<NodRoute.Settings>().section
+                            ?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
                         LaunchedEffect(currentModels) {
                             if (currentModelState.snapshot == null) currentModels.load()
                         }
@@ -304,6 +344,7 @@ internal fun NodApp(
                                 switchTab(NodTab.Trust)
                             },
                             onOpenSkills = openSkills,
+                            section = section,
                         )
                     }
                     composable<NodRoute.Apps> { apps ->

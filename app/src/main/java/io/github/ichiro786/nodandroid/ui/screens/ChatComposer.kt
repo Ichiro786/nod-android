@@ -146,7 +146,9 @@ internal fun ChatComposer(
                 clear()
             } catch (e: Exception) {
                 ensureActive()
-                error = "Voice message unconfirmed. Check chat before retrying and verify transcription is configured on Nod."
+                // A server reason means Nod definitely rejected it; otherwise delivery is unknown.
+                error = e.serverMessage()?.let { "Voice message not sent. $it" }
+                    ?: "Voice message unconfirmed. Check chat before retrying and verify transcription is configured on Nod."
             } finally {
                 file.delete()
                 progress = null

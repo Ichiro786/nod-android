@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -87,7 +88,82 @@ internal class PairingStore(context: Context) {
     }
 }
 
-internal class HttpFailure(val code: Int) : IOException()
+/**
+ * A non-2xx reply. [message] is the server's own explanation (already redacted and trimmed) and
+ * [field] the request field it names, such as `name`, when the server reported one.
+ */
+internal class HttpFailure(
+    val code: Int,
+    override val message: String? = null,
+    val field: String? = null,
+) : IOException(message)
+
+private const val maxServerMessage = 300
+
+/**
+ * Reads Nod's error bodies: `{"error":"…"}`, zod issue lists (`issues` at the top level, under `error`
+ * or `details`), and zod's flattened `fieldErrors`. The first field issue wins over a generic `error`.
+ * [secrets] are removed from the text so a token or API key echoed back by the server is never shown.
+ */
+internal fun httpFailure(code: Int, body: String?, secrets: Collection<String> = emptyList()): HttpFailure {
+    val json = body?.let { runCatching { wire.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        ?: return HttpFailure(code)
+    val nested = listOfNotNull(json, json["error"] as? JsonObject, json["details"] as? JsonObject)
+    val issue = nested.firstNotNullOfOrNull { it.zodIssue() }
+    val text = issue?.second
+        ?: nested.firstNotNullOfOrNull { it.text("error") ?: it.text("message") }
+    fun clean(value: String) = secrets.filter { it.length >= 4 }
+        .fold(value) { acc, secret -> acc.replace(secret, "[redacted]") }
+        .replace(Regex("\\s+"), " ").trim().take(maxServerMessage).takeIf { it.isNotEmpty() }
+    return HttpFailure(code, text?.let(::clean), issue?.first?.let(::clean))
+}
+
+private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** The first (field, message) from a zod issue list or flattened field errors. Field is null for form-level issues. */
+private fun JsonObject.zodIssue(): Pair<String?, String>? {
+    val issues = (this["issues"] ?: this["errors"]) as? JsonArray
+    issues?.forEach { element ->
+        val issue = element as? JsonObject ?: return@forEach
+        val message = issue.text("message") ?: return@forEach
+        val path = (issue["path"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        return path?.joinToString(".")?.takeIf { it.isNotEmpty() } to message
+    }
+    val fieldErrors = this["fieldErrors"] as? JsonObject
+    fieldErrors?.forEach { (field, messages) ->
+        val message = (messages as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            ?: (messages as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (message != null) return field to message
+    }
+    return (this["formErrors"] as? JsonArray)?.firstNotNullOfOrNull {
+        (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content
+    }?.let { null to it }
+}
+
+/** `botName` or `schedule.timeZone` → `Time zone`: the last path segment as a label. */
+internal fun fieldLabel(field: String): String {
+    val leaf = field.substringAfterLast('.')
+    val words = leaf.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replace('_', ' ').replace('-', ' ').trim().lowercase()
+    return words.replaceFirstChar { it.uppercase() }
+}
+
+/**
+ * The server's message for a rejected request, prefixed with the field when known ("Name: Required").
+ * Null when there is no server message, or for auth failures, which keep the app's own guidance.
+ */
+internal fun Throwable.serverMessage(): String? {
+    val failure = this as? HttpFailure ?: return null
+    if (failure.code == 401 || failure.code == 403) return null
+    val message = failure.message ?: return null
+    val label = failure.field?.let(::fieldLabel)?.takeIf { it.isNotEmpty() } ?: return message
+    return if (message.startsWith(label, ignoreCase = true)) message else "$label: $message"
+}
+
+/** Secret-looking string values in a request body (keys, tokens, passwords) to scrub from error text. */
+internal fun secretValues(body: JsonObject?): List<String> = body?.entries.orEmpty().mapNotNull { (name, value) ->
+    val lower = name.lowercase()
+    (value as? JsonPrimitive)?.takeIf { it.isString && listOf("key", "token", "secret", "password").any(lower::contains) }?.content
+}
 
 internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     401 -> "That token didn’t work. Disconnect and pair again with the current token."
@@ -172,7 +248,10 @@ internal class NodApi(val pair: Pairing) {
         val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
         client.newCall(request.build()).execute().use { response ->
             val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
-            if (response.code != 200) {
+            // Any 2xx is success: 201 Created and 204 No Content included.
+            if (!response.isSuccessful) {
+                // Peek (bounded) so the special cases below can still read the body.
+                val errorBody = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
                 if (path == "models/keys" && response.code == 400 && json != null &&
                     body?.get("provider") == JsonPrimitive("anthropic")
                 ) {
@@ -185,9 +264,10 @@ internal class NodApi(val pair: Pairing) {
                     val error = runCatching { wire.decodeFromString<JsonObject>(json.string()) }.getOrNull()
                     if (error?.get("error") == JsonPrimitive("This skill is up to date.")) throw SkillAlreadyCurrent()
                 }
-                throw HttpFailure(response.code)
+                throw httpFailure(response.code, errorBody, listOf(pair.token) + secretValues(body))
             }
-            json?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
+            json?.string()?.replace(pair.token, "[redacted]")
+                ?: if (response.code == 204 || response.body?.contentLength() == 0L) "{}" else throw IOException()
         }
     }
 
@@ -196,7 +276,11 @@ internal class NodApi(val pair: Pairing) {
             .post(form.setType(MultipartBody.FORM).build()).build()
         return client.newBuilder().readTimeout(130, TimeUnit.SECONDS).build()
             .newCall(request).execute().use { response ->
-                if (response.code != 200) throw HttpFailure(response.code)
+                if (!response.isSuccessful) {
+                    val errorBody = response.body?.takeIf { it.contentType()?.subtype == "json" }
+                        ?.let { runCatching { response.peekBody(16L * 1024).string() }.getOrNull() }
+                    throw httpFailure(response.code, errorBody, listOf(pair.token))
+                }
                 response.body?.takeIf { it.contentType()?.subtype == "json" }
                     ?.string()?.replace(pair.token, "[redacted]") ?: throw IOException()
             }

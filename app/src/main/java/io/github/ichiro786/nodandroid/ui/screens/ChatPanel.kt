@@ -51,7 +51,8 @@ internal fun ChatPanel(
                 close()
             } catch (e: Exception) {
                 ensureActive()
-                error = when ((e as? HttpFailure)?.code) {
+                // e.g. "Name: Required" when the server names the field.
+                error = e.serverMessage() ?: when ((e as? HttpFailure)?.code) {
                     409 -> "Check the bot name and make sure a model is connected."
                     400 -> "Check the name, instructions and model."
                     else -> e.explanation()
@@ -85,7 +86,7 @@ internal fun ChatPanel(
                     }, Modifier.fillMaxWidth(), enabled = !saving, singleLine = max < 100,
                         shape = MaterialTheme.shapes.medium, label = { Text(label) })
                 }
-                field("Name", bot.name, 24) { bot.copy(name = it) }
+                field("Name", bot.name, 24) { error = null; bot.copy(name = it) }
                 if (creating) {
                     Text("After creating your bot, use Edit to set its job and instructions.")
                 } else {
@@ -104,8 +105,11 @@ internal fun ChatPanel(
                     Button({ save(bot, true) }, enabled = !saving,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.error)) { Text("Remove bot") }
                 } else {
-                    Button({ save(bot) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        enabled = !saving && bot.name.isNotBlank()) { Text(if (creating) "Create bot" else "Save changes") }
+                    // Tappable with a blank name so the reason is shown instead of a silently disabled button.
+                    Button({
+                        if (bot.name.isBlank()) error = "${fieldLabel("name")}: Enter a name for this bot." else save(bot)
+                    }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        enabled = !saving) { Text(if (creating) "Create bot" else "Save changes") }
                     if (!creating) TextButton({ confirm = true }, enabled = !saving) { Text("Remove bot", color = colors.error) }
                 }
                 TextButton({ if (confirm) confirm = false else close() }, enabled = !saving) { Text("Cancel") }
