@@ -150,6 +150,10 @@ internal class NodRepository(private val store: PairingStore) {
     private val lists = ListSync()
     private var recentJob: Job? = null
     private var doneJob: Job? = null
+    private val liveness = Liveness()
+    // Shows a lost link once its grace runs out, unless the stream reopens or a snapshot lands first.
+    private var graceJob: Job? = null
+    private fun now() = android.os.SystemClock.elapsedRealtime()
 
     init {
         scope.launch {
@@ -242,6 +246,8 @@ internal class NodRepository(private val store: PairingStore) {
         again = false
         pulling = false
         lists.reset()
+        liveness.reset()
+        graceJob = null
         data =if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
         if (foreground) retry()
         if (setup == PhoneSetup.Model) models?.load()
@@ -249,21 +255,41 @@ internal class NodRepository(private val store: PairingStore) {
 
     fun visible(value: Boolean) {
         foreground = value
-        if (value) retry() else stream?.cancel()
+        if (value) {
+            // A quick trip away (under a minute since the last good snapshot) keeps Connected while it refreshes.
+            retry(quiet = data.connection == Connection.Connected && liveness.fresh(now()))
+        } else {
+            stream?.cancel()
+            graceJob?.cancel()
+            liveness.paused()
+        }
     }
 
-    fun retry() {
+    /** Reconnects the event stream and refreshes. [quiet]: keep the current connection state instead of Checking. */
+    fun retry(quiet: Boolean = false) {
         val client = api ?: return
         stream?.cancel()
-        data = data.copy(connection = Connection.Checking, error = null)
+        if (!quiet) {
+            graceJob?.cancel()
+            data = data.copy(connection = Connection.Checking, error = null)
+        }
         // Back from the background or offline: lists may have changed unseen.
         refresh(allLists = true)
         stream = session.launch {
             val frame = mutableListOf<Event>()
             var wait = 1000L
+            var dropped = false
             while (isActive) {
                 try {
                     events(client).collect { event ->
+                        if (event == null) {
+                            // Open again: cancel the grace, and catch up on whatever the gap missed.
+                            linked()
+                            if (dropped) refresh()
+                            dropped = false
+                            wait = 1000L
+                            return@collect
+                        }
                         when (event.type) {
                             "refresh" -> refresh()
                             "activity" -> {
@@ -288,7 +314,9 @@ internal class NodRepository(private val store: PairingStore) {
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    offline(e)
+                    // A closed stream alone isn't offline: stay Connected while it reconnects, within the grace.
+                    dropped = true
+                    lost(e)
                 }
                 delay((wait + Random.nextLong(500)).coerceAtMost(30000))
                 wait = (wait * 2).coerceAtMost(30000)
@@ -296,8 +324,10 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    private fun events(client: NodApi) = callbackFlow<Event> {
+    /** Server events; null marks the stream opening. */
+    private fun events(client: NodApi) = callbackFlow<Event?> {
         val source = client.events(object : EventSourceListener() {
+            override fun onOpen(eventSource: EventSource, response: Response) { trySendBlocking(null) }
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 val safe = data.replace(client.pair.token, "[redacted]")
                 runCatching { wire.decodeFromString<Event>(safe) }.getOrNull()?.let { trySendBlocking(it) }
@@ -317,6 +347,29 @@ internal class NodRepository(private val store: PairingStore) {
             delay(3500)
             data = data.copy(recent = false)
         }
+    }
+
+    /**
+     * A request or the event stream failed. A network failure while Connected waits out [LinkGraceMs] first, so
+     * a blip never flashes the banner or the asleep avatar; a server error or 401 shows at once.
+     */
+    private fun lost(e: Exception) {
+        val wait = liveness.hold(now(), data.connection == Connection.Connected, e.isNetworkFailure())
+        if (wait <= 0) {
+            graceJob?.cancel()
+            offline(e)
+        } else if (graceJob?.isActive != true) {
+            graceJob = session.launch {
+                delay(wait)
+                offline(e)
+            }
+        }
+    }
+
+    /** The link answered: drop any pending grace. */
+    private fun linked() {
+        liveness.reached()
+        graceJob?.cancel()
     }
 
     private fun offline(e: Exception) {
@@ -416,7 +469,7 @@ internal class NodRepository(private val store: PairingStore) {
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    offline(e)
+                    lost(e)
                 }
                 // The spinner stays only while another pull is still queued for the next pass.
                 data = data.copy(userRefreshing = data.userRefreshing && pulling, refreshCount = data.refreshCount + 1)
@@ -435,6 +488,8 @@ internal class NodRepository(private val store: PairingStore) {
     }
 
     private fun applySnapshot(s: Snapshot) {
+        liveness.snapshot(now())
+        graceJob?.cancel()
         val old = data
         val botId = old.botId
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
@@ -495,7 +550,7 @@ internal class NodRepository(private val store: PairingStore) {
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                offline(e)
+                lost(e)
             }
             data = data.copy(paging = false)
         }
@@ -618,11 +673,9 @@ internal class NodRepository(private val store: PairingStore) {
                 // The server's reason (with its field) beats a generic guess when Nod sent one.
                 data = data.copy(failures = data.failures + (id to (e.serverMessage() ?: e.explanation())),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
-                if (e is HttpFailure && e.code == 409) {
-                    data = data.copy(connection = Connection.Checking)
-                    refresh()
-                }
-                if (e !is HttpFailure || e.code == 401) offline(e)
+                // A 409 means the chat moved on, not that the link broke: refresh quietly, connection untouched.
+                if (e is HttpFailure && e.code == 409) refresh()
+                if (e !is HttpFailure || e.code == 401) lost(e)
             }
             data = data.copy(submitting = data.submitting - id)
         }
