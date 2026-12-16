@@ -6,7 +6,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,16 +28,40 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.NodState.*
+import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val ink = Color(0xFF3B0A1E)
-private val alert = Color(0xFFBA1A1A)
-private val teal = Color(0xFF006A6F)
 private val lineStroke = Stroke(4f, cap = StrokeCap.Round)
+
+/**
+ * Nod's colours, from the theme: the body is the light primary tone (primaryContainer in light, primary in dark, so
+ * Nod stays a bright shape on dark and AMOLED backgrounds), features use its on-colour, and the needs-you dot uses
+ * the error role. Material You recolours Nod with the rest of the app.
+ */
+@Immutable
+internal data class NodAvatarColors(
+    val body: Color, val asleep: Color, val ink: Color, val alert: Color, val ring: Color, val spark: Color,
+)
+
+internal fun ColorScheme.nodAvatarColors(dark: Boolean) = NodAvatarColors(
+    body = if (dark) primary else primaryContainer,
+    asleep = outline.copy(alpha = .75f),
+    ink = if (dark) onPrimary else onPrimaryContainer,
+    alert = error,
+    ring = surface,
+    spark = tertiary,
+)
+
+@Composable
+private fun nodAvatarColors(): NodAvatarColors {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalNodDarkTheme.current
+    return remember(colors, dark) { colors.nodAvatarColors(dark) }
+}
 
 /** The clock loops every 36 s: a whole number of every cycle below (3.6 s phase, 4 s blink, 0.9 s morph steps). */
 private const val ClockLoopNanos = 36_000_000_000L
@@ -114,6 +140,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
         }
     }
     val paths = remember { NodPaths() }
+    val palette = nodAvatarColors()
     Canvas(modifier.size(50.dp).semantics {
         contentDescription = "Nod, $label"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
@@ -125,7 +152,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
             morphs[index].toPath(segment - index, paths.outline)
         } else restingBody
         val clockBlink = if (live) (1 - abs(t % 4 - 3.8f) / .11f).coerceAtLeast(0f) else 0f
-        drawNod(t, maxOf(clockBlink, lid.value), pop.value, body, paths, asleep, waiting, thinking, working, done, idle)
+        drawNod(t, maxOf(clockBlink, lid.value), pop.value, body, paths, palette, asleep, waiting, thinking, working, done, idle)
     }
 }
 
@@ -136,15 +163,16 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
 @Composable
 internal fun NodAvatarStill(modifier: Modifier = Modifier) {
     val paths = remember { NodPaths() }
+    val palette = nodAvatarColors()
     Canvas(modifier.size(50.dp).semantics { contentDescription = "Nod" }) {
-        drawNod(t = 0f, blink = 0f, pop = 1f, body = restingBody, paths = paths,
+        drawNod(t = 0f, blink = 0f, pop = 1f, body = restingBody, paths = paths, palette = palette,
             asleep = 0f, waiting = 0f, thinking = 0f, working = 0f, done = 0f, idle = 1f)
     }
 }
 
 /** Draws Nod for clock time [t] (seconds) and pose weights in 0..1. Allocates nothing per frame. */
 private fun DrawScope.drawNod(
-    t: Float, blink: Float, pop: Float, body: Path, paths: NodPaths,
+    t: Float, blink: Float, pop: Float, body: Path, paths: NodPaths, palette: NodAvatarColors,
     asleep: Float, waiting: Float, thinking: Float, working: Float, done: Float, idle: Float,
 ) {
     val phase = t * (2 * PI / 3.6).toFloat()
@@ -163,8 +191,9 @@ private fun DrawScope.drawNod(
             scale(fit, fit, Offset.Zero)
             translate(-bounds.center.x, -bounds.center.y)
         }) {
-            drawPath(body, lerp(Color(0xFFFF91AC), Color(0xB3B9A4AA), asleep))
+            drawPath(body, lerp(palette.body, palette.asleep, asleep))
         }
+        val ink = palette.ink
 
         val height = (7 + 3 * waiting - 2 * working - 7 * (asleep + done + blink * idle)).coerceAtLeast(0f)
         fun eye(side: Float, path: Path) {
@@ -183,8 +212,8 @@ private fun DrawScope.drawNod(
         if (waiting > .1f) {
             drawCircle(ink, 7 * waiting, Offset(0f, 12f))
             val dot = Offset(35f, -35f)
-            drawCircle(Color.White, (13 + 2 * pulse) * waiting, dot)
-            drawCircle(alert, (10 + 2 * pulse) * waiting, dot)
+            drawCircle(palette.ring, (13 + 2 * pulse) * waiting, dot)
+            drawCircle(palette.alert, (10 + 2 * pulse) * waiting, dot)
         }
         if (asleep > .1f) {
             val z = paths.z.apply {
@@ -200,8 +229,8 @@ private fun DrawScope.drawNod(
             fun sparkle(at: Offset, radius: Float) {
                 rotate(12f, at) {
                     val r = radius * done
-                    drawLine(teal, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
-                    drawLine(teal, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
+                    drawLine(palette.spark, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
+                    drawLine(palette.spark, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
                 }
             }
             sparkle(Offset(-35f, -31f), 10f)

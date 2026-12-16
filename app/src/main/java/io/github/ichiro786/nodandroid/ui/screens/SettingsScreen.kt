@@ -10,24 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountBox
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Create
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Face
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.ShoppingCart
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,10 +28,10 @@ import io.github.ichiro786.nodandroid.data.TrustRepository
 import io.github.ichiro786.nodandroid.data.WorkRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.pairedLine
 import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.components.serverName
-import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
 /** Chip on rows whose setting exists only in Nod on the computer. */
 internal const val ComputerOnlyChip = "Computer only"
@@ -119,7 +102,7 @@ internal fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
@@ -132,40 +115,40 @@ internal fun SettingsScreen(
                         }
                     }
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
-                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", Icons.Outlined.Star, onOpenModels)
+                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", NodIcons.Model, onOpenModels)
                         SettingsDivider()
                         SettingsRow("Apps and channels", apps.value?.let(::appsSummary) ?: "Accounts, Telegram and WhatsApp",
-                            Icons.Outlined.Share, onOpenApps)
+                            NodIcons.Apps, onOpenApps)
                         SettingsDivider()
                         SettingsRow("Spending", spend.value?.let(::spendSummary) ?: "Model spending and limits",
-                            Icons.Outlined.ShoppingCart, onOpenSpending)
+                            NodIcons.Wallet, onOpenSpending)
                     }
                     SettingsBlock.Trust -> SettingsGroup("Trust") {
                         SettingsRow("Approval rules", rules.value?.let { rulesSummary(it.rules) } ?: "When Nod asks before acting",
-                            Icons.Outlined.CheckCircle) { onOpenTrust(TrustSegment.Rules) }
+                            NodIcons.Rules) { onOpenTrust(TrustSegment.Rules) }
                         SettingsDivider()
                         SettingsRow("Memory", memory.value?.let(::memorySummary) ?: "What Nod remembers about you",
-                            Icons.Outlined.Create) { onOpenTrust(TrustSegment.Memory) }
+                            NodIcons.Memory) { onOpenTrust(TrustSegment.Memory) }
                         SettingsDivider()
                         SettingsRow("Vault", vault.value?.let(::vaultSummary) ?: "Saved logins and cards",
-                            Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
+                            NodIcons.Lock) { onOpenTrust(TrustSegment.Vault) }
                     }
                     SettingsBlock.Phone -> SettingsGroup("This phone") {
                         SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
-                            Icons.Outlined.Notifications, onOpenNotifications)
+                            NodIcons.Bell, onOpenNotifications)
                         SettingsDivider()
                         SettingsRow("Quiet hours", phone.value?.let(::quietSummary) ?: "Delay proactive check-ins",
-                            Icons.Outlined.DateRange, { quietHours = true }.takeIf { phone.value != null && home.online })
+                            NodIcons.Moon, { quietHours = true }.takeIf { phone.value != null && home.online })
                         SettingsDivider()
                         SwitchRow(
                             "Dynamic color",
                             if (dynamicAvailable) "Use your wallpaper colors" else "Requires Android 12 or later",
-                            dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable, Icons.Outlined.Face,
+                            dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable, NodIcons.Palette,
                         )
                         SettingsDivider()
-                        SettingsRow("Theme", appearance.themeMode.name, Icons.Outlined.Refresh) { choosingTheme = true }
+                        SettingsRow("Theme", appearance.themeMode.name, NodIcons.Contrast) { choosingTheme = true }
                         SettingsDivider()
-                        SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
+                        SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = NodIcons.Phone)
                     }
                     SettingsBlock.More -> Text(
                         "More", Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() },
@@ -174,19 +157,19 @@ internal fun SettingsScreen(
                     SettingsBlock.General -> GeneralPreferences(companion, home.online, phone)
                     SettingsBlock.Voice -> SettingsGroup(null) {
                         SettingsRow("Voice & audio", speech.value?.let(::voiceSummary) ?: "Voice messages and spoken replies",
-                            Icons.Outlined.PlayArrow, onOpenVoice)
+                            NodIcons.Mic, onOpenVoice)
                     }
                     SettingsBlock.Skills -> SettingsGroup(null) {
                         SettingsRow("Skills", memory.value?.let(::skillsSummary) ?: "Learned and added skills",
-                            Icons.Outlined.Build, onOpenSkills)
+                            NodIcons.Bolt, onOpenSkills)
                     }
                     SettingsBlock.ComputerUse -> SettingsGroup(null) {
-                        SettingsInfoRow("Computer use", "App access, permissions and keep-out list", Icons.Outlined.AccountBox,
+                        SettingsInfoRow("Computer use", "App access, permissions and keep-out list", NodIcons.Monitor,
                             ComputerOnlyChip)
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
                     SettingsBlock.Server -> SettingsGroup("Server") {
-                        SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
+                        SettingsRow("Server address", home.origin.orEmpty(), NodIcons.Server, {
                             editing = !editing
                             address = home.origin.orEmpty()
                             repository.clearPairErrors()
@@ -216,11 +199,11 @@ internal fun SettingsScreen(
                         }
                         home.pairErrors.connection?.let { PairConnectionError(it) }
                         SettingsDivider()
-                        SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
+                        SettingsRowLayout("Disconnect", "Forget this server on this phone", NodIcons.Exit,
                             { disconnecting = true }.takeIf { !home.pairing }, chip = null, danger = true)
                     }
                     SettingsBlock.Feedback -> SettingsGroup(null) {
-                        SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
+                        SettingsRow("Feedback", "Report a problem or suggest an idea", NodIcons.Feedback, onFeedback)
                     }
                 }
             }
@@ -241,13 +224,9 @@ internal fun SettingsScreen(
         }
     }
     if (choosingTheme) {
-        ModalBottomSheet(
-            onDismissRequest = { choosingTheme = false },
-            shape = NodSheetShape,
-            containerColor = colors.surfaceContainer,
-        ) {
-            Column(Modifier.padding(horizontal = 24.dp).selectableGroup()) {
-                Text("Theme", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        NodSheet({ choosingTheme = false }) {
+            Column(Modifier.padding(horizontal = SheetInset).selectableGroup()) {
+                SheetTitle("Theme", Modifier.padding(bottom = 12.dp))
                 ThemeMode.entries.forEach { mode ->
                     val selected = appearance.themeMode == mode
                     Row(

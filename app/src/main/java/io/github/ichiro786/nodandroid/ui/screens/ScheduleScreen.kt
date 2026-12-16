@@ -91,7 +91,7 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
             }
             item { Text("Run history", style = MaterialTheme.typography.titleMedium) }
             if (history.error) item { WorkError("Couldn’t load run history.") { history.retry++ } }
-            if (first == null && !history.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (first == null && !history.error) item { LoadingRows() }
             if (first != null && rows.isEmpty()) item { Text("This schedule hasn’t run yet.") }
             items(rows, key = { it.id }) { run ->
                 Panel {
@@ -253,7 +253,7 @@ internal fun ScheduleIdeasSheet(home: Home, work: WorkRepository, close: () -> U
         WorkError("Couldn’t load ideas.".takeIf { data.error }) { data.retry++ }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ideas == null && !data.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (ideas == null && !data.error) item { LoadingRows() }
             if (ideas?.isEmpty() == true) item { Text("No schedule ideas to show.") }
             items(ideas.orEmpty()) { idea ->
                 Panel {

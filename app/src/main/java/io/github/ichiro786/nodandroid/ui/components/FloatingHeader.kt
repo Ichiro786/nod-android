@@ -110,7 +110,7 @@ internal fun FloatingHeader(
             ) {
                 Box(
                     modifier = Modifier.size(34.dp)
-                        .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                        .background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(initial, style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)

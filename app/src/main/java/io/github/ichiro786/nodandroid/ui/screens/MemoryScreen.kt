@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +126,7 @@ internal fun MemoryScreen(
         }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                SettingsRow("Skills", "Learned procedures and skills you added", Icons.Default.Info, openSkills)
+                SettingsRow("Skills", "Learned procedures and skills you added", NodIcons.Bolt, openSkills)
             }
         }
         usageLink(openActivity)

@@ -45,6 +45,7 @@ import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
+import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawerSheet
 import io.github.ichiro786.nodandroid.ui.components.SettingsHeader
 import io.github.ichiro786.nodandroid.ui.components.serverInitial
@@ -452,7 +453,7 @@ internal fun NodApp(
             if (!settingsChrome && !inModels && !inTask) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
-                needsYou = home.needsYou,
+                badges = navBadges(home, selected),
                 onSelectTab = ::switchTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

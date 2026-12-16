@@ -28,7 +28,7 @@ internal fun PreparedScreen(
         item {
             Text("Prepared work", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
             WorkError("Couldn’t load this prepared work.".takeIf { read.error }) { read.retry++ }
-            if (data == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (data == null && !read.error) LoadingRows()
         }
         if (data != null) {
             item {

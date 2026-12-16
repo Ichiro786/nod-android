@@ -9,10 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBox
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.BelowPadding
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodSegments
 import io.github.ichiro786.nodandroid.ui.fadeThroughEnter
 import io.github.ichiro786.nodandroid.ui.fadeThroughExit
@@ -101,7 +98,7 @@ internal fun TrustHeading(title: String) {
 internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
     item {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            SettingsRow("Usage and limits", "Model spending and activity", Icons.Default.Info, openActivity)
+            SettingsRow("Usage and limits", "Model spending and activity", NodIcons.Chart, openActivity)
         }
     }
 }
@@ -109,7 +106,7 @@ internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
 @Composable
 internal fun <T> TrustReadStatus(read: WorkRead<T>, error: String) {
     if (read.error) WorkError(error) { read.retry++ }
-    else if (read.value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (read.value == null) LoadingRows()
 }
 
 @Composable
@@ -159,7 +156,7 @@ private fun VaultScreen(
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(60.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, null, tint = colors.onTertiary)
+                        Icon(NodIcons.Lock, null, tint = colors.onTertiary)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
@@ -192,7 +189,7 @@ private fun VaultScreen(
                             else -> entry.origin.orEmpty().ifBlank { "Saved login" }
                         }
                         SettingsRow(entry.displayTitle, detail,
-                            if (entry.kind == "card") Icons.Default.AccountBox else Icons.Default.Lock)
+                            if (entry.kind == "card") NodIcons.Card else NodIcons.Key)
                     }
                 }
             }

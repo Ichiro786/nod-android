@@ -36,7 +36,7 @@ internal fun FeedbackSheet(repository: CompanionRepository, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkError(action.error)
             WorkError("Couldn’t check feedback availability.".takeIf { context.error }) { context.retry++ }
-            if (settings == null && !context.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (settings == null && !context.error) LoadingRows(rows = 2)
             if (settings?.enabled == false) Text("Feedback delivery is unavailable on this server.")
             if (settings?.enabled == true) {
                 settings.recipient?.let { Text("Send to $it", style = MaterialTheme.typography.bodyMedium) }

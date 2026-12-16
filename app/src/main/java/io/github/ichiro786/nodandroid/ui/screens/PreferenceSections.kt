@@ -4,20 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Create
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.serialization.json.*
@@ -35,15 +27,15 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
     SettingsGroup("General") {
         WorkError(action.error)
         WorkError("Couldn’t load regional preferences.".takeIf { read.error }) { read.retry++ }
-        if (saved == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (saved == null && !read.error) LoadingRows(rows = 3)
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SettingsRow("Region", saved.locale ?: "Automatic", Icons.Outlined.Place, { editor = "Region" }.takeIf { canEdit })
+            SettingsRow("Region", saved.locale ?: "Automatic", NodIcons.Flag, { editor = "Region" }.takeIf { canEdit })
             SettingsDivider()
-            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, Icons.Outlined.DateRange,
+            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, NodIcons.Clock,
                 { editor = "Clock" }.takeIf { canEdit })
             SettingsDivider()
-            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", Icons.Outlined.LocationOn,
+            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", NodIcons.Globe,
                 { editor = "Time zone" }.takeIf { canEdit })
         }
     }
@@ -100,11 +92,11 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
     }
     SettingsGroup("Check-ins") {
         SettingsRow("Phone alerts", "Check-ins appear in Chat while connected. Use Telegram for alerts while this app is closed.",
-            Icons.Outlined.Notifications, openAlerts)
+            NodIcons.Bell, openAlerts)
         SettingsDivider()
         WorkError(action.error)
         WorkError("Couldn’t load notification preferences.".takeIf { read.error }) { read.retry++ }
-        if (saved == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (saved == null && !read.error) LoadingRows(rows = 3)
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
             SwitchRow("Automatic preparation", "Nod can prepare work before you ask.", !saved.proactivePaused,
@@ -114,10 +106,10 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
                 { enabled -> save(buildJsonObject { put("quietHoursEnabled", enabled) }) }, canEdit)
             SettingsDivider()
             SettingsRow("Quiet hours schedule", "${saved.quietStart}–${saved.quietEnd} · ${saved.timeZone ?: "UTC"}",
-                Icons.Outlined.DateRange, { editor = "Quiet hours schedule" }.takeIf { canEdit })
+                NodIcons.Moon, { editor = "Quiet hours schedule" }.takeIf { canEdit })
             SettingsDivider()
             SettingsRow("Notification instructions", if (saved.notificationRule.isBlank()) "Choose what Nod should bring to you." else "Custom instructions",
-                Icons.Outlined.Create, { editor = "Notification instructions" }.takeIf { canEdit })
+                NodIcons.Pencil, { editor = "Notification instructions" }.takeIf { canEdit })
         }
     }
     val current = saved ?: return
@@ -189,7 +181,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
         SettingsGroup("Privacy & data") {
             WorkError(action.error)
             WorkError("Couldn’t load account preferences.".takeIf { read.error }) { read.retry++ }
-            if (read.value == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (read.value == null && !read.error) LoadingRows(rows = 2)
             read.value?.let { account ->
                 val canEdit = online && !read.error && !action.busy
                 SwitchRow("Share usage data", "Share product usage with Nod.", account.settings.usageData,
@@ -201,16 +193,16 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
                         canEdit && (account.capabilities.traces || account.settings.traces))
                     SettingsDivider()
                 }
-                SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", Icons.Outlined.Info) {
+                SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", NodIcons.Document) {
                     privacy = true
                 }
                 SettingsDivider()
-                SettingsInfoRow("Local files and remove all data", "", Icons.Outlined.Delete, ComputerOnlyChip)
+                SettingsInfoRow("Local files and remove all data", "", NodIcons.Trash, ComputerOnlyChip)
             }
         }
         read.value?.let { account ->
             SettingsGroup("Other Nod clients") {
-                SettingsRow("Nod account theme", account.settings.theme.replaceFirstChar { it.uppercase() }, Icons.Outlined.Refresh,
+                SettingsRow("Nod account theme", account.settings.theme.replaceFirstChar { it.uppercase() }, NodIcons.Contrast,
                     { theme = true }.takeIf { online && !read.error && !action.busy })
             }
         }
@@ -218,7 +210,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
     if (privacy) WorkSheet("Privacy notice", { privacy = false }) {
         val notice = workRead(repository, online) { repository.privacy() }
         WorkError("Couldn’t load the privacy notice.".takeIf { notice.error }) { notice.retry++ }
-        if (notice.value == null && !notice.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (notice.value == null && !notice.error) LoadingRows(rows = 2)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             notice.value?.let { Text(it.content ?: "This server has no published privacy notice.") }
             TextButton({ privacy = false }) { Text("Close") }

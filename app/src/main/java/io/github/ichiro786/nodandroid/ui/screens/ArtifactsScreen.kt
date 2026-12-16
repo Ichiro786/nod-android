@@ -70,7 +70,7 @@ internal fun ArtifactsScreen(
                 OutlinedButton({ filter = true }) { Text(type?.let { artifactTypes[it] } ?: "All file types") }
                 WorkError(if (page.error) "Couldn’t load artifacts." else null) { page.retry++ }
                 WorkError(paging.error)
-                if (page.value == null && !page.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (page.value == null && !page.error) LoadingRows()
                 if (page.value?.artifacts?.isEmpty() == true) {
                     Text(if (search.isEmpty() && type == null) "Artifacts Nod creates will appear here." else "No matching artifacts.")
                 }
@@ -142,7 +142,7 @@ private fun ArtifactDetail(
     ConnectionForm(entry.title, { if (!save.busy) close() }) {
         WorkError(if (versions.error) "Couldn’t load versions. Showing the version from the library." else null) { versions.retry++ }
         WorkError(save.error)
-        if (versions.value == null && !versions.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (versions.value == null && !versions.error) LoadingRows(rows = 2)
         if (versions.value.orEmpty().size > 1) {
             var expanded by remember { mutableStateOf(false) }
             Box {
@@ -264,7 +264,7 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
     val bytes = original.value
     WorkError(if (original.error) "Couldn’t load the preview." else null) { original.retry++ }
     if (bytes == null) {
-        if (!original.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!original.error) LoadingRows(rows = 0)
         return
     }
     val preview = workRead(file.id to page, bytes) {
@@ -302,7 +302,7 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
                 TextButton({ page++ }, enabled = page + 1 < result.pageCount) { Text("Next") }
             }
         }
-        null -> if (!preview.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        null -> if (!preview.error) LoadingRows(rows = 0)
     }
 }
 

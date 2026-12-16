@@ -146,7 +146,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
             qrError -> "Couldn’t check pairing. Nod will retry while this screen is open."
             else -> null
         })
-        if (status.value == null && !status.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.value == null && !status.error) LoadingRows(rows = 2)
         if (status.value?.ready == false && summary?.managed != true) Text("Channel setup requires a secure key store on your Nod server.")
         if (summary?.managed == true) {
             Panel {

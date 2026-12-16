@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -138,7 +139,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             if (trust.error) item { WorkError("Couldn’t load spending and the trust statement.") { trust.retry++ } }
             if (vault.error && includeVault) item { WorkError("Couldn’t load sign-ins and card uses.") { vault.retry++ } }
             if (action.error != null) item { WorkError(action.error) }
-            if (view == null && !trust.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (view == null && !trust.error) item { LoadingRows() }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ActivityFilter.entries) { item ->
@@ -264,7 +265,7 @@ private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(colors.tertiaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.List, null, tint = colors.onTertiaryContainer, modifier = Modifier.size(20.dp))
+                Icon(NodIcons.Receipt, null, tint = colors.onTertiaryContainer, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(entry.actions.singleOrNull()?.label ?: entry.title, style = MaterialTheme.typography.bodyLarge)
@@ -295,7 +296,7 @@ internal fun VaultRow(use: VaultUse, home: Home) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).background(colors.secondaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-            Icon(if (use.filter == ActivityFilter.Cards) Icons.Default.AccountBox else Icons.Default.Lock,
+            Icon(if (use.filter == ActivityFilter.Cards) NodIcons.Card else NodIcons.Key,
                 null, tint = colors.onSecondaryContainer, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -353,7 +354,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
                 }
             }
             if (data.error) item { WorkError("Couldn’t load statement steps.") { data.retry++ } }
-            if (first == null && !data.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (first == null && !data.error) item { LoadingRows() }
             if (first?.steps?.isEmpty() == true) item { Text("No steps recorded for this activity.") }
             items(steps) { step ->
                 var expanded by remember { mutableStateOf(false) }

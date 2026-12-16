@@ -51,7 +51,7 @@ internal fun TaskDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (record.error) item { WorkError("Couldn’t load task details.") { record.retry++ } }
                 if (action.error != null) item { WorkError(action.error) }
-                if (task == null && !record.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (task == null && !record.error) item { LoadingRows() }
                 if (task != null) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,7 +174,7 @@ internal fun TaskDetailScreen(
                         { save(it) }, {}, botChoice = task?.model, taskPicker = true)
                 }
                 modelState.error != null -> WorkError(modelState.error, models::load)
-                else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> LoadingRows(rows = 2)
             }
         }
         "Commands" -> WorkSheet("Workspace commands", { sheet = null }) {
@@ -185,7 +185,7 @@ internal fun TaskDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         commands.value?.commands?.isEmpty() == true -> item { Text("No commands recorded.") }
-                        commands.value == null && !commands.error -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        commands.value == null && !commands.error -> item { LoadingRows() }
                         else -> items(commands.value?.commands.orEmpty().asReversed(), key = { it.id }) { command ->
                             Panel {
                                 Caption(command.command)

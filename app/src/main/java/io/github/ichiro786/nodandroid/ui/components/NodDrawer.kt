@@ -14,12 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -123,10 +119,10 @@ internal fun NodDrawerSheet(
             @Composable fun item(label: String, icon: ImageVector, onClick: () -> Unit) =
                 NavigationDrawerItem(label = { Text(label) }, selected = false, onClick = onClick,
                     icon = { Icon(icon, null) }, modifier = itemPadding)
-            item("Search chat", Icons.Default.Search, onSearch)
-            item("Apps and channels", Icons.Default.Build) { onOpen(DrawerPlace.Apps) }
-            item("Artifacts", Icons.AutoMirrored.Filled.List) { onOpen(DrawerPlace.Artifacts) }
-            item("Settings", Icons.Default.Settings) { onOpen(DrawerPlace.Settings) }
+            item("Search chat", NodIcons.Search, onSearch)
+            item("Apps and channels", NodIcons.Apps) { onOpen(DrawerPlace.Apps) }
+            item("Artifacts", NodIcons.Document) { onOpen(DrawerPlace.Artifacts) }
+            item("Settings", NodIcons.Sliders) { onOpen(DrawerPlace.Settings) }
         }
     }
 }
@@ -143,7 +139,7 @@ private fun ChatInitial(initial: String, status: ChatStatus, active: Boolean) {
     Box(Modifier.size(36.dp).semantics { stateDescription = description }) {
         Box(
             Modifier.size(32.dp).align(Alignment.Center)
-                .background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape())
+                .background(colors.primaryContainer, MaterialShapes.Sunny.toShape())
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
