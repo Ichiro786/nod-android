@@ -211,7 +211,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 val text = if (entry.streaming) streamingText(message.streamId.orEmpty(), repository.replies)
                                     else message.replyText
                                 if (text.isNotBlank()) ReplyText(text, links)
-                                if (card != null) Presentation(card, repository)
+                                if (card != null) Presentation(card, repository, links)
                                 ChatAttachments(message.attachments, repository, audio, open)
                                 if (text.isBlank() && card == null && message.answerChoices == null &&
                                     message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
