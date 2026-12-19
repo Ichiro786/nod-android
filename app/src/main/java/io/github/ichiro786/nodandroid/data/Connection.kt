@@ -39,11 +39,13 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 
 private val Context.pairingStore by preferencesDataStore("pairing")
+private val signInKey = stringPreferencesKey("modelSignIn")
+private val summaryKey = stringPreferencesKey("workSummary")
 private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
 
-internal class PairingStore(context: Context) {
+internal class PairingStore(private val context: Context) {
     private val store = context.pairingStore
 
     private fun key(): SecretKey {
@@ -68,6 +70,7 @@ internal class PairingStore(context: Context) {
     }
 
     suspend fun save(pair: Pairing?, newPairing: Boolean) = withContext(Dispatchers.IO) {
+        PhoneAlerts(context).clear()
         if (pair == null) {
             store.edit { it.clear() }
         } else {
@@ -76,10 +79,60 @@ internal class PairingStore(context: Context) {
             check(cipher.iv.size == 12)
             val ciphertext = cipher.iv + cipher.doFinal((pair.origin + "\n" + pair.token).encodeToByteArray())
             store.edit {
+                it.remove(summaryKey)
+                it.remove(signInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
                 if (newPairing) it[setupKey] = PhoneSetup.Model.name
             }
         }
+    }
+
+    suspend fun summary(): WorkSummary? = withContext(Dispatchers.IO) {
+        val preferences = store.data.first()
+        val pairing = preferences[encrypted] ?: return@withContext null
+        val saved = preferences[summaryKey] ?: return@withContext null
+        val bytes = Base64.decode(saved, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+        cipher.updateAAD("workSummary:$pairing".encodeToByteArray())
+        wire.decodeFromString<WorkSummary>(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+    }
+
+    suspend fun saveSummary(summary: WorkSummary) = withContext(Dispatchers.IO) {
+        val pairing = store.data.first()[encrypted] ?: return@withContext
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        check(cipher.iv.size == 12)
+        cipher.updateAAD("workSummary:$pairing".encodeToByteArray())
+        val bytes = cipher.iv + cipher.doFinal(wire.encodeToString(WorkSummary.serializer(), summary).encodeToByteArray())
+        store.edit { if (it[encrypted] == pairing) it[summaryKey] = Base64.encodeToString(bytes, Base64.NO_WRAP) }
+    }
+
+    suspend fun saveSignIn(value: String?) = withContext(Dispatchers.IO) {
+        val pairing = store.data.first()[encrypted] ?: return@withContext
+        val encoded = value?.let {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            check(cipher.iv.size == 12)
+            cipher.updateAAD("modelSignIn:$pairing".encodeToByteArray())
+            Base64.encodeToString(cipher.iv + cipher.doFinal(it.encodeToByteArray()), Base64.NO_WRAP)
+        }
+        store.edit {
+            if (it[encrypted] == pairing) {
+                if (encoded == null) it.remove(signInKey) else it[signInKey] = encoded
+            }
+        }
+        Unit
+    }
+
+    suspend fun signIn(): String? = withContext(Dispatchers.IO) {
+        val prefs = store.data.first()
+        val pairing = prefs[encrypted] ?: return@withContext null
+        val bytes = Base64.decode(prefs[signInKey] ?: return@withContext null, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+        cipher.updateAAD("modelSignIn:$pairing".encodeToByteArray())
+        cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 
     suspend fun saveSetup(stage: PhoneSetup) {

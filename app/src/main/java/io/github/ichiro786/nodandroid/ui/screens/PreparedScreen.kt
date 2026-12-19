@@ -28,7 +28,7 @@ internal fun PreparedScreen(
         item {
             Text("Prepared work", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
             WorkError("Couldn’t load this prepared work.".takeIf { read.error }) { read.retry++ }
-            if (data == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (data == null && !read.error) WorkLoading()
         }
         if (data != null) {
             item {
@@ -36,8 +36,8 @@ internal fun PreparedScreen(
                     Text(home.workText(data.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                     Text("Updated ${local(data.updatedAt)}", style = MaterialTheme.typography.bodyMedium)
                     when (data.state) {
-                        "resolved" -> Text("Resolved")
-                        "dismissed" -> Text("Dismissed")
+                        "resolved" -> StatusPill("Resolved")
+                        "dismissed" -> StatusPill("Dismissed")
                     }
                     SelectionContainer { Text(home.workText(data.draft)) }
                 }
@@ -56,7 +56,7 @@ internal fun PreparedScreen(
                         val url = source.url?.takeIf { httpsAddress(it) != null && repository.safeInput(it) &&
                             home.verification.isEmpty() && !sensitive.containsMatchIn(it) }
                         if (url == null) Text(home.workText(source.label))
-                        else TextButton({
+                        else FilledTonalButton({
                             if (!openModelLink(context, url)) links.error = "Couldn’t open this source."
                         }) { Text(home.workText(source.label)) }
                     }

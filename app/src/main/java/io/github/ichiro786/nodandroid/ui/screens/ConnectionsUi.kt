@@ -51,13 +51,13 @@ internal fun ProtectConnectionForm() {
 @Composable
 internal fun ConnectionMark(label: String, channel: Boolean = false, accent: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(44.dp).background(
+    Box(Modifier.size(40.dp).background(
         when {
             channel -> colors.surfaceContainerHigh
             accent -> colors.tertiaryContainer
             else -> colors.secondaryContainer
         },
-        if (channel) CircleShape else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
+        if (channel) MaterialShapes.Cookie9Sided.toShape() else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
     ), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = when {
             channel -> colors.onSurface

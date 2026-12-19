@@ -7,7 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -51,7 +51,7 @@ internal fun MemoryScreen(
         }
     }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
         trustHeading(segment, choose)
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -77,7 +77,7 @@ internal fun MemoryScreen(
                 (area == null || it.area == area) && it.text.contains(query.trim(), ignoreCase = true)
             } else emptyList()
             if (notes.isEmpty() && archive.isEmpty()) item {
-                Panel { Text(if (query.isBlank() && stage == null && area == null) "No notes yet" else "No matching notes") }
+                EmptyPanel(if (query.isBlank() && stage == null && area == null) "No notes yet" else "No matching notes")
             }
             memoryAreas.forEach { (key, title) ->
                 val active = notes.filter { it.area == key }
@@ -85,7 +85,7 @@ internal fun MemoryScreen(
                 if (active.isNotEmpty() || inactive.isNotEmpty()) item {
                     Text(title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
                 }
-                items(active, key = { it.path }) { note ->
+                itemsIndexed(active, key = { _, item -> item.path }) { index, note ->
                     val source = when {
                         note.learnedFrom == "email" -> "Learned from sent messages"
                         note.sources.firstOrNull()?.channel == "telegram" -> "From Telegram"
@@ -94,10 +94,10 @@ internal fun MemoryScreen(
                         else -> memoryStages[note.status] ?: "Memory note"
                     }
                     TrustCard(note.text, "$source · ${local(note.updated)}",
-                        Icons.Default.Edit, "Edit note") { editing = note }
+                        Icons.Default.Edit, "Edit note", groupShape(index, active.size)) { editing = note }
                 }
-                items(inactive, key = { "${it.path}/${it.archived}" }) { note ->
-                    TrustCard(note.text, "Let go · ${local(note.archived)}", Icons.Default.Info, "Review note") { archived = note }
+                itemsIndexed(inactive, key = { _, item -> "${item.path}/${item.archived}" }) { index, note ->
+                    TrustCard(note.text, "Let go · ${local(note.archived)}", Icons.Default.Info, "Review note", groupShape(index, inactive.size)) { archived = note }
                 }
             }
             item {
@@ -121,7 +121,7 @@ internal fun MemoryScreen(
                         }
                     }
                     Text("With sensitive topics off, Nod remembers them when you ask.", style = MaterialTheme.typography.bodySmall)
-                    TextButton({ read.retry++ }, enabled = online && !action.busy) { Text("Refresh memory") }
+                    FilledTonalButton({ read.retry++ }, enabled = online && !action.busy) { Text("Refresh memory") }
                 }
             }
         }
@@ -176,9 +176,9 @@ internal fun <T> TrustPicker(label: String, choices: List<Pair<T, String>>, choo
 @Composable
 internal fun TrustCard(
     title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String, open: () -> Unit,
+    description: String, shape: androidx.compose.ui.graphics.Shape = groupShape(0, 1), open: () -> Unit,
 ) {
-    Surface(onClick = open, shape = MaterialTheme.shapes.extraLarge,
+    Surface(onClick = open, shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +186,7 @@ internal fun TrustCard(
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(icon, description, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            WorkBadge(icon, description)
         }
     }
 }
@@ -235,7 +235,7 @@ private fun NoteEditor(
             OutlinedButton({
                 action.perform("Couldn’t archive this note.") { updated(trust.archiveNote(note)); close() }
             }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Let go") }
-            TextButton({ forgetting = true }, enabled = enabled) { Text("Forget permanently") }
+            OutlinedButton({ forgetting = true }, enabled = enabled) { Text("Forget permanently") }
         }
     }
     if (forgetting && note != null) {
@@ -265,7 +265,7 @@ private fun ArchivedNoteSheet(
         Button({
             if (note.reason == "superseded") confirming = true else change(true)
         }, Modifier.fillMaxWidth(), enabled = online && !action.busy) { Text("Restore note") }
-        TextButton({ confirming = false }, enabled = online && !action.busy) { Text("Forget permanently") }
+        FilledTonalButton({ confirming = false }, enabled = online && !action.busy) { Text("Forget permanently") }
     }
     confirming?.let { restore ->
         TrustConfirm(
@@ -314,7 +314,7 @@ private fun NoteImport(trust: TrustRepository, online: Boolean, close: () -> Uni
             Text("Imported notes are confirmed. Dates and source history stay in the export.")
             notes.take(20).forEach { Text("${memoryAreas[it.area]} · ${it.text}") }
             if (notes.size > 20) Text("Showing the first 20 notes.", style = MaterialTheme.typography.bodySmall)
-            TextButton({ reviewed = null }, enabled = !action.busy) { Text("Edit source") }
+            FilledTonalButton({ reviewed = null }, enabled = !action.busy) { Text("Edit source") }
             Button({
                 action.perform("Couldn’t import notes. Check the connection or try a smaller batch.") {
                     imported(trust.importNotes(notes))

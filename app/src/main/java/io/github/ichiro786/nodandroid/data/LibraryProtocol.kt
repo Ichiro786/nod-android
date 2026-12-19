@@ -91,13 +91,14 @@ internal data class AppSetupLink(
     val hash: String, val available: Boolean? = null, val pairingConfirmed: Boolean = false, val error: String? = null,
 )
 
-@Serializable internal data class AppLaunch(val url: String? = null, val ok: Boolean = false)
+@Serializable internal data class AppLaunch(val attempt: String? = null, val url: String? = null, val ok: Boolean = false)
 @Serializable internal data class McpProposal(val id: String)
 
 internal data class AppSignIn(val name: String, val url: String, val proposal: String?, val opened: Boolean = false)
 
 @Serializable
 internal data class Discovery(
+    val oauthError: String? = null,
     val name: String,
     val paths: List<DiscoveryPath> = emptyList(),
     val needsAddress: Boolean = false,

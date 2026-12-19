@@ -37,26 +37,24 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
         item {
             WorkError(action.error)
             WorkError("Couldn’t load voice settings.".takeIf { read.error }) { read.retry++ }
-            if (settings == null && !read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (settings == null && !read.error) WorkLoading()
         }
         if (settings != null) item {
             val canEdit = online && !read.error && !action.busy
             SettingsGroup("Audio in Chat") {
                 SettingsRow("Microphone", if (settings.transcription) "Tap the microphone in Chat to record."
                     else "Nod needs a transcription provider for voice messages.", Icons.Default.Info)
-                SettingsDivider()
                 val voice = settings.voices.find { it.id == settings.speechVoice }
                 SettingsRow("Voice", voice?.name ?: if (settings.speechVoice == null) "Automatic"
                     else "Saved voice is unavailable", Icons.Default.Settings,
                     { editor = "Voice" }.takeIf { canEdit && settings.voices.isNotEmpty() })
-                SettingsDivider()
                 SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", Icons.Default.Settings,
                     { editor = "Spoken replies" }.takeIf { canEdit })
             }
             if (!settings.synthesis) {
                 Panel(Modifier.padding(top = 12.dp)) {
                     Text("Spoken replies need a voice provider on your Nod server.")
-                    TextButton(openModels) { Text("Open Models") }
+                    FilledTonalButton(openModels) { Text("Open Models") }
                 }
             }
             settings.voicesError?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
@@ -74,13 +72,13 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
                 WorkError(action.error)
                 if (title == "Spoken replies") {
                     replyModes.forEach { (value, label) ->
-                        TextButton({ save("speechReply", value) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
+                        FilledTonalButton({ save("speechReply", value) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
                             Text(if (settings.speechReply == value) "$label · selected" else label)
                         }
                     }
                     Text("Play a spoken reply in Chat when an audio recording is attached.", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    TextButton({ audio.stop(); save("speechVoice", null) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
+                    FilledTonalButton({ audio.stop(); save("speechVoice", null) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
                         Text(if (settings.speechVoice == null) "Automatic · selected" else "Automatic")
                     }
                     settings.voices.forEach { voice ->
@@ -88,19 +86,19 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
                             Text(voice.name, style = MaterialTheme.typography.titleMedium)
                             Text(listOf(voice.engine, voice.description).filter { it.isNotBlank() }.joinToString(" · "))
                             if (audio.errorFor == voice.id) WorkError("Couldn’t play this voice preview.")
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton({ audio.stop(); save("speechVoice", voice.id) }, enabled = online && !action.busy &&
+                            WorkActions {
+                                FilledTonalButton({ audio.stop(); save("speechVoice", voice.id) }, enabled = online && !action.busy &&
                                     settings.speechVoice != voice.id) {
                                     Text(if (settings.speechVoice == voice.id) "Selected" else "Choose")
                                 }
-                                TextButton({ audio.toggle(voice.id) { repository.preview(voice.id) } }, enabled = online && !action.busy) {
+                                FilledTonalButton({ audio.toggle(voice.id) { repository.preview(voice.id) } }, enabled = online && !action.busy) {
                                     Text(if (audio.active == voice.id) "Stop preview" else "Preview")
                                 }
                             }
                         }
                     }
                 }
-                TextButton({ audio.stop(); editor = null }, enabled = !action.busy) { Text("Close") }
+                FilledTonalButton({ audio.stop(); editor = null }, enabled = !action.busy) { Text("Close") }
             }
         }
     }

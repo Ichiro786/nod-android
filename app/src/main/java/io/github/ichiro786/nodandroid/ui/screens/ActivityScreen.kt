@@ -138,7 +138,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             if (trust.error) item { WorkError("Couldn’t load spending and the trust statement.") { trust.retry++ } }
             if (vault.error && includeVault) item { WorkError("Couldn’t load sign-ins and card uses.") { vault.retry++ } }
             if (action.error != null) item { WorkError(action.error) }
-            if (view == null && !trust.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (view == null && !trust.error) item { WorkLoading() }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ActivityFilter.entries) { item ->
@@ -160,7 +160,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                 }
             }
             if (records.isEmpty() && (!includeLedger || view != null) && (!includeVault || vault.value != null)) item {
-                Panel { Text("No activity matches this filter.") }
+                EmptyPanel("No activity matches this filter.")
             }
             records.groupBy { instant(it.at)?.atZone(zone)?.toLocalDate() }.forEach { (day, rows) ->
                 item {
@@ -178,7 +178,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                 }
             }
             if ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null)) item {
-                TextButton({
+                FilledTonalButton({
                     action.perform("Couldn’t load earlier activity.") {
                         if (includeLedger && ledgerCursor != null) {
                             val page = work.statements(ledgerCursor)
@@ -253,7 +253,7 @@ private fun SpendCard(view: TrustView, enabled: Boolean, edit: () -> Unit) {
         }
         if (view.month.planUsage || view.month.unpriced) Text("Some usage has no recorded API cost.",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        TextButton(edit, enabled = enabled) { Text("Spending limits") }
+        FilledTonalButton(edit, enabled = enabled) { Text("Spending limits") }
     }
 }
 
@@ -353,7 +353,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
                 }
             }
             if (data.error) item { WorkError("Couldn’t load statement steps.") { data.retry++ } }
-            if (first == null && !data.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (first == null && !data.error) item { WorkLoading() }
             if (first?.steps?.isEmpty() == true) item { Text("No steps recorded for this activity.") }
             items(steps) { step ->
                 var expanded by remember { mutableStateOf(false) }
@@ -386,7 +386,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
             }
             if (steps.size < (first?.total ?: 0)) item {
                 WorkError(action.error)
-                TextButton({
+                FilledTonalButton({
                     action.perform("Couldn’t load more steps.") {
                         more = more + work.steps(entry.id, steps.size).steps
                     }

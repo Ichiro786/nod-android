@@ -37,6 +37,7 @@ internal fun TaskDetailScreen(
     val colors = MaterialTheme.colorScheme
     val haze = rememberHazeState()
     val blocked = task?.let { home.workText(it.title) == desktop } ?: true
+    var draft by remember(id) { mutableStateOf<ScheduleDraft?>(null) }
     val enabled = home.online && !action.busy
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
@@ -47,7 +48,7 @@ internal fun TaskDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (record.error) item { WorkError("Couldn’t load task details.") { record.retry++ } }
                 if (action.error != null) item { WorkError(action.error) }
-                if (task == null && !record.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (task == null && !record.error) item { WorkLoading() }
                 if (task != null) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,18 +98,26 @@ internal fun TaskDetailScreen(
                     }
                     item {
                         Panel {
+                            if (task.status == "done" && !blocked) FilledTonalButton({
+                                action.perform("Couldn’t prepare schedule.") {
+                                    val result = work.draft(id)
+                                    require(repository.safeInput(result.title) && repository.safeInput(result.prompt))
+                                    require(home.workText(result.title) != desktop && home.workText(result.prompt) != desktop)
+                                    draft = result
+                                }
+                            }, enabled = enabled) { Text("Schedule this task") }
                             if (task.work != null) {
                                 val choice = task.model ?: task.scheduleModel
                                 Text(modelState.snapshot?.describe(choice) ?: choice?.modelId ?: "Default model",
                                     style = MaterialTheme.typography.titleMedium)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton({ title = task.title; sheet = "Rename" }, enabled = enabled && !blocked) { Text("Rename") }
-                                if (task.work != null) TextButton({
+                            WorkActions {
+                                FilledTonalButton({ title = task.title; sheet = "Rename" }, enabled = enabled && !blocked) { Text("Rename") }
+                                if (task.work != null) FilledTonalButton({
                                     if (modelState.snapshot == null) models.load()
                                     sheet = "Model"
                                 }, enabled = enabled && !blocked) { Text("Change model") }
-                                TextButton({ sheet = "Commands" }, enabled = !blocked) { Text("Commands") }
+                                FilledTonalButton({ sheet = "Commands" }, enabled = !blocked) { Text("Commands") }
                             }
                         }
                     }
@@ -129,10 +138,10 @@ internal fun TaskDetailScreen(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canStop) {
                     Box(Modifier.frosted(haze, CircleShape)) {
-                        TextButton({ stop = true }, enabled = enabled) { Text("Stop", color = colors.error) }
+                        OutlinedButton({ stop = true }, enabled = enabled) { Text("Stop", color = colors.error) }
                     }
                 }
-                Button({ prefill("About “${task.title}”: ") }, Modifier.weight(1f).heightIn(min = 54.dp),
+                Button({ prefill("About “${task.title}”: ") }, Modifier.weight(1f).heightIn(min = 56.dp),
                     enabled = home.canSend && !blocked && repository.safeInput(task.title)) {
                     Icon(Icons.Default.Send, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -149,6 +158,7 @@ internal fun TaskDetailScreen(
         }, enabled = enabled && canStop) { Text("Stop task") } },
         dismissButton = { TextButton({ stop = false }, enabled = !action.busy) { Text("Cancel") } },
     )
+    draft?.let { ScheduleEditor(null, home, repository, work, it) { draft = null } }
     when (sheet) {
         "Rename" -> WorkSheet("Rename task", { if (!action.busy) sheet = null }) {
             WorkField(title, { title = it }, "Task name", !action.busy)
@@ -165,12 +175,12 @@ internal fun TaskDetailScreen(
             WorkError(action.error)
             when {
                 snapshot != null -> {
-                    TextButton({ save(null) }, enabled = enabled && task?.model != null) { Text("Use default model") }
+                    FilledTonalButton({ save(null) }, enabled = enabled && task?.model != null) { Text("Use default model") }
                     ModelPicker(snapshot, ModelTarget.Chat, Modifier.heightIn(max = 540.dp), null, enabled,
                         { save(it) }, {}, botChoice = task?.model, taskPicker = true)
                 }
                 modelState.error != null -> WorkError(modelState.error, models::load)
-                else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> WorkLoading()
             }
         }
         "Commands" -> WorkSheet("Workspace commands", { sheet = null }) {
@@ -181,7 +191,7 @@ internal fun TaskDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         commands.value?.commands?.isEmpty() == true -> item { Text("No commands recorded.") }
-                        commands.value == null && !commands.error -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        commands.value == null && !commands.error -> item { WorkLoading() }
                         else -> items(commands.value?.commands.orEmpty().asReversed(), key = { it.id }) { command ->
                             Panel {
                                 Caption(home.workText(command.command))

@@ -29,25 +29,35 @@ import dev.chrisbanes.haze.hazeEffect
 import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape): Modifier {
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val hairline = Color.White.copy(alpha = if (LocalNodDarkTheme.current) 0.08f else 0.80f)
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalNodDarkTheme.current
+    val oled = dark && colors.surface == Color.Black
+    val surface = when {
+        oled -> Color(0xFF141414)
+        dark -> colors.surfaceContainer
+        else -> colors.surfaceContainerLow
+    }
+    val tint = if (oled) .78f else if (dark) .66f else .60f
+    val fallback = if (oled) .90f else if (dark) .86f else .82f
+    val hairline = Color.White.copy(alpha = if (oled) .12f else if (dark) .08f else .80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31) {
         Modifier.hazeEffect(hazeState) {
             backgroundColor = surface
-            tints = listOf(HazeTint(surface.copy(alpha = 0.60f)))
-            fallbackTint = HazeTint(surface.copy(alpha = 0.82f))
+            tints = listOf(HazeTint(surface.copy(alpha = tint)))
+            fallbackTint = HazeTint(surface.copy(alpha = fallback))
             blurRadius = 22.dp
             noiseFactor = 0f
         }
     } else {
-        Modifier.background(surface.copy(alpha = 0.82f))
+        Modifier.background(surface.copy(alpha = fallback))
     }
 
+    if (scrim) return then(backdrop)
     return shadow(6.dp, shape, clip = false)
         .clip(shape)
-        .border(1.dp, hairline, shape)
         .then(backdrop)
+        .border(1.dp, hairline, shape)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

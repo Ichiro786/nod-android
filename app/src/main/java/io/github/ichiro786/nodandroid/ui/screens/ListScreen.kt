@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -38,7 +38,7 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    sideBySide: Boolean, openTask: (String) -> Unit, prefill: (String) -> Unit,
+    openTask: (String) -> Unit, prefill: (String) -> Unit,
 ) {
     var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -61,17 +61,20 @@ internal fun TasksScreen(
     val schedules = home.schedules.filter { home.workText(it.title).contains(needle, true) }
     val listName = if (scheduled) "Scheduled" else "Tasks"
     val listError = listName in home.listErrors
+    val updated = home.listUpdated[listName]
+    val stale = !home.online || listError || listName in home.cached
+    LaunchedEffect(home.online) { if (!home.online) fab = false }
     val picked = home.schedules.find { it.id == scheduleId }
     val colors = MaterialTheme.colorScheme
     val haze = rememberHazeState()
     val end = padding.calculateEndPadding(LocalLayoutDirection.current)
-    val bottom = padding.calculateBottomPadding() + if (sideBySide) (-72).dp else 4.dp
+    val bottom = padding.calculateBottomPadding() + 16.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
+        PullToRefreshBox(home.refreshing, repository::refreshManually,
             Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(if (sideBySide) 8 else 68),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(88),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Tasks", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
@@ -83,15 +86,23 @@ internal fun TasksScreen(
                 }
                 item { NodSegments(TaskSegment.entries.map { it.name }, segment.ordinal) { segment = TaskSegment.entries[it] } }
                 if (searching) item { WorkField(query, { query = it }, if (scheduled) "Search schedules" else "Search tasks") }
-                if (listError) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::refresh) }
+                if (stale && updated != null) item {
+                    Caption("Last updated · ${local(java.time.Instant.ofEpochMilli(updated).toString())}")
+                }
+                if (updated == null && !home.online && home.error != null) item {
+                    EmptyPanel("No saved ${listName.lowercase()} on this phone.")
+                } else if (updated == null && !listError) item {
+                    WorkLoading()
+                }
+                if (listError && home.online) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::refreshManually) }
                 if (scheduled) {
-                    if (schedules.isEmpty() && !home.refreshing && (!listError || query.isNotBlank())) item {
-                        Panel { Text(if (query.isBlank()) "Nothing scheduled yet." else "No schedules match your search.") }
+                    if (schedules.isEmpty() && updated != null) item {
+                        EmptyPanel(if (query.isBlank()) "Nothing scheduled yet." else "No schedules match your search.")
                     }
-                    items(schedules, key = { it.id }) { row ->
-                        Surface({ scheduleId = row.id }, Modifier.fillMaxWidth().animateItem(),
-                            shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    itemsIndexed(schedules, key = { _, row -> row.id }) { index, row ->
+                        Surface({ scheduleId = row.id }, Modifier.fillMaxWidth().animateItem(), enabled = !stale,
+                            shape = groupShape(index, schedules.size), color = colors.surfaceContainer) {
+                            Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 WorkShape(if (row.activeRun == null) "scheduled" else "working", flower = true)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -105,23 +116,23 @@ internal fun TasksScreen(
                         }
                     }
                 } else {
-                    if (taskGroups.isEmpty() && !home.refreshing && !listError) item {
-                        Panel { Text(when {
+                    if (taskGroups.isEmpty() && updated != null) item {
+                        EmptyPanel(when {
                             query.isNotBlank() -> "No tasks match your search."
                             segment == TaskSegment.Today -> "No active tasks or updates today."
                             else -> "No tasks yet. Ask Nod to take care of something in Chat."
-                        }) }
+                        })
                     }
                     taskGroups.entries.sortedBy { (status, _) -> taskOrder.indexOf(status).takeIf { it >= 0 } ?: taskOrder.size }
                         .forEach { (status, rows) ->
                             item {
-                                Text("${status.statusLabel()}  ${rows.size}", Modifier.padding(start = 4.dp, top = 6.dp).semantics { heading() },
+                                Text("${status.statusLabel()}  ${rows.size}", Modifier.heightIn(min = 48.dp).padding(start = 4.dp, top = 12.dp).semantics { heading() },
                                     style = MaterialTheme.typography.titleMedium)
                             }
-                            items(rows, key = { it.id }) { row ->
-                                Surface({ openTask(row.id) }, Modifier.fillMaxWidth().animateItem(),
-                                    shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                                Surface({ openTask(row.id) }, Modifier.fillMaxWidth().animateItem(), enabled = !stale,
+                                    shape = groupShape(index, rows.size), color = colors.surfaceContainer) {
+                                    Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         WorkShape(row.status)
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -138,9 +149,9 @@ internal fun TasksScreen(
                 }
             }
         }
-        if (scheduled) {
+        if (scheduled && home.online) {
             if (fab) {
-                Surface({ fab = false }, Modifier.fillMaxSize().frosted(haze, MaterialTheme.shapes.extraSmall),
+                Surface({ fab = false }, Modifier.fillMaxSize().frosted(haze, androidx.compose.ui.graphics.RectangleShape, scrim = true),
                     color = Color.Transparent) {}
             }
             Column(Modifier.align(Alignment.BottomEnd).padding(end = end, bottom = bottom)
@@ -159,7 +170,7 @@ internal fun TasksScreen(
                     Icon(if (fab) Icons.Default.Close else Icons.Default.Add, if (fab) "Close schedule menu" else "Open schedule menu")
                 }
             }
-        } else {
+        } else if (home.online) {
             FloatingActionButton({ prefill("") }, Modifier.align(Alignment.BottomEnd).padding(end = end, bottom = bottom),
                 shape = MaterialTheme.shapes.large, containerColor = colors.primaryContainer,
                 contentColor = colors.onPrimaryContainer) {
@@ -168,7 +179,7 @@ internal fun TasksScreen(
         }
     }
     if (picked != null && editor == null) key(picked.id) {
-        ScheduleInfo(picked, home, work, { scheduleId = null }, { editor = picked.id })
+        ScheduleInfo(picked, home, work, repository.models, { scheduleId = null }, { editor = picked.id })
     }
     editor?.let { id ->
         val saved = home.schedules.find { it.id == id }
@@ -205,14 +216,13 @@ private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.I
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkShape(status: String, flower: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
     val shape = when {
-        flower -> MaterialShapes.Clover4Leaf
+        flower -> MaterialShapes.Flower
         status == "working" -> MaterialShapes.Cookie9Sided
         status == "done" -> MaterialShapes.SoftBurst
         else -> MaterialShapes.Sunny
     }
-    val fill = if (status == "working") colors.primaryContainer else taskTint(status).first
+    val fill = taskTint(status).first
     Box(Modifier.size(36.dp).background(fill, shape.toShape()))
 }
 

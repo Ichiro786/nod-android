@@ -172,7 +172,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                         }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             Text("Start nodding", style = MaterialTheme.typography.titleMedium)
                         }
-                        TextButton({
+                        FilledTonalButton({
                             showScanner = false
                             pairing = true
                         }, Modifier.fillMaxWidth()) { Text("Connect to a Nod server") }
@@ -242,7 +242,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                             Text(if (home.pairing) "Checking connection…" else "Connect", style = MaterialTheme.typography.titleMedium)
                         }
                         if (!showScanner) {
-                            TextButton({ showScanner = true }, Modifier.fillMaxWidth(), enabled) { Text("Use a pairing QR code") }
+                            FilledTonalButton({ showScanner = true }, Modifier.fillMaxWidth(), enabled) { Text("Use a pairing QR code") }
                         }
                     }
                 }
@@ -252,10 +252,11 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun WelcomeBenefit(icon: ImageVector, text: String, container: Color, ink: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).background(container, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(18.dp), tint = ink)
+        Box(Modifier.size(40.dp).background(container, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = ink)
         }
         Text(text, style = MaterialTheme.typography.bodyLarge)
     }

@@ -51,6 +51,17 @@ internal fun ChatComposer(
     var progress by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var clip by remember { mutableStateOf<File?>(null) }
+    var resumed by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
+    LaunchedEffect(attachment?.id, home.online, resumed) {
+        if (attachment != null && home.online) try {
+            if (!repository.renew(attachment)) {
+                changeAttachment(null)
+                error = "Attachment expired. Attach it again."
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (_: Exception) { error = "Couldn’t check attachment. Try again." }
+    }
     val available = home.canSend && progress == null
     val colors = MaterialTheme.colorScheme
     SideEffect { busy(recorder != null || progress != null) }
@@ -146,6 +157,12 @@ internal fun ChatComposer(
             }
         }
     }
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
+    val showMic = compact && draft.text.isBlank() && attachment == null && recorder == null
+    fun startRecording() {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+        else permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         error?.let { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,15 +172,19 @@ internal fun ChatComposer(
         }
         progress?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
         attachment?.let { file ->
-            InputChip(true, { changeAttachment(null) }, { Text(file.name, maxLines = 1) },
-                trailingIcon = { Icon(Icons.Default.Close, "Remove attachment") })
+            Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    IconButton({ changeAttachment(null) }) { Icon(Icons.Default.Close, "Remove attachment") }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (recorder != null) {
                 Text("Recording · Send to transcribe and post", Modifier.weight(1f))
                 TextButton({ discard() }) { Text("Cancel") }
             } else {
-                Row(Modifier.weight(1f).frosted(haze, MaterialTheme.shapes.extraLarge),
+                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
@@ -192,22 +213,22 @@ internal fun ChatComposer(
                             unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                             disabledIndicatorColor = Color.Transparent))
-                    IconButton({
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
-                        else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }, enabled = available && attachment == null) { ComposerIcon(false) }
+                    if (!compact) IconButton(::startRecording, enabled = available && attachment == null) {
+                        ComposerIcon(false)
+                    }
                 }
             }
             FilledIconButton({
-                if (recorder != null) sendVoice()
+                if (showMic) startRecording()
+                else if (recorder != null) sendVoice()
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment))) {
                     changeAttachment(null)
                     error = null
                     clear()
                 }
-            }, Modifier.size(56.dp), shape = MaterialTheme.shapes.medium,
-                enabled = available && (draft.text.isNotBlank() || attachment != null || recorder != null)) {
-                ComposerIcon(true)
+            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                enabled = available && (showMic || draft.text.isNotBlank() || attachment != null || recorder != null)) {
+                ComposerIcon(!showMic)
             }
         }
     }

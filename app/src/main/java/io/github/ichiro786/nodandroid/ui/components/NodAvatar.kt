@@ -29,13 +29,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val ink = Color(0xFF3B0A1E)
-private val alert = Color(0xFFBA1A1A)
-private val teal = Color(0xFF006A6F)
+
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
     val label = if (state == NeedsYou) "needs you" else state.name.lowercase()
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
     val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     val transition = updateTransition(state, label = "Nod")
     @Composable
@@ -124,7 +124,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
                 drawCircle(ink, 7 * waiting, Offset(0f, 12f))
                 val dot = Offset(35f, -35f)
                 drawCircle(Color.White, (13 + 2 * pulse) * waiting, dot)
-                drawCircle(alert, (10 + 2 * pulse) * waiting, dot)
+                drawCircle(colors.error, (10 + 2 * pulse) * waiting, dot)
             }
             if (asleep > .1f) {
                 val z = Offset(26f + 3 * wave, -42f - 5 * wave)
@@ -133,14 +133,14 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
                     relativeLineTo(12f, 0f)
                     relativeLineTo(-12f, 13f)
                     relativeLineTo(12f, 0f)
-                }, ink, alpha = asleep.coerceIn(0f, 1f), style = stroke)
+                }, colors.onSurfaceVariant, alpha = asleep.coerceIn(0f, 1f), style = stroke)
             }
             if (done > .1f) {
                 fun sparkle(at: Offset, radius: Float) {
                     rotate(12f, at) {
                         val r = radius * done
-                        drawLine(teal, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
-                        drawLine(teal, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
+                        drawLine(colors.tertiary, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
+                        drawLine(colors.tertiary, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
                     }
                 }
                 sparkle(Offset(-35f, -31f), 10f)

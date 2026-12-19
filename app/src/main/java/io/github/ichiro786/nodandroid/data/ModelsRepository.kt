@@ -27,6 +27,7 @@ internal class ModelsRepository(
     private val api: NodApi,
     private val scope: CoroutineScope,
     newPairing: Boolean,
+    private val store: PairingStore,
 ) {
     private val mutable = MutableStateFlow(ModelsState(if (newPairing) ModelSetup.Checking else ModelSetup.None))
     val state = mutable.asStateFlow()
@@ -35,7 +36,24 @@ internal class ModelsRepository(
         set(value) { mutable.value = value }
     private var expiresAt = 0L
 
-    fun doneWithSetup() { data = data.copy(setup = ModelSetup.None, error = null) }
+    init {
+        scope.launch {
+            val saved = runCatching { store.signIn() }.getOrNull()?.lines() ?: return@launch
+            if (data.signIn != null || saved.size != 4) return@launch
+            val remaining = (saved[0].toLongOrNull() ?: 0L) - System.currentTimeMillis()
+            val restored = ModelAuthorization(saved[2], saved[3]).validated(saved[1], api.pair.origin)
+            if (remaining !in 1L..600_000L || restored == null) store.saveSignIn(null)
+            else {
+                expiresAt = SystemClock.elapsedRealtime() + remaining
+                data = data.copy(signIn = restored)
+            }
+        }
+    }
+
+    fun finishSetup(advance: suspend () -> Unit) = operate("Check your model connection and try again.") {
+        advance()
+        data = data.copy(setup = ModelSetup.None, error = null)
+    }
     fun clearError() { data = data.copy(error = null) }
 
     fun load() = operate("Couldn’t load models. Check your Nod server and try again.") {
@@ -126,6 +144,8 @@ internal class ModelsRepository(
                 data = data.copy(error = "Nod returned an unexpected sign-in address. Check that its public URL matches the paired HTTPS address.")
                 return@operate
             }
+            require(api.pair.safeInput(signIn.url))
+            store.saveSignIn(listOf(System.currentTimeMillis() + 600_000, provider, attempt, signIn.url).joinToString("\n"))
             expiresAt = SystemClock.elapsedRealtime() + 600_000
             data = data.copy(signIn = signIn)
             if (!onOpen(signIn.url)) data = data.copy(error = "Couldn’t open a browser. Open the sign-in page again when a browser is available.")
@@ -136,6 +156,7 @@ internal class ModelsRepository(
         val signIn = data.signIn ?: return
         operate("Couldn’t cancel on your server. Try again. The attempt also expires after ten minutes.") {
             save("models/oauth/${signIn.attempt}", null, "DELETE")
+            store.saveSignIn(null)
             data = data.copy(signIn = null)
         }
     }
@@ -149,6 +170,7 @@ internal class ModelsRepository(
         }
         operate("Nod couldn’t complete this sign-in. Check the callback or start again.") {
             save("models/oauth/complete", buildJsonObject { put("url", value) }, "POST")
+            store.saveSignIn(null)
             data = data.copy(signIn = null)
         }
     }
@@ -156,6 +178,7 @@ internal class ModelsRepository(
     suspend fun pollSignIn(signIn: ModelSignIn) {
         if (data.signIn !== signIn || data.busy) return
         if (SystemClock.elapsedRealtime() >= expiresAt) {
+            store.saveSignIn(null)
             data = data.copy(signIn = null, error = "Sign-in expired. Start a new connection.")
             return
         }
@@ -167,6 +190,7 @@ internal class ModelsRepository(
                     val connected = result["status"]?.jsonPrimitive?.content == "connected"
                     operate("Couldn’t reload your connections. Try refreshing Models.") {
                         val snapshot = request("models")
+                        store.saveSignIn(null)
                         data = data.copy(snapshot = snapshot, signIn = null, error = when {
                             !connected -> "Sign-in ended. Start a new connection."
                             "error" in result -> "Account connected. Refresh the connection to load its models."

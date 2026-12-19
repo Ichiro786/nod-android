@@ -269,7 +269,7 @@ private fun ModelOverview(
         }
     }
     ModelHeading("Connections")
-    if (snapshot.connections.isEmpty()) ModelHint("No providers connected.")
+    if (snapshot.connections.isEmpty()) EmptyPanel("No model connected", "Add a provider to get started.")
     snapshot.connections.forEach { connection ->
         ModelRow(connection.name, connection.detail, Icons.Default.Lock, enabled,
             connected = connection.status == "connected") { manage(connection) }
@@ -332,7 +332,7 @@ private fun ConnectionDetails(
     }
     state.error?.let { ModelError(it) }
     if (!connection.managed) {
-        TextButton(onClick = { confirm = true }, enabled = !state.busy) {
+        FilledTonalButton(onClick = { confirm = true }, enabled = !state.busy) {
             Text("Remove connection", color = MaterialTheme.colorScheme.error)
         }
     }
@@ -443,7 +443,7 @@ private fun SignInForm(
         }
         state.error?.let { ModelError(it) }
     }
-    TextButton(repository::cancelSignIn, enabled = enabled) { Text("Cancel sign-in") }
+    FilledTonalButton(repository::cancelSignIn, enabled = enabled) { Text("Cancel sign-in") }
 }
 
 @Composable
@@ -510,7 +510,7 @@ private fun ModelOnboarding(
                     }
                 }
                 state.error?.let { ModelError(it) }
-                TextButton(openCatalog, enabled = enabled) { Text("Browse all providers") }
+                FilledTonalButton(openCatalog, enabled = enabled) { Text("Browse all providers") }
             }
             SetupOption("Run a local model", "Use an endpoint that your Nod server can reach.", "local", mode, enabled, {
                 repository.clearError()
@@ -530,7 +530,7 @@ private fun ModelOnboarding(
     }
     if (!configured) {
         ModelHint("You can finish setup in Settings. Nod needs a chat model before it can reply.")
-        TextButton(onExit, Modifier.fillMaxWidth(), enabled = enabled || state.setup == ModelSetup.Checking) {
+        FilledTonalButton(onExit, Modifier.fillMaxWidth(), enabled = enabled || state.setup == ModelSetup.Checking) {
             Text("Set up later")
         }
     }

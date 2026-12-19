@@ -100,9 +100,9 @@ internal fun AppsScreen(
                 WorkError(action.error)
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
                 if (apps.value == null && !apps.error || !connected && catalog.value == null && !catalog.error) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    WorkLoading()
                 } else if (visible.isEmpty() && !apps.error && (connected || !catalog.error)) {
-                    Text(if (query.isBlank() && category == null && connected) "Your connected apps will appear here." else "No matching apps.")
+                    EmptyPanel(if (query.isBlank() && category == null && connected) "No apps connected" else "No matching apps")
                 }
             }
         }
@@ -122,15 +122,14 @@ internal fun AppsScreen(
                     val glyph = if (group.service.slug == "slack") "#" else group.service.name.firstOrNull()?.uppercase().orEmpty()
                     ConnectionMark(glyph, accent = label == "MCP server")
                     Text(group.service.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(label, style = MaterialTheme.typography.labelMedium,
-                        color = if (label == "Reconnect") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
+                    StatusPill(label, warning = label == "Reconnect")
                 }
             }
         }
         if (query.isBlank() && category == null) item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ mcp = true }, Modifier.fillMaxWidth()) { Text("+  Add an MCP server") }
-                TextButton({ paste = true }, Modifier.fillMaxWidth()) { Text("Open an app setup link") }
+                FilledTonalButton({ paste = true }, Modifier.fillMaxWidth()) { Text("Open an app setup link") }
                 Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() })
                 Text("One conversation everywhere. Questions go to wherever you wrote last.")
@@ -146,9 +145,9 @@ internal fun AppsScreen(
     }
 
     if (filters) ConnectionForm("Categories", { filters = false }) {
-        TextButton({ category = null; filters = false }) { Text("All categories") }
+        FilledTonalButton({ category = null; filters = false }) { Text("All categories") }
         categories.forEach { name ->
-            TextButton({ category = name; filters = false }) { Text(name) }
+            FilledTonalButton({ category = name; filters = false }) { Text(name) }
         }
     }
     if (selected != null && !mcp && rename == null && signIn == null && disconnect == null && proposal == null) {
@@ -166,9 +165,9 @@ internal fun AppsScreen(
                     }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!account.disconnectPending && account.canReconnect) {
-                            TextButton({ connect(selected, account) }, enabled = !action.busy) { Text("Reconnect") }
+                            FilledTonalButton({ connect(selected, account) }, enabled = !action.busy) { Text("Reconnect") }
                         }
-                        TextButton({ disconnect = account }, enabled = !action.busy) {
+                        OutlinedButton({ disconnect = account }, enabled = !action.busy) {
                             Text(if (account.disconnectPending) "Retry disconnect" else "Disconnect")
                         }
                     }
@@ -193,7 +192,7 @@ internal fun AppsScreen(
                     refresh++
                 }
             }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Disconnect") }
-            TextButton({ disconnect = null }, enabled = !action.busy) { Text("Keep account") }
+            OutlinedButton({ disconnect = null }, enabled = !action.busy) { Text("Keep account") }
         }
     }
     if (mcp) McpForm(library, { mcp = false }) { id ->
@@ -284,7 +283,7 @@ private fun DiscoveryForm(
         WorkError(action.error)
         if (browserError) WorkError("Couldn’t open a browser.")
         if (discovery == null) {
-            if (!read.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!read.error) WorkLoading()
             return@ConnectionForm
         }
         LaunchedEffect(discovery.oauthStatus) { if (discovery.oauthStatus == "connected") connected() }
@@ -321,6 +320,7 @@ private fun DiscoveryForm(
             }
             first?.auth == "oauth" -> {
                 val requiresClient = discovery.paths.any { it.clientIdRequired }
+                if (discovery.oauthStatus == "failed") Text("Sign-in failed. Restart to try again.")
                 val pending = discovery.authorizationUrl?.takeIf { httpsAddress(it) != null && discovery.oauthStatus == "pending" }
                 if (requiresClient) {
                     discovery.callbackUrl?.let {
@@ -336,7 +336,7 @@ private fun DiscoveryForm(
                         launch(library.discoveryAction(id, "authorize", buildJsonObject {
                             put("returnTo", "window")
                             if (requiresClient) put("clientId", client.trim())
-                            if (discovery.oauthStatus == "failed" && discovery.attempt != null) {
+                            if (discovery.oauthStatus in setOf("failed", "cancelled", "expired") && discovery.attempt != null) {
                                 put("restart", true)
                                 put("restartAttempt", discovery.attempt)
                             }
@@ -372,7 +372,7 @@ private fun DiscoveryForm(
             }
             else -> Text("This setup request has no connection method.")
         }
-        if (action.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (action.busy) WorkLoading()
     }
 }
 
@@ -409,6 +409,12 @@ private fun AppSignInForm(
         }
     }
     ConnectionForm(attempt.name, { if (!action.busy && !opened) close() }, secure = true) {
+        if (opened && progress == SetupProgress.Waiting) FilledTonalButton({
+            action.perform("Couldn’t return to desktop.") {
+                progress = library.returnToDesktop(attempt.url, hash)
+                if (progress == SetupProgress.Complete) finish()
+            }
+        }, enabled = !action.busy) { Text("Continue on desktop") }
         Text(when (progress) {
             SetupProgress.Unavailable -> "This sign-in link ended. Return to setup to try again."
             SetupProgress.Confirming -> "The provider confirmed your sign-in. Waiting for Nod to finish."
@@ -424,9 +430,9 @@ private fun AppSignInForm(
                 browserError = !open()
                 if (!browserError) library.browserOpened(attempt.url)
             }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text(if (opened) "Reopen sign-in" else "Open sign-in") }
-            if (opened) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (opened) WorkLoading()
         }
-        TextButton({
+        FilledTonalButton({
             if (progress == SetupProgress.Unavailable) close()
             else action.perform("Couldn’t cancel sign-in. Check the connection and try again.") {
                 library.cancelSetup(hash)

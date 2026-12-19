@@ -4,7 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -44,7 +44,7 @@ internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online
         read.value?.let { view ->
             item { TrustSearch(query, { query = it }, "Search skills") }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkActions {
                     Button({ creating = true }, enabled = online) { Text("Write a skill") }
                     OutlinedButton({ importing = true }, enabled = online) { Text("Import skill") }
                 }
@@ -52,30 +52,30 @@ internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online
             when (group) {
                 SkillGroup.Learned -> {
                     val rows = view.skills.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { Panel { Text("No matching learned skills") } }
-                    items(rows, key = { it.name }) { skill ->
+                    if (rows.isEmpty()) item { EmptyPanel("No matching learned skills") }
+                    itemsIndexed(rows, key = { _, item -> item.name }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), if (skill.stale) "Needs review · ${skill.description}" else skill.description,
-                            Icons.Default.Edit, "Edit skill") { learned = skill }
+                            Icons.Default.Edit, "Edit skill", groupShape(index, rows.size)) { learned = skill }
                     }
                 }
                 SkillGroup.Added -> {
                     val rows = view.addedSkills.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { Panel { Text("No matching added skills") } }
-                    items(rows, key = { it.name }) { skill ->
+                    if (rows.isEmpty()) item { EmptyPanel("No matching added skills") }
+                    itemsIndexed(rows, key = { _, item -> item.name }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), if (skill.inUse) skill.description else "Needs confirmation · ${skill.description}",
-                            Icons.Default.Info, "Review skill") { added = skill }
+                            Icons.Default.Info, "Review skill", groupShape(index, rows.size)) { added = skill }
                     }
                 }
                 SkillGroup.Archive -> {
                     val rows = view.skillArchive.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { Panel { Text("No matching archived skills") } }
-                    items(rows, key = { "${it.name}/${it.archived}" }) { skill ->
+                    if (rows.isEmpty()) item { EmptyPanel("No matching archived skills") }
+                    itemsIndexed(rows, key = { _, item -> "${item.name}/${item.archived}" }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), "Let go · ${local(skill.archived)}", Icons.Default.Info,
-                            "Review archived skill") { archived = skill }
+                            "Review archived skill", groupShape(index, rows.size)) { archived = skill }
                     }
                 }
             }
-            item { TextButton({ read.retry++ }, enabled = online) { Text("Refresh skills") } }
+            item { FilledTonalButton({ read.retry++ }, enabled = online) { Text("Refresh skills") } }
         }
     }
     if (creating) LearnedSkillSheet(trust, online, null, { creating = false }) {
@@ -121,7 +121,7 @@ private fun LearnedSkillSheet(
                         close()
                     }
                 }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Restore this version") }
-                TextButton({ reviewed = null }, enabled = !action.busy) { Text("Back to history") }
+                FilledTonalButton({ reviewed = null }, enabled = !action.busy) { Text("Back to history") }
             }
             skill != null && historyOpen -> {
                 val history = workRead(trust, skill.name) { trust.skillHistory(skill.name) }
@@ -131,7 +131,7 @@ private fun LearnedSkillSheet(
                     TrustCard("Version ${entry.version}", local(entry.updated), Icons.Default.Info,
                         "Review version") { reviewed = entry }
                 }
-                TextButton({ historyOpen = false }) { Text("Back to skill") }
+                FilledTonalButton({ historyOpen = false }) { Text("Back to skill") }
             }
             else -> {
                 if (skill == null) WorkField(title, { title = it }, "Title", !action.busy)
@@ -149,7 +149,7 @@ private fun LearnedSkillSheet(
                     description.trim().length in 1..200 && body.trim().length in 1..6000) { Text("Save skill") }
                 if (skill != null) {
                     OutlinedButton({ historyOpen = true }, enabled = !action.busy) { Text("Version history") }
-                    TextButton({ forgetting = true }, enabled = enabled) { Text("Forget skill") }
+                    OutlinedButton({ forgetting = true }, enabled = enabled) { Text("Forget skill") }
                 }
             }
         }
@@ -177,7 +177,7 @@ private fun ArchivedSkillSheet(
         Text("Let go · ${local(skill.archived)}", style = MaterialTheme.typography.labelLarge)
         SkillContent(skill.description, skill.body)
         Button({ change(true) }, Modifier.fillMaxWidth(), enabled = online && !action.busy) { Text("Restore skill") }
-        TextButton({ forgetting = true }, enabled = online && !action.busy) { Text("Forget permanently") }
+        OutlinedButton({ forgetting = true }, enabled = online && !action.busy) { Text("Forget permanently") }
     }
     if (forgetting) TrustConfirm("Forget this skill?", "This permanently removes the archived skill.", "Forget",
         { forgetting = false }) { forgetting = false; change(false) }
@@ -203,7 +203,7 @@ private fun AddedSkillSheet(
                     close()
                 }
             }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Save reviewed update") }
-            TextButton({ preview = null }, enabled = !action.busy) { Text("Back to skill") }
+            FilledTonalButton({ preview = null }, enabled = !action.busy) { Text("Back to skill") }
         } else {
             Text(if (skill.inUse) "In use" else "Needs confirmation", style = MaterialTheme.typography.labelLarge)
             Text(skill.source, style = MaterialTheme.typography.bodySmall)
@@ -228,7 +228,7 @@ private fun AddedSkillSheet(
                 }, enabled = enabled) { Text("Check for update") }
                 if (upToDate) Text("This skill is up to date.", style = MaterialTheme.typography.bodySmall)
             }
-            TextButton({ forgetting = true }, enabled = enabled) { Text("Remove skill") }
+            OutlinedButton({ forgetting = true }, enabled = enabled) { Text("Remove skill") }
         }
     }
     if (forgetting) TrustConfirm("Remove this skill?", "Nod will remove the imported skill.", "Remove",
@@ -271,7 +271,7 @@ private fun SkillImportSheet(
                 }, Modifier.fillMaxWidth(), enabled = online && !action.busy) {
                     Text(if (skill.replaces == null) "Add reviewed skill" else "Replace with reviewed skill")
                 }
-                TextButton({ reviewed = null }, enabled = !action.busy) { Text("Back to source") }
+                FilledTonalButton({ reviewed = null }, enabled = !action.busy) { Text("Back to source") }
             }
             showLocal -> {
                 val local = workRead(trust, online) { trust.localSkills() }
@@ -287,7 +287,7 @@ private fun SkillImportSheet(
                         }, enabled = online && !action.busy) { Text("Review this skill") }
                     }
                 }
-                TextButton({ showLocal = false }, enabled = !action.busy) { Text("Back to import") }
+                FilledTonalButton({ showLocal = false }, enabled = !action.busy) { Text("Back to import") }
             }
             else -> {
                 Text("Paste a SKILL.md or choose a file. Nod shows the instructions it will keep before you add them.")
@@ -300,7 +300,7 @@ private fun SkillImportSheet(
                     Text("Preview skill")
                 }
                 if (text.length > SkillImportLimit) Text("Use $SkillImportLimit characters or fewer.")
-                TextButton({ showLocal = true }, enabled = online && !action.busy) { Text("Browse server skill files") }
+                FilledTonalButton({ showLocal = true }, enabled = online && !action.busy) { Text("Browse server skill files") }
             }
         }
     }
