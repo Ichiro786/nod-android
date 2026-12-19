@@ -23,6 +23,14 @@ internal class WorkRepository(
         put("model", model?.payload() ?: JsonNull)
     })
 
+    suspend fun draft(id: String) = client.get<ScheduleDraft>("tasks/${id.pathId()}/schedule-draft")
+    suspend fun deleteSchedule(id: String) {
+        try { client.request("schedules/${id.pathId()}", method = "DELETE") }
+        finally { onChanged() }
+    }
+    suspend fun scheduleModel(id: String, model: ModelSelection?) =
+        change("schedules/${id.pathId()}/model", "PUT", buildJsonObject { put("model", model?.payload() ?: JsonNull) })
+
     suspend fun ideas() = client.get<ScheduleIdeas>("schedules/ideas")
     suspend fun history(id: String, cursor: String? = null) = client.get<Runs>(query("schedule-runs",
         "scheduleId" to id.pathId(), "cursor" to cursor))

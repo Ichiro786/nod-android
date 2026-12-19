@@ -85,6 +85,7 @@ internal fun ModelForm(
         }
         "amazon-bedrock" -> ModelInput("AWS region", fields["region"].orEmpty(), enabled, "us-east-1") { edit("region", it) }
         "azure" -> {
+            if (state.busy) WorkLoading()
             ModelInput("Azure endpoint", fields["url"].orEmpty(), enabled, "https://your-resource.openai.azure.com", KeyboardType.Uri) { edit("url", it) }
             ModelInput("Deployment name", fields["deployment"].orEmpty(), enabled) { edit("deployment", it) }
             if (state.azure.isNotEmpty()) {
@@ -125,7 +126,7 @@ internal fun ModelForm(
     }
     if (provider.id == "anthropic") ModelHint("Claude plan sign-in is available in the Nod desktop app.")
     provider.keyUrl?.let { url ->
-        TextButton({ if (!openLink(url)) formError = "Couldn’t open a browser." }, enabled = enabled) {
+        FilledTonalButton({ if (!openLink(url)) formError = "Couldn’t open a browser." }, enabled = enabled) {
             Text("Get a key from ${provider.name}")
         }
     }
@@ -217,7 +218,7 @@ internal fun ModelCard(highlight: Boolean = false, content: @Composable ColumnSc
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = groupShape(0, 1),
         color = if (highlight) colors.secondaryContainer else colors.surfaceContainer,
         contentColor = if (highlight) colors.onSecondaryContainer else colors.onSurface,
     ) {
@@ -235,15 +236,15 @@ internal fun ModelRow(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.extraLarge
+    val shape = groupShape(0, 1)
     val content: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                Modifier.size(36.dp).background(
+                Modifier.size(40.dp).background(
                     if (connected) colors.tertiaryContainer else colors.secondaryContainer,
                     MaterialShapes.Clover4Leaf.toShape(),
                 ),
@@ -286,7 +287,7 @@ internal fun ModelError(text: String) {
 
 @Composable
 internal fun ModelPrimary(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 54.dp), enabled = enabled, shape = CircleShape) {
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = CircleShape) {
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }

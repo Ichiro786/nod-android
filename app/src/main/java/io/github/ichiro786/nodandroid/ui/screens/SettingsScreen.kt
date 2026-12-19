@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.ui.draw.clip
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -50,8 +51,8 @@ internal fun SettingsScreen(
     onOpenTrust: (TrustSegment) -> Unit,
     onOpenSkills: () -> Unit,
 ) {
-    var editing by remember(home.origin) { mutableStateOf(false) }
-    var address by remember(home.origin) { mutableStateOf(home.origin.orEmpty()) }
+    var editing by remember(repository.work) { mutableStateOf(false) }
+    if (editing) AddressDialog(home, repository) { editing = false }
     var choosingTheme by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
@@ -84,45 +85,25 @@ internal fun SettingsScreen(
             }
         }
         item {
-            SettingsGroup("This phone") {
+            SettingsGroup("Server") {
                 SettingsRow("Server address", home.origin.orEmpty(), Icons.Default.Lock)
-                if (editing) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ServerAddress(address, !home.pairing, home.pairErrors.address) {
-                            address = it
-                            repository.clearPairErrors()
-                        }
-                        Text("Only use a trusted server. This sends your existing token to the new address.", style = MaterialTheme.typography.bodySmall)
-                        Button({ repository.pair(address) }, enabled = !home.pairing && address != home.origin) {
-                            Text(if (home.pairing) "Checking…" else "Check and save")
-                        }
-                    }
-                }
-                TextButton({
-                    editing = !editing
-                    address = home.origin.orEmpty()
+                FilledTonalButton({
                     repository.clearPairErrors()
-                }, Modifier.padding(horizontal = 8.dp), enabled = !home.pairing) {
-                    Text(if (editing) "Cancel" else "Change server URL")
+                    editing = true
+                }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), enabled = !home.pairing) {
+                    Text("Change server URL")
                 }
-                if (home.pairErrors.token != null) {
-                    PairConnectionError("The new server rejected the saved token. Disconnect and pair with its current token if you want to switch servers.")
-                }
-                home.pairErrors.connection?.let { PairConnectionError(it) }
-                TextButton(repository::disconnect, Modifier.padding(horizontal = 8.dp), enabled = !home.pairing) {
-                    Text("Disconnect", color = colors.error)
-                }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
+            }
+        }
+        item {
+            SettingsGroup("Appearance") {
                 SettingsRow("Theme", appearance.themeMode.name, Icons.Default.Settings) { choosingTheme = true }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SwitchRow("AMOLED", "Use true black in dark mode.", appearance.amoled, onAmoledChange)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SwitchRow(
                     "Material You",
                     if (dynamicAvailable) "Use your wallpaper colors." else "Requires Android 12 or later.",
                     dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable,
                 )
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Voice & audio", "Choose a voice and when Nod speaks", Icons.Default.Settings, onOpenVoice)
             }
         }
@@ -130,22 +111,16 @@ internal fun SettingsScreen(
         item {
             SettingsGroup("Nod") {
                 SettingsRow("Model", modelSummary ?: "Providers, backups and scheduled work", Icons.Default.Settings, onOpenModels)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Apps and channels", "Manage app accounts, Telegram and WhatsApp", Icons.Default.Info, onOpenApps)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Artifacts", "Browse files Nod created", Icons.Default.Info, onOpenArtifacts)
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Spending", "Model usage and spending limits", Icons.Default.Info, onOpenSpending)
             }
         }
         item {
             SettingsGroup("Trust") {
                 SettingsRow("Approval rules", "Preferences for how Nod asks", Icons.Default.Settings) { onOpenTrust(TrustSegment.Rules) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Memory", "Notes and sensitive details", Icons.Default.Info) { onOpenTrust(TrustSegment.Memory) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Vault", "Login and card status", Icons.Default.Lock) { onOpenTrust(TrustSegment.Vault) }
-                HorizontalDivider(color = colors.background, thickness = 2.dp)
                 SettingsRow("Skills", "Learned and added skills", Icons.Default.Info, onOpenSkills)
             }
         }
@@ -161,7 +136,10 @@ internal fun SettingsScreen(
                 SettingsRow("Send feedback", "Report a problem or suggest an improvement", Icons.Default.Info, onFeedback)
             }
         }
-
+        item {
+            OutlinedButton(repository::disconnect, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = !home.pairing) { Text("Disconnect", color = colors.error) }
+        }
     }
 
     if (choosingTheme) {
@@ -200,10 +178,7 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
             title, Modifier.padding(start = 4.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
         )
-        Surface(
-            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) { Column(content = content) }
+        GroupedSection(content)
     }
 }
 
@@ -211,11 +186,11 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
 internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) {
     val content: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            WorkBadge(icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -223,14 +198,16 @@ internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onCli
             if (onClick != null) Icon(Icons.Default.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (onClick == null) content() else Surface(onClick, color = MaterialTheme.colorScheme.surfaceContainer, content = content)
+    val color = MaterialTheme.colorScheme.surfaceContainer
+    if (onClick == null) Surface(shape = innerShape, color = color, content = content)
+    else Surface(onClick, shape = innerShape, color = color, content = content)
 }
 
 @Composable
 internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().clip(innerShape).background(MaterialTheme.colorScheme.surfaceContainer)
+            .heightIn(min = 72.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,4 +218,38 @@ internal fun SwitchRow(title: String, detail: String, checked: Boolean, onChange
         }
         Switch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
+}
+
+@Composable
+internal fun AddressDialog(home: Home, repository: NodRepository, dismiss: () -> Unit) {
+    var address by remember { mutableStateOf(home.origin.orEmpty()) }
+    var token by remember { mutableStateOf("") }
+    AlertDialog(
+        properties = androidx.compose.ui.window.DialogProperties(
+            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+        ),
+        onDismissRequest = { if (!home.pairing) dismiss() },
+        title = { Text("Change address") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ServerAddress(address, !home.pairing, home.pairErrors.address) {
+                    address = it
+                    token = ""
+                    repository.clearPairErrors()
+                }
+                Text("Enter the token for the new server. Your current pairing stays until the check passes.")
+                OutlinedTextField(token, { token = it; repository.clearPairErrors() },
+                    enabled = !home.pairing, singleLine = true, label = { Text("Server token") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                (home.pairErrors.token ?: home.pairErrors.connection)?.let { PairConnectionError(it) }
+            }
+        },
+        confirmButton = {
+            TextButton({ repository.pair(address, token) },
+                enabled = !home.pairing && token.isNotBlank() && address.isNotBlank()) {
+                Text(if (home.pairing) "Checking…" else "Check and save")
+            }
+        },
+        dismissButton = { TextButton(dismiss, enabled = !home.pairing) { Text("Cancel") } },
+    )
 }

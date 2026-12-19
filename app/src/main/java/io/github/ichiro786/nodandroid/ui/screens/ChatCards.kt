@@ -1,5 +1,13 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +44,7 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
 @Composable
 internal fun ChatMark(label: String = "") {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(30.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+    Box(Modifier.size(if (label.isBlank()) 32.dp else 40.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
         contentAlignment = Alignment.Center) {
         if (label.isNotBlank()) Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }
@@ -66,7 +74,7 @@ internal fun Presentation(card: ChatCard, repository: NodRepository) {
             Text(card.title, style = MaterialTheme.typography.headlineSmall)
             card.caption?.let { Text(it) }
             card.columns.forEach { row ->
-                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLowest) {
+                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.picture?.let { picture ->
                             val bitmap by produceState<android.graphics.Bitmap?>(null, picture.id) {
@@ -100,7 +108,7 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
     val approval = message.approval ?: return
     val id = message.id
     val colors = MaterialTheme.colorScheme
-    val enabled = home.canAnswer(message)
+    val enabled = approval.state == "pending" && home.canAnswer(message)
     val task = message.work?.takeIf { work -> work.kind == "task" && home.tasks.any { it.id == work.id } }
     val channel = approval.fields?.find { it.label == "Channel" }?.value
     val reply = approval.title.startsWith("Reply") || (approval.slug == "slack" && message.text.contains("reply", true))
@@ -113,54 +121,79 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
         "pending" -> home.answered[id]?.let { "Answered · $it" }
         else -> desktop
     }
-    if (receipt != null) {
-        Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer) {
-            Text("${approval.title} · $receipt", Modifier.fillMaxWidth().padding(14.dp))
+    AnimatedContent(
+        targetState = receipt,
+        transitionSpec = {
+            (fadeIn(spring(1f, 600f)) togetherWith fadeOut(spring(1f, 600f)))
+                .using(SizeTransform { _, _ -> spring(.8f, 380f) })
+        },
+        label = "Approval receipt",
+    ) { result ->
+        if (result != null) {
+            Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer) {
+                Text("${approval.title} · $result", Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.padding(14.dp))
+            }
+            return@AnimatedContent
         }
-        return
-    }
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 4.dp,
-        color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChatMark(if (approval.slug == "slack") "#" else approval.app.take(1))
-                Text(listOfNotNull(approval.app.ifBlank { "Nod" }, channel).joinToString(" · "),
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Surface(shape = MaterialTheme.shapes.extraSmall, color = colors.secondaryContainer) {
-                    Text("Needs your nod", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 0.dp,
+            color = colors.surfaceContainerHigh, border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChatMark(if (approval.slug == "slack") "#" else approval.app.take(1))
+                    Text(listOfNotNull(approval.app.ifBlank { "Nod" }, channel).joinToString(" · "),
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Surface(shape = MaterialTheme.shapes.extraSmall, color = colors.secondaryContainer) {
+                        Text("Needs your nod", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
-            }
-            Text(approval.cardQuestion ?: approval.title.trimEnd('?') + "?", style = MaterialTheme.typography.headlineMedium)
-            if (approval.cardQuestion != null) Text(approval.title)
-            approval.fields?.forEach { field ->
-                Row {
-                    Text(field.label, Modifier.widthIn(min = 68.dp), color = colors.onSurfaceVariant)
-                    Text(field.value)
+                Text(approval.cardQuestion ?: approval.title.trimEnd('?') + "?", style = MaterialTheme.typography.headlineMedium)
+                if (approval.cardQuestion != null) Text(approval.title)
+                approval.fields?.forEach { field ->
+                    Row {
+                        Text(field.label, Modifier.widthIn(min = 68.dp), color = colors.onSurfaceVariant)
+                        Text(field.value)
+                    }
                 }
-            }
-            approval.body?.let {
-                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
-                    Text(it, Modifier.fillMaxWidth().padding(16.dp))
+                approval.body?.let {
+                    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
+                        Text(it, Modifier.fillMaxWidth().padding(16.dp))
+                    }
                 }
-            }
-            message.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
-            message.work?.title?.takeIf { it.isNotBlank() }?.let { Text("From $it", style = NodMono) }
-            Button({ repository.approve(id, true) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled) {
-                Icon(Icons.Default.Check, null)
-                Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                FilledTonalButton({ repository.approve(id, false) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled,
-                    shape = if (task == null) RoundedCornerShape(28.dp) else RoundedCornerShape(28.dp, 6.dp, 6.dp, 28.dp),
-                    contentPadding = PaddingValues(6.dp)) { Text("Skip this step") }
-                if (task != null) FilledTonalButton({ repository.stopTask(id) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled,
-                    shape = RoundedCornerShape(6.dp, 28.dp, 28.dp, 6.dp), contentPadding = PaddingValues(6.dp)) {
-                    Text("Stop the task")
+                message.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
+                message.work?.title?.takeIf { it.isNotBlank() }?.let { Text("From $it", style = NodMono) }
+                val presses = remember { MutableInteractionSource() }
+                val pressed by presses.collectIsPressedAsState()
+                val corner by animateDpAsState(
+                    if (pressed) 12.dp else 28.dp, spring(.8f, 380f), label = "Approval press",
+                )
+                Button({ repository.approve(id, true) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    enabled, shape = RoundedCornerShape(corner), interactionSource = presses) {
+                    Icon(Icons.Default.Check, null)
+                    Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                 }
+                FilledTonalButton({ repository.approve(id, false) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    enabled) { Text("Skip this step") }
+                if (task != null) OutlinedButton({ repository.stopTask(id) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled, border = BorderStroke(1.dp, colors.error)) {
+                    Text("Stop the task", color = colors.error)
+                }
+                Text(if (approval.body != null) "Nothing is sent until you nod." else "Nothing happens until you nod.",
+                    Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.bodySmall)
+                ProgressOrError(home, id)
             }
-            Text(if (approval.body != null) "Nothing is sent until you nod." else "Nothing happens until you nod.",
-                Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.bodySmall)
-            ProgressOrError(home, id)
         }
     }
 }
+
+internal fun Message.plainBubble() = !restricted && !unsupported && !pending && approval == null &&
+    answerChoices == null && suggestions == null && presentation == null && attachments.isEmpty() &&
+    replyTo == null && replyToMessageId == null && reaction == null && text.isNotBlank()
+
+internal fun Message.joinsBubble(older: Message): Boolean {
+    if (role != older.role || botId != older.botId) return false
+    val start = localTime(older.createdAt) ?: return false
+    val end = localTime(createdAt) ?: return false
+    return start.toLocalDate() == end.toLocalDate() && !end.isBefore(start) && !end.isAfter(start.plusSeconds(120))
+}
+
+internal fun Message.shortTime() = localTime(createdAt)?.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))

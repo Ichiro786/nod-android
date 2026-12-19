@@ -3,6 +3,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,25 +61,25 @@ internal fun ChatPanel(
     }
     ModalBottomSheet(
         onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = io.github.ichiro786.nodandroid.ui.theme.NodSheetShape,
         containerColor = colors.surface,
     ) {
         when {
-            action == "Search chat" -> SearchChat(home, repository)
+            action == "Search chat" -> SearchChat(home, repository, close)
             bot == null -> LazyColumn(
                 Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item { Text("Chats", style = MaterialTheme.typography.headlineLarge) }
-                items(listOf(Bot(name = "Nod", job = "Main chat")) + home.bots) { entry ->
+                itemsIndexed(listOf(Bot(name = "Nod", job = "Main chat")) + home.bots, key = { _, bot -> bot.id }) { index, entry ->
                     val id = entry.id.takeIf { it.isNotEmpty() }
                     val active = home.botId == id
                     Surface(
                         onClick = { repository.selectChat(id); close() },
                         color = if (active) colors.secondaryContainer else colors.surfaceContainer,
-                        shape = MaterialTheme.shapes.large,
+                        shape = groupShape(index, home.bots.size + 1),
                     ) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             ChatMark(entry.name.take(1))
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -104,7 +105,7 @@ internal fun ChatPanel(
                 }
             }
             picking && models != null -> {
-                TextButton({ picking = false }) { Text("Back to bot") }
+                FilledTonalButton({ picking = false }) { Text("Back to bot") }
                 ModelPicker(models, ModelTarget.Chat, Modifier.weight(1f), null, true,
                     { selected = it; picking = false }, {}, selected)
             }
@@ -133,7 +134,7 @@ internal fun ChatPanel(
                     Text(if (models == null) "Load models" else models.describe(selected) ?: "Use Nod’s model")
                 }
                 error?.let { Text(it, color = colors.error) }
-                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (saving) WorkLoading()
                 if (confirm) {
                     Text("Remove this bot and its schedules? Its workspace will be retired.")
                     Button({ save(bot, true) }, enabled = !saving,
@@ -141,16 +142,17 @@ internal fun ChatPanel(
                 } else {
                     Button({ save(bot) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         enabled = !saving && bot.name.isNotBlank()) { Text(if (creating) "Create bot" else "Save changes") }
-                    if (!creating) TextButton({ confirm = true }, enabled = !saving) { Text("Remove bot", color = colors.error) }
+                    if (!creating) OutlinedButton({ confirm = true }, enabled = !saving) { Text("Remove bot", color = colors.error) }
                 }
-                TextButton({ if (confirm) confirm = false else edit(null) }, enabled = !saving) { Text("Cancel") }
+                FilledTonalButton({ if (confirm) confirm = false else edit(null) }, enabled = !saving) { Text("Cancel") }
             }
         }
     }
 }
 
 @Composable
-private fun SearchChat(home: Home, repository: NodRepository) {
+private fun SearchChat(home: Home, repository: NodRepository, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf(emptyList<Message>()) }
     var status by remember { mutableStateOf("") }
@@ -177,7 +179,13 @@ private fun SearchChat(home: Home, repository: NodRepository) {
         if (status.isNotBlank()) Text(status)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             items(hits, key = { it.id }) { message ->
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(onClick = {
+                    scope.launch {
+                        try { repository.jumpTo(message.id); close() }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { status = "Message unavailable" }
+                    }
+                }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(message.dateLabel().orEmpty(), style = MaterialTheme.typography.labelMedium)
                         Text(if (message.restricted || message.turnId in home.verification) desktop

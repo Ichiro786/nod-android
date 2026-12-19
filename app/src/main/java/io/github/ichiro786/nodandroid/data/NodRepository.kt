@@ -30,6 +30,8 @@ internal data class Home(
     val botId: String? = null,
     val thread: String = "",
     val cleared: String? = null,
+    val hidden: Set<String> = emptySet(),
+    val jump: String? = null,
     val messages: List<Message> = emptyList(),
     val outgoing: List<Message> = emptyList(),
     val streams: Streams = Streams(),
@@ -48,6 +50,8 @@ internal data class Home(
     val paging: Boolean = false,
     val refreshing: Boolean = false,
     val refreshCount: Int = 0,
+    val cached: Set<String> = emptySet(),
+    val listUpdated: Map<String, Long> = emptyMap(),
     val listErrors: Set<String> = emptySet(),
     val submitting: Set<String> = emptySet(),
     val answered: Map<String, String> = emptyMap(),
@@ -112,6 +116,7 @@ internal class NodRepository(private val store: PairingStore) {
     var library: LibraryRepository? = null
         private set
     private var foreground = false
+    val isVisible get() = foreground
     private var stream: Job? = null
     private var refreshJob: Job? = null
     private var again = false
@@ -129,9 +134,9 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    fun pair(address: String, token: String? = null) {
+    fun pair(address: String, token: String) {
         if (data.pairing) return
-        val validation = Pairing.validate(address, token ?: api?.pair?.token.orEmpty())
+        val validation = Pairing.validate(address, token)
         val candidate = validation.pair
         if (candidate == null) {
             data = data.copy(pairErrors = validation.errors)
@@ -171,18 +176,23 @@ internal class NodRepository(private val store: PairingStore) {
 
     private suspend fun save(next: NodApi?, newPairing: Boolean = false) {
         try {
+            refreshJob?.cancelAndJoin()
             store.save(next?.pair, newPairing)
             switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup)
         } catch (_: Exception) {
-            data = data.copy(pairing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
+            data = data.copy(pairing = false, refreshing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
+            refreshManually()
         }
     }
 
     suspend fun advanceSetup(stage: PhoneSetup) {
         if (stage == PhoneSetup.Done || data.phoneSetup != stage) return
+        val owner = companion
+        if (stage == PhoneSetup.Model) checkNotNull(owner).completeModelSetup()
+        if (owner !== companion || data.phoneSetup != stage) return
         val next = stage.next()
         store.saveSetup(next)
-        data = data.copy(phoneSetup = next)
+        if (owner === companion) data = data.copy(phoneSetup = next)
     }
 
     private fun switch(next: NodApi?, setup: PhoneSetup) {
@@ -194,7 +204,7 @@ internal class NodRepository(private val store: PairingStore) {
                 if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
             })
         }
-        models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model) }
+        models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model, store) }
         library = next?.let(::LibraryRepository)
         trust = next?.let(::TrustRepository)
         companion = next?.let(::CompanionRepository)
@@ -211,8 +221,9 @@ internal class NodRepository(private val store: PairingStore) {
 
     fun retry() {
         val client = api ?: return
+        if (stream?.isActive == true && refreshJob?.isActive == true) return
         stream?.cancel()
-        data = data.copy(connection = Connection.Checking, error = null)
+        data = data.copy(connection = Connection.Checking)
         refresh()
         stream = session.launch {
             val frame = mutableListOf<Event>()
@@ -221,6 +232,7 @@ internal class NodRepository(private val store: PairingStore) {
                 try {
                     events(client).collect { event ->
                         when (event.type) {
+                            "connected" -> if (!data.online) refreshManually()
                             "refresh" -> refresh()
                             "activity" -> {
                                 data = data.withActivity(event.items)
@@ -254,6 +266,9 @@ internal class NodRepository(private val store: PairingStore) {
 
     private fun events(client: NodApi) = callbackFlow<Event> {
         val source = client.events(object : EventSourceListener() {
+            override fun onOpen(eventSource: EventSource, response: Response) {
+                trySend(Event("connected"))
+            }
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 val safe = data.replace(client.pair.token, "[redacted]")
                 runCatching { wire.decodeFromString<Event>(safe) }.getOrNull()?.let { trySendBlocking(it) }
@@ -276,8 +291,16 @@ internal class NodRepository(private val store: PairingStore) {
     }
 
     private fun offline(e: Exception) {
-        val status = if (e is HttpFailure && e.code == 401) Connection.Unauthorized else Connection.Offline
-        data = data.copy(connection = status, error = e.explanation())
+        val code = (e as? HttpFailure)?.code
+        if (data.connection == Connection.Unauthorized && code != 401) return
+        val status = if (code == 401) Connection.Unauthorized else Connection.Offline
+        val message = when {
+            code == 401 || code == 403 -> e.explanation()
+            code != null && code >= 400 -> "Nod couldn’t refresh (HTTP $code)."
+            e !is java.io.IOException -> "Couldn’t read the response from Nod."
+            else -> "Nod is offline. Showing what’s saved on this phone."
+        }
+        data = data.copy(connection = status, error = message)
     }
 
     fun selectChat(id: String?) {
@@ -285,53 +308,69 @@ internal class NodRepository(private val store: PairingStore) {
         refreshJob?.cancel()
         recentJob?.cancel()
         doneJob?.cancel()
-        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id)
+        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, phoneSetup = data.phoneSetup)
         refresh()
     }
 
-    fun refresh() {
+    fun refresh() = refreshLists(queue = true)
+
+    fun refreshManually() = refreshLists(queue = false)
+
+    private fun refreshLists(queue: Boolean) {
         val client = api ?: return
         if (refreshJob?.isActive == true) {
-            again = true
+            if (queue) again = true
             return
         }
         refreshJob = session.launch {
             do {
                 again = false
                 data = data.copy(refreshing = true)
-                try {
-                    val botId = data.botId
-                    val snapshot = client.get<Snapshot>("state")
-                    if (botId != null && snapshot.bots.none { it.id == botId }) {
-                        selectChat(null)
-                        return@launch
+                val botId = data.botId
+                coroutineScope {
+                    launch state@{
+                        try {
+                            val snapshot = client.get<Snapshot>("state")
+                            if (botId != null && snapshot.bots.none { it.id == botId }) {
+                                selectChat(null)
+                                return@state
+                            }
+                            val page = botId?.let { client.get<Page>("bots/$it/messages") }
+                            applySnapshot(if (page == null) snapshot else snapshot.copy(
+                                messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
+                                hiddenMessageIds = emptyList(),
+                            ))
+                        } catch (e: Exception) {
+                            ensureActive()
+                            offline(e)
+                        }
                     }
-                    val page = botId?.let { client.get<Page>("bots/$it/messages") }
-                    applySnapshot(if (page == null) snapshot else snapshot.copy(
-                        messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
-                        hiddenMessageIds = emptyList(),
-                    ))
-                    coroutineScope {
-                        launch { loadList("Tasks") {
-                            val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
-                            data = data.copy(tasks = items)
-                        } }
-                        launch { loadList("Scheduled") {
-                            val observedStarts = data.startingSchedules
-                            val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
-                            data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
-                            val ids = items.map { it.id }.toSet()
-                            val runs = client.get<Runs>("schedule-runs?limit=100").runs
-                            // The onboarding brief is hidden from /schedules. Match its delivery only
-                            // against messages already scoped to this chat, never display its raw preview.
-                            data = data.copy(runs = runs.filter { it.scheduleId in ids },
-                                firstBriefIds = runs.filter { it.title == "Your first morning brief" }
-                                    .mapNotNull { it.messageId }.toSet())
-                        } }
+                    if (data.listUpdated.isEmpty()) {
+                        val saved = runCatching { store.summary() }.getOrNull()
+                        ensureActive()
+                        if (saved != null) data = data.restore(saved)
                     }
-                } catch (e: Exception) {
+                    launch { loadList("Tasks") {
+                        val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
+                        data = data.copy(tasks = items)
+                    } }
+                    launch { loadList("Scheduled") {
+                        val observedStarts = data.startingSchedules
+                        val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
+                        data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
+                        val ids = items.map { it.id }.toSet()
+                        val runs = try { client.get<Runs>("schedule-runs?limit=100").runs }
+                        catch (_: Exception) { currentCoroutineContext().ensureActive(); emptyList() }
+                        // The onboarding brief is hidden from /schedules. Match its delivery only
+                        // against messages already scoped to this chat, never display its raw preview.
+                        data = data.copy(runs = runs.filter { it.scheduleId in ids },
+                            firstBriefIds = runs.filter { it.title == "Your first morning brief" }
+                                .mapNotNull { it.messageId }.toSet())
+                    } }
+                }
+                if (data.listUpdated.isNotEmpty() && !data.pairing) {
+                    runCatching { store.saveSummary(data.summary()) }
                     ensureActive()
-                    offline(e)
                 }
                 data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)
             } while (again)
@@ -341,7 +380,8 @@ internal class NodRepository(private val store: PairingStore) {
     private suspend fun loadList(name: String, block: suspend () -> Unit) {
         try {
             block()
-            data = data.copy(listErrors = data.listErrors - name)
+            data = data.copy(listErrors = data.listErrors - name, cached = data.cached - name,
+                listUpdated = data.listUpdated + (name to System.currentTimeMillis()))
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             data = data.copy(listErrors = data.listErrors + name)
@@ -367,7 +407,7 @@ internal class NodRepository(private val store: PairingStore) {
         val messages = (older + latest).map { it.withPending(pending) }
         data = old.copy(
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
-            messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
+            hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
             failedSends = old.failedSends - ids, turns = running, streams = streams.retire(retired),
             pendingQuestions = pending, verification = s.verificationRequests.filter { it.botId == botId }.map { it.turnId }.toSet(),
             earlier = if (older.isEmpty()) s.hasEarlierMessages else old.earlier,
@@ -400,7 +440,7 @@ internal class NodRepository(private val store: PairingStore) {
                 val page = client.get<Page>(path)
                 if (data.botId != botId) return@launch
                 if (first.id == data.messages.firstOrNull()?.id) {
-                    val older = page.messages.filter { it.botId == botId }.map { it.withPending(data.pendingQuestions) }
+                    val older = page.messages.filter { it.botId == botId && it.id !in data.hidden }.map { it.withPending(data.pendingQuestions) }
                     data = data.copy(messages = (older + data.messages).distinctBy { it.id }, earlier = page.hasMore)
                 }
             } catch (e: Exception) {
@@ -412,11 +452,47 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
+    suspend fun jumpTo(id: String) {
+        val client = checkNotNull(api)
+        val initial = data
+        require(safeInput(id) && id.matches(Regex("[a-zA-Z0-9_-]+")))
+        val page = if (initial.messages.any { it.id == id }) emptyList()
+            else client.get<List<Message>>("messages/around/$id")
+        check(client === api && initial.botId == data.botId && initial.thread == data.thread && initial.cleared == data.cleared)
+        val merged = data.mergeAround(page.map { it.withPending(data.pendingQuestions) })
+        check(merged.any { it.id == id })
+        data = data.copy(messages = merged, jump = id)
+    }
+
+    fun consumedJump() { data = data.copy(jump = null) }
+
+    fun dismiss(id: String) {
+        val m = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
+        val target = m.interaction?.id?.let { "interactions/$it" } ?: "messages/$id"
+        post(id, "$target/dismiss", buildJsonObject {}, "Dismissed")
+    }
+
+    fun pass(id: String) {
+        if (!data.online || data.messages.none { it.id == id && it.passBot() != null && it.turnId !in data.verification }) return
+        post(id, "messages/$id/pass", buildJsonObject {}, "Passed")
+    }
+
+    suspend fun renew(file: Attachment): Boolean {
+        val client = checkNotNull(api)
+        require(safeInput(file.id))
+        return try {
+            val raw = client.request("uploads/renew", buildJsonObject { putJsonArray("ids") { add(file.id) } })
+            wire.decodeFromString<List<Attachment>>(raw).any { it.id == file.id }
+        } catch (e: HttpFailure) {
+            if (e.code in listOf(404, 405)) true else throw e
+        }
+    }
+
     suspend fun search(query: String, botId: String?): List<Message> {
         require(safeInput(query) && query.length in 1..200)
         val path = "messages/search?q=" + java.net.URLEncoder.encode(query, "UTF-8") +
             (botId?.let { "&botId=$it" } ?: "")
-        return checkNotNull(api).get<List<Message>>(path).filter { it.botId == botId }
+        return checkNotNull(api).get<List<Message>>(path).filter { it.botId == botId && it.id !in data.hidden }
     }
 
     suspend fun saveBot(bot: Bot, choice: ModelSelection?, remove: Boolean = false) {
@@ -518,6 +594,23 @@ internal class NodRepository(private val store: PairingStore) {
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             try {
+                val outgoing = data.outgoing.find { it.id == id }
+                outgoing?.replyToMessageId?.takeIf { target -> data.messages.none { it.id == target } }?.let { target ->
+                    require(target.matches(Regex("[a-zA-Z0-9_-]+")) && safeInput(target))
+                    val page = client.get<List<Message>>("messages/around/$target?limit=1")
+                    if (target in data.hidden || page.none { it.id == target && it.botId == botId && !it.restricted }) {
+                        data = data.copy(failures = data.failures + (id to "Original message unavailable."),
+                            failedSends = data.failedSends + id, submitting = data.submitting - id)
+                        return@launch
+                    }
+                }
+                for (file in outgoing?.attachments.orEmpty()) {
+                    if (!renew(file)) {
+                        data = data.copy(failures = data.failures + (id to "Attachment expired. Attach it again."),
+                            failedSends = data.failedSends + id, submitting = data.submitting - id)
+                        return@launch
+                    }
+                }
                 client.getResponse(path, body)
                 if (data.botId != botId) return@launch
                 if (label != null) data = data.copy(answered = data.answered + (id to label), success = data.success + 1)
@@ -525,7 +618,17 @@ internal class NodRepository(private val store: PairingStore) {
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                data = data.copy(failures = data.failures + (id to e.explanation()),
+                if (e is HttpFailure && e.code in listOf(404, 409) && path.endsWith("/dismiss")) {
+                    data = data.copy(answered = data.answered + (id to "Closed"), submitting = data.submitting - id)
+                    refresh()
+                    return@launch
+                }
+                val reason = when {
+                    path.endsWith("/pass") && e is HttpFailure && e.code == 409 -> "Open the other bot to resolve its pending question."
+                    path.endsWith("/pass") && e is HttpFailure && e.code == 404 -> "This bot is no longer available."
+                    else -> e.explanation()
+                }
+                data = data.copy(failures = data.failures + (id to reason),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
                 if (e is HttpFailure && e.code == 409) {
                     data = data.copy(connection = Connection.Checking)

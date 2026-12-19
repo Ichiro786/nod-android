@@ -1,6 +1,9 @@
 package io.github.ichiro786.nodandroid.ui
 
 import android.os.Build
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -66,6 +69,8 @@ internal enum class NodTab(val title: String, val route: NodRoute) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodApp(
+    alertIntent: android.content.Intent?,
+    consumeAlert: () -> Unit,
     repository: NodRepository,
     appearance: Appearance,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -85,7 +90,11 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = models::doneWithSetup) }
+        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.advanceSetup(home.phoneSetup) } }) }
+        return
+    }
+    if (home.phoneSetup in listOf(io.github.ichiro786.nodandroid.data.PhoneSetup.Apps, io.github.ichiro786.nodandroid.data.PhoneSetup.Alerts)) {
+        SetupScreens(home.phoneSetup, home.online, library, companion) { repository.advanceSetup(home.phoneSetup) }
         return
     }
     val nav = rememberNavController()
@@ -116,6 +125,31 @@ internal fun NodApp(
             restoreState = true
         }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(home.refreshCount, home.refreshing, home.botId) {
+        io.github.ichiro786.nodandroid.data.PhoneAlerts(context.applicationContext).viewed(home)
+    }
+    LaunchedEffect(alertIntent, home.online, home.bots) {
+        val intent = alertIntent ?: return@LaunchedEffect
+        val generation = intent.getStringExtra("generation") ?: return@LaunchedEffect
+        val local = io.github.ichiro786.nodandroid.data.PhoneAlerts(context.applicationContext)
+        if (generation != local.generation || !home.online) return@LaunchedEffect
+        consumeAlert()
+        val bot = intent.getStringExtra("bot")
+        if (bot != null && home.bots.none { it.id == bot }) {
+            switchTab(NodTab.Tasks)
+            return@LaunchedEffect
+        }
+        repository.selectChat(bot)
+        val task = intent.getStringExtra("task")
+        if (task == null) switchTab(NodTab.Chat)
+        else {
+            switchTab(NodTab.Tasks)
+            if (runCatching { java.util.UUID.fromString(task) }.isSuccess) {
+                nav.navigate(NodRoute.TaskDetail(task)) { launchSingleTop = true }
+            }
+        }
+    }
     val prefill: (String) -> Unit = { text ->
         if (repository.safeInput(text)) {
             chatPrefill = text
@@ -142,23 +176,30 @@ internal fun NodApp(
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
+    var changeAddress by remember(work) { mutableStateOf(false) }
+    var bannerHeight by remember { mutableStateOf(72.dp) }
+    val density = LocalDensity.current
+    val chatKeyboard = selected == NodTab.Chat && WindowInsets.ime.getBottom(density) > 0
     val padding by rememberUpdatedState(
         PaddingValues(
             start = safe.calculateStartPadding(layoutDirection) + 16.dp,
-            top = safe.calculateTopPadding() + topSpace + if (home.error != null) 72.dp else 0.dp,
+            top = safe.calculateTopPadding() + topSpace + if (home.error != null) bannerHeight else 0.dp,
             end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + if (settingsChrome || inTask) 16.dp else 84.dp,
+            bottom = safe.calculateBottomPadding() + when {
+                chatKeyboard -> 0.dp
+                settingsChrome || inTask -> 16.dp
+                else -> 82.dp
+            },
         ),
     )
 
+    CompositionLocalProvider(LocalConnection provides home.connection) {
     Surface(
         Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val tasksHaveRoom = maxWidth - safe.calculateStartPadding(layoutDirection) - safe.calculateEndPadding(layoutDirection) >= 350.dp
-            val currentTasksHaveRoom by rememberUpdatedState(tasksHaveRoom)
+        Box(Modifier.fillMaxSize()) {
             val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
             Box(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
@@ -176,7 +217,7 @@ internal fun NodApp(
                     }
                     composable<NodRoute.Tasks> {
                         key(currentWork, home.botId) {
-                            TasksScreen(home, repository, currentWork, padding, currentTasksHaveRoom,
+                            TasksScreen(home, repository, currentWork, padding,
                                 { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill)
                         }
                     }
@@ -287,29 +328,33 @@ internal fun NodApp(
             chatPanel?.let { action ->
                 ChatPanel(action, home, repository, modelState.snapshot) { chatPanel = null }
             }
-            home.error?.takeUnless { inModels }?.let { error ->
+            if (changeAddress) AddressDialog(home, repository) { changeAddress = false }
+            home.error?.let { error ->
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = safe.calculateTopPadding() + topSpace)
-                    .padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.errorContainer) {
-                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(error, Modifier.weight(1f), maxLines = 3, style = MaterialTheme.typography.bodySmall)
-                        TextButton(repository::retry) { Text("Retry") }
+                    .padding(horizontal = 16.dp).onSizeChanged { bannerHeight = with(density) { it.height.toDp() + 8.dp } }, shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Text(error, style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            TextButton(repository::retry, enabled = !home.refreshing) { Text("Retry") }
+                            TextButton({ repository.clearPairErrors(); changeAddress = true }) { Text("Change address") }
+                        }
                     }
                 }
             }
-            if (!settingsChrome && !inModels && !inTask) FloatingPillNav(
+            if (!settingsChrome && !inModels && !inTask && !chatKeyboard) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,
                 onSelectTab = ::switchTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(x = if (selected == NodTab.Tasks && tasksHaveRoom) (-36).dp else 0.dp)
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     )
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 20.dp),
             )
         }
+    }
     }
 }

@@ -9,6 +9,14 @@ internal class CompanionRepository(private val api: NodApi) {
         wire.decodeFromString<PhonePreferences>(api.request("preferences", fields, "PATCH"))
 
     suspend fun privacy() = api.get<PrivacyNotice>("privacy")
+    suspend fun completeModelSetup() {
+        if (account().settings.onboardingCompleted) return
+        try { api.request("account/model-setup", kotlinx.serialization.json.buildJsonObject {}) }
+        catch (e: HttpFailure) {
+            if (e.code != 409 || !account().settings.onboardingCompleted) throw e
+        }
+    }
+
     suspend fun account() = api.get<OwnerSession>("session")
     suspend fun updateAccount(field: String, value: JsonPrimitive) =
         wire.decodeFromString<OwnerSession>(api.request("account", buildJsonObject { put(field, value) }, "PATCH"))

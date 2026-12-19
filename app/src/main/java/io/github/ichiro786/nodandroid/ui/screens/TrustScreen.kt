@@ -69,7 +69,7 @@ internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
 @Composable
 internal fun <T> TrustReadStatus(read: WorkRead<T>, error: String) {
     if (read.error) WorkError(error) { read.retry++ }
-    else if (read.value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (read.value == null) WorkLoading()
 }
 
 @Composable
@@ -82,8 +82,8 @@ internal fun TrustSheet(title: String, action: WorkAction, close: () -> Unit, co
         ) {
             content()
             WorkError(action.error)
-            if (action.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            TextButton(close, enabled = !action.busy) { Text("Close") }
+            if (action.busy) WorkLoading()
+            FilledTonalButton(close, enabled = !action.busy) { Text("Close") }
         }
     }
 }
@@ -160,7 +160,7 @@ private fun VaultScreen(
         item { TrustReadStatus(activity, "Couldn’t load vault activity.") }
         activity.value?.let { page ->
             val rows = (page.entries + older).distinctBy { it.id }
-            if (rows.isEmpty()) item { Text("No vault activity yet", color = colors.onSurfaceVariant) }
+            if (rows.isEmpty()) item { EmptyPanel("No vault activity yet") }
             items(rows, key = { it.id }) { use -> VaultRow(use, home) }
             next?.let { cursor ->
                 item {

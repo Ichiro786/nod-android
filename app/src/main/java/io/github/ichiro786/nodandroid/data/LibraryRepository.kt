@@ -27,18 +27,36 @@ internal class LibraryRepository(private val api: NodApi) {
 
     suspend fun apps(): List<NodIntegration> = read("apps")
     suspend fun catalog(): List<NodIntegration> = read("apps/catalog")
-    suspend fun connect(slug: String, id: String?, additional: Boolean): AppLaunch = read("apps/${segment(slug)}/connect",
+    private val attempts = mutableMapOf<Triple<String, String?, Boolean>, String>()
+    suspend fun connect(slug: String, id: String?, additional: Boolean): AppLaunch {
+        val key = Triple(slug, id, additional)
+        return read<AppLaunch>("apps/${segment(slug)}/connect",
         buildJsonObject {
             put("returnTo", "window")
+            attempts[key]?.let { put("restartAttempt", it) }
             if (id != null) put("connectionId", id)
             if (additional) put("newAccount", true)
-        })
+        }).also { result ->
+            attempts.remove(key)
+            result.attempt?.takeIf(::safeInput)?.let { attempts[key] = it }
+        }
+    }
 
     suspend fun setupProgress(url: String, hash: String): SetupProgress = read<AppSetup>("apps/setup-status",
         buildJsonObject {
             putJsonArray("hashes") { add(hash) }
             put("pairingUrl", url)
         }).progress(hash)
+
+    suspend fun returnToDesktop(url: String, hash: String): SetupProgress {
+        require(hash == setupHash(url))
+        try {
+            api.request("apps/setup-return", buildJsonObject { put("hash", hash); put("returnTo", "desktop") })
+        } catch (e: HttpFailure) {
+            if (e.code !in listOf(404, 405, 409)) throw e
+        }
+        return setupProgress(url, hash)
+    }
 
     suspend fun cancelSetup(hash: String) {
         api.request("apps/setup-cancel", buildJsonObject { put("hash", hash) })
@@ -71,6 +89,10 @@ internal class LibraryRepository(private val api: NodApi) {
         read("channel-settings/$provider/$action", method = "POST")
     suspend fun disconnectChannel(provider: String) {
         api.request("channel-settings/$provider", method = "DELETE")
+    }
+    suspend fun cancelWhatsApp(id: String) {
+        require(safeInput(id))
+        api.request("channel-settings/whatsapp/pairing", buildJsonObject { put("pairingId", id) }, "DELETE")
     }
     suspend fun whatsappLink(): ChannelLink = read("channel-settings/whatsapp/pairing")
     suspend fun restartWhatsApp(id: String): ChannelLink = read("channel-settings/whatsapp/pairing",

@@ -36,7 +36,7 @@ internal fun FeedbackSheet(repository: CompanionRepository, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkError(action.error)
             WorkError("Couldn’t check feedback availability.".takeIf { context.error }) { context.retry++ }
-            if (settings == null && !context.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (settings == null && !context.error) WorkLoading()
             if (settings?.enabled == false) Text("Feedback delivery is unavailable on this server.")
             if (settings?.enabled == true) {
                 settings.recipient?.let { Text("Send to $it", style = MaterialTheme.typography.bodyMedium) }
@@ -54,11 +54,11 @@ internal fun FeedbackSheet(repository: CompanionRepository, close: () -> Unit) {
                             action.perform("Couldn’t build a diagnostic report.") { report = repository.report(); preview = true }
                         }, enabled = editable) { Text("Preview server diagnostics") }
                     } else {
-                        TextButton({ preview = !preview }, enabled = !action.busy) {
+                        FilledTonalButton({ preview = !preview }, enabled = !action.busy) {
                             Text(if (preview) "Hide diagnostics" else "Review included diagnostics")
                         }
                         if (preview) SelectionReport(report?.content.orEmpty())
-                        TextButton({ report = null; preview = false }, enabled = editable) { Text("Remove diagnostics") }
+                        OutlinedButton({ report = null; preview = false }, enabled = editable) { Text("Remove diagnostics") }
                     }
                     if (payload == null) Button({
                         val submitted = settings.submission(id, category, message, report?.id)
@@ -66,7 +66,7 @@ internal fun FeedbackSheet(repository: CompanionRepository, close: () -> Unit) {
                         action.perform("Delivery is unconfirmed. Check status before sending another report.") {
                             receipt = repository.sendFeedback(submitted).status
                         }
-                    }, Modifier.fillMaxWidth(), enabled = editable && message.isNotBlank()) { Text("Send feedback") }
+                    }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = editable && message.isNotBlank()) { Text("Send feedback") }
                 }
                 status?.let { Text(it) }
                 if (payload != null && (receipt == null || receipt == "unknown")) {
@@ -77,7 +77,7 @@ internal fun FeedbackSheet(repository: CompanionRepository, close: () -> Unit) {
                     }, enabled = !action.busy) { Text("Check delivery status") }
                 }
             }
-            TextButton(close, enabled = !action.busy) { Text("Close") }
+            FilledTonalButton(close, enabled = !action.busy) { Text("Close") }
         }
     }
 }

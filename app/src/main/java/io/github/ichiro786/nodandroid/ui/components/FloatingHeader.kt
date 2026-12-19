@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -111,7 +112,7 @@ internal fun FloatingHeader(
                         .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("S", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                    Icon(Icons.Default.Person, null, tint = colors.onSecondaryContainer)
                 }
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -61,7 +62,7 @@ internal fun ArtifactsScreen(
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var delete by remember { mutableStateOf<ArtifactEntry?>(null) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Artifacts", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
@@ -70,16 +71,17 @@ internal fun ArtifactsScreen(
                 OutlinedButton({ filter = true }) { Text(type?.let { artifactTypes[it] } ?: "All file types") }
                 WorkError(if (page.error) "Couldn’t load artifacts." else null) { page.retry++ }
                 WorkError(paging.error)
-                if (page.value == null && !page.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (page.value == null && !page.error) WorkLoading()
                 if (page.value?.artifacts?.isEmpty() == true) {
-                    Text(if (search.isEmpty() && type == null) "Artifacts Nod creates will appear here." else "No matching artifacts.")
+                    if (search.isEmpty() && type == null) EmptyPanel("No artifacts yet", "Files Nod creates will appear here.")
+                    else EmptyPanel("No matching artifacts")
                 }
             }
         }
-        items(page.value?.artifacts.orEmpty(), key = { it.id }) { entry ->
+        itemsIndexed(page.value?.artifacts.orEmpty(), key = { _, entry -> entry.id }) { index, entry ->
             Surface(onClick = { selected = entry.id }, color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.extraLarge) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                shape = groupShape(index, page.value?.artifacts.orEmpty().size)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ConnectionMark(if (entry.type == "images") "▧" else "▤", accent = entry.type == "images")
                     Column(Modifier.weight(1f)) {
@@ -118,13 +120,13 @@ internal fun ArtifactsScreen(
                     refresh++
                 }
             }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Delete all versions") }
-            TextButton({ delete = null }, enabled = !action.busy) { Text("Keep artifact") }
+            FilledTonalButton({ delete = null }, enabled = !action.busy) { Text("Keep artifact") }
         }
     }
     if (filter) ConnectionForm("File type", { filter = false }) {
-        TextButton({ type = null; filter = false }) { Text("All file types") }
+        FilledTonalButton({ type = null; filter = false }) { Text("All file types") }
         artifactTypes.forEach { (id, label) ->
-            TextButton({ type = id; filter = false }) { Text(label) }
+            FilledTonalButton({ type = id; filter = false }) { Text(label) }
         }
     }
 }
@@ -163,7 +165,7 @@ private fun ArtifactDetail(
     ConnectionForm(entry.title, { if (!save.busy && pickFile == null) close() }) {
         WorkError(if (versions.error) "Couldn’t load versions. Showing the version from the library." else null) { versions.retry++ }
         WorkError(save.error ?: if (pickerError) "No file picker available." else null)
-        if (versions.value == null && !versions.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (versions.value == null && !versions.error) WorkLoading()
         if (versions.value.orEmpty().size > 1) {
             var expanded by remember { mutableStateOf(false) }
             Box {
@@ -233,7 +235,7 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
     val bytes = original.value
     WorkError(if (original.error) "Couldn’t load the preview." else null) { original.retry++ }
     if (bytes == null) {
-        if (!original.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!original.error) WorkLoading()
         return
     }
     val preview = workRead(file.id to page, bytes) {
@@ -266,12 +268,12 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
             }
             if (result.pageCount > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ page-- }, enabled = page > 0) { Text("Previous") }
-                Text("${page + 1} of ${result.pageCount}")
-                TextButton({ page++ }, enabled = page + 1 < result.pageCount) { Text("Next") }
+                FilledTonalButton({ page-- }, enabled = page > 0) { Text("Previous") }
+                Text("${page + 1} of ${result.pageCount}", style = NodMono)
+                FilledTonalButton({ page++ }, enabled = page + 1 < result.pageCount) { Text("Next") }
             }
         }
-        null -> if (!preview.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        null -> if (!preview.error) WorkLoading()
     }
 }
 

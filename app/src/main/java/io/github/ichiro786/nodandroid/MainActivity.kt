@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.ichiro786.nodandroid.data.settings.AppearanceRepository
@@ -25,6 +26,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val nod get() = (application as NodApplication).repository
+
+    private var alertIntent by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        alertIntent = intent
+    }
 
     override fun onStart() {
         super.onStart()
@@ -41,6 +49,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val alerts = io.github.ichiro786.nodandroid.data.PhoneAlerts(applicationContext)
+        if (alerts.enabled && alerts.allowed && getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(734) == null) alerts.enable()
+        if (savedInstanceState == null) alertIntent = intent
         splash.setKeepOnScreenCondition { nod.home.value.connection == Connection.Loading }
         enableEdgeToEdge()
 
@@ -59,6 +70,8 @@ class MainActivity : ComponentActivity() {
             NodTheme(appearance, dark) {
                 NodApp(
                     repository = nod,
+                    alertIntent = alertIntent,
+                    consumeAlert = { alertIntent = null },
                     appearance = appearance,
                     onThemeModeChange = { mode -> saveAppearance { repository.setThemeMode(mode) } },
                     onAmoledChange = { enabled -> saveAppearance { repository.setAmoled(enabled) } },

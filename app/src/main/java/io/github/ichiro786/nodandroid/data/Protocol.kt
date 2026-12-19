@@ -112,6 +112,8 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val suggestions: Suggestions? = null,
     val attachments: List<Attachment> = emptyList(),
     val reaction: String? = null,
+    val passed: Boolean = false,
+    val replyTo: ReplyReference? = null,
     val snippet: String? = null,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
@@ -151,6 +153,7 @@ private val ordinaryActions = mapOf(
     val decline: String? = null,
     val cardQuestion: String? = null,
     val bodyCut: Boolean = false,
+    val failure: String? = null,
 ) {
     // Nod strips the action identifier. Only expose recognizable, complete actions.
     val allowed get() = id.isNotBlank() && !bodyCut &&
@@ -245,6 +248,7 @@ internal data class Streams(
     val kind: String = "recurring", val cron: String? = null, val runAt: String? = null,
     val timeZone: String = "UTC", val revision: Int? = null, val activeRun: ActiveRun? = null,
     val monthlyUsd: Double? = null, val runUsd: Double? = null, val watch: List<String>? = null,
+    val model: ModelSelection? = null, val needsInstruction: Boolean = false,
 )
 @Serializable internal data class Run(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
@@ -252,3 +256,14 @@ internal data class Streams(
     val id: String = "", val costUsd: Double? = null, val error: String? = null,
 )
 @Serializable internal data class Runs(val runs: List<Run>, val nextCursor: String? = null)
+
+@Serializable internal data class ReplyReference(val id: String, val role: String = "", val text: String = "", val isQuote: Boolean = false)
+@Serializable internal data class ScheduleDraft(val title: String, val prompt: String, val omittedSensitive: Boolean = false, val hasAttachments: Boolean = false)
+
+internal fun Message.passBot() = (presentation as? JsonObject)?.takeIf {
+    !passed && !restricted && (it["type"] as? JsonPrimitive)?.content == "pass"
+}?.let { (it["botId"] as? JsonPrimitive)?.content }
+
+internal fun Home.mergeAround(page: List<Message>) = (messages + page)
+    .filter { it.botId == botId && it.id !in hidden }
+    .distinctBy { it.id }.sortedWith(compareBy(Message::createdAt, Message::id))

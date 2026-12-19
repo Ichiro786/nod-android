@@ -59,10 +59,10 @@ internal fun SetupScreens(
                     Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)) {
                         WorkError(action.error)
-                        Button(::next, Modifier.fillMaxWidth(), enabled = !action.busy && signIn == null) {
+                        Button(::next, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !action.busy && signIn == null) {
                             Text(if (apps) "Continue to notifications" else "Finish setup")
                         }
-                        TextButton(::next, Modifier.fillMaxWidth(), enabled = !action.busy && signIn == null) {
+                        FilledTonalButton(::next, Modifier.fillMaxWidth(), enabled = !action.busy && signIn == null) {
                             Text("Set up later")
                         }
                     }

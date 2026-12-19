@@ -25,7 +25,7 @@ internal fun scheduleStatus(schedule: Schedule): String = when {
 }
 
 @Composable
-internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, close: () -> Unit, edit: () -> Unit) {
+internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, models: ModelsRepository?, close: () -> Unit, edit: () -> Unit) {
     val history = workRead(work to schedule.id, home.refreshCount) { work.history(schedule.id) }
     val action = rememberWorkAction()
     val first = history.value
@@ -44,6 +44,16 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
     LaunchedEffect(active?.turnId) {
         if (stopTarget != active?.turnId) stopTarget = null
     }
+    var deleting by remember(schedule.id) { mutableStateOf(false) }
+    var picking by remember(schedule.id) { mutableStateOf(false) }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
+        title = { Text("Delete this schedule?") },
+        text = { Text("Future runs will be cancelled. This cannot be undone.") },
+        confirmButton = { TextButton({
+            deleting = false
+            action.perform("Couldn’t delete schedule.") { work.deleteSchedule(schedule.id); close() }
+        }, enabled = enabled && active == null) { Text("Delete") } },
+        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } })
     WorkSheet(home.workText(schedule.title), { if (!action.busy) close() }) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -58,12 +68,29 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                     schedule.monthlyUsd?.let { Caption("${dollars(it)} estimated monthly") }
                     schedule.runUsd?.let { Caption("${dollars(it)} estimated per run") }
                     Text(home.workText(schedule.prompt))
+                    if (schedule.needsInstruction) Caption("Edit the instructions before resuming.")
+                    OutlinedButton({ deleting = true }, enabled = enabled && active == null) { Text("Delete schedule") }
+                    if (models != null) {
+                        FilledTonalButton({ picking = !picking; if (picking) models.load() }, enabled = enabled) { Text("Change schedule model") }
+                        if (picking) {
+                            val state by models.state.collectAsState()
+                            val save: (ModelSelection?) -> Unit = { choice ->
+                                action.perform("Couldn’t change model.") { work.scheduleModel(schedule.id, choice); picking = false }
+                            }
+                            FilledTonalButton({ save(null) }, enabled = enabled) { Text("Use default model") }
+                            state.snapshot?.let {
+                                ModelPicker(it, ModelTarget.Chat, Modifier.heightIn(max = 400.dp), null, enabled,
+                                    { save(it) }, {}, botChoice = schedule.model, taskPicker = true)
+                            }
+                            WorkError(state.error)
+                        }
+                    }
                 }
             }
             item {
                 Column {
                     WorkError(action.error)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkActions {
                         if (active != null) {
                             Button({ stopTarget = active.turnId }, enabled = enabled) { Text("Stop run") }
                         } else {
@@ -72,7 +99,7 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                                     work.runNow(schedule.id, checkNotNull(revision))
                                     history.retry++
                                 }
-                            }, enabled = enabled && editable && revision != null && !starting) {
+                            }, enabled = enabled && editable && revision != null && !starting && !schedule.needsInstruction) {
                                 Text(if (starting) "Run requested" else "Run now")
                             }
                         }
@@ -80,11 +107,11 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                         val expired = schedule.kind == "once" && runCatching {
                             schedule.runAt?.let { Instant.parse(it) <= Instant.now() } == true
                         }.getOrDefault(false)
-                        if (schedule.enabled || !expired) TextButton({
+                        if (schedule.enabled || !expired) FilledTonalButton({
                             action.perform("Couldn’t update this schedule.") {
                                 work.setScheduleEnabled(schedule.id, checkNotNull(revision), !schedule.enabled)
                             }
-                        }, enabled = enabled && revision != null && (schedule.enabled || editable)) {
+                        }, enabled = enabled && revision != null && (schedule.enabled || (editable && !schedule.needsInstruction))) {
                             Text(if (schedule.enabled) "Pause" else "Resume")
                         }
                     }
@@ -93,8 +120,8 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
             }
             item { Text("Run history", style = MaterialTheme.typography.titleMedium) }
             if (history.error) item { WorkError("Couldn’t load run history.") { history.retry++ } }
-            if (first == null && !history.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (first != null && rows.isEmpty()) item { Text("This schedule hasn’t run yet.") }
+            if (first == null && !history.error) item { WorkLoading() }
+            if (first != null && rows.isEmpty()) item { EmptyPanel("This schedule hasn’t run yet.") }
             items(rows, key = { it.id }) { run ->
                 Panel {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,14 +134,14 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                     val text = run.messageText?.takeUnless { it == run.messagePreview }
                     if (text != null) {
                         if (expanded == run.id) Text(home.workText(text))
-                        TextButton({ expanded = if (expanded == run.id) null else run.id }) {
+                        FilledTonalButton({ expanded = if (expanded == run.id) null else run.id }) {
                             Text(if (expanded == run.id) "Hide result" else "Read result")
                         }
                     }
                 }
             }
             if (next != null) item {
-                TextButton({
+                FilledTonalButton({
                     action.perform("Couldn’t load earlier runs.") {
                         val page = work.history(schedule.id, next)
                         extra = extra + page.runs
@@ -130,7 +157,7 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
         title = { Text("Stop this run?") },
         text = { Column { Text("Other runs will follow the schedule."); WorkError(action.error) } },
         confirmButton = {
-            TextButton({
+            FilledTonalButton({
                 action.perform("Couldn’t stop this run.") {
                     work.stopRun(schedule.id, target)
                     stopTarget = null
@@ -143,14 +170,14 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
 }
 
 @Composable
-internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodRepository, work: WorkRepository, close: () -> Unit) {
+internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodRepository, work: WorkRepository, draft: ScheduleDraft? = null, close: () -> Unit) {
     // Freeze the edit revision when the sheet opens. A live refresh must never rebase a dirty draft.
     val base = remember { saved }
     val default = remember {
         base?.timing() ?: ScheduleTiming(date = LocalDate.now(ZoneId.systemDefault()).plusDays(1).toString())
     }
-    var title by remember { mutableStateOf(base?.title.orEmpty()) }
-    var prompt by remember { mutableStateOf(base?.prompt.orEmpty()) }
+    var title by remember { mutableStateOf(draft?.title ?: base?.title.orEmpty()) }
+    var prompt by remember { mutableStateOf(draft?.prompt ?: base?.prompt.orEmpty()) }
     var frequency by remember { mutableStateOf(default.frequency) }
     var time by remember { mutableStateOf(default.time) }
     var zone by remember { mutableStateOf(default.zone) }
@@ -171,6 +198,8 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
     WorkSheet(if (base == null) "New schedule" else "Edit schedule", { if (enabled) close() }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (draft?.omittedSensitive == true) Caption("Sensitive details were omitted.")
+            if (draft?.hasAttachments == true) Caption("Attachments won’t carry over.")
             WorkField(title, { title = it }, "Name", enabled)
             WorkField(prompt, { prompt = it }, "What should Nod do?", enabled, singleLine = false)
             TimingMenu("Repeat", frequency.name, Frequency.entries.map { it.name }, enabled) {
@@ -256,13 +285,13 @@ internal fun ScheduleIdeasSheet(home: Home, work: WorkRepository, close: () -> U
         WorkError("Couldn’t load ideas.".takeIf { data.error }) { data.retry++ }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ideas == null && !data.error) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (ideas?.isEmpty() == true) item { Text("No schedule ideas to show.") }
+            if (ideas == null && !data.error) item { WorkLoading() }
+            if (ideas?.isEmpty() == true) item { EmptyPanel("No schedule ideas to show.") }
             items(ideas.orEmpty()) { idea ->
                 Panel {
                     Text(idea.title, style = MaterialTheme.typography.titleMedium)
                     Caption(listOfNotNull(idea.timingLabel, idea.app).joinToString(" · "))
-                    TextButton({ choose(idea) }) { Text("Discuss in Chat") }
+                    FilledTonalButton({ choose(idea) }) { Text("Discuss in Chat") }
                 }
             }
         }

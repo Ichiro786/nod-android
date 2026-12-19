@@ -40,7 +40,7 @@ internal val channelOptions = listOf(
 @Composable
 internal fun ChannelRow(title: String, subtitle: String, status: String, mark: String, open: (() -> Unit)? = null) {
     val content: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             ConnectionMark(mark, channel = true)
             Column(Modifier.weight(1f)) {
@@ -49,7 +49,7 @@ internal fun ChannelRow(title: String, subtitle: String, status: String, mark: S
             }
             Surface(color = if (status == "On" || status == "Connected" || status == "Linked")
                 MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.small) {
+                shape = MaterialTheme.shapes.medium) {
                 Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -146,7 +146,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
             qrError -> "Couldn’t check pairing. Nod will retry while this screen is open."
             else -> null
         })
-        if (status.value == null && !status.error) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.value == null && !status.error) WorkLoading()
         if (status.value?.ready == false && summary?.managed != true) Text("Channel setup requires a secure key store on your Nod server.")
         if (summary?.managed == true) {
             Panel {
@@ -188,6 +188,14 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                                 "awaiting_scan" -> "Waiting for a fresh QR code…"
                                 else -> "Waiting for WhatsApp…"
                             })
+                        link?.pairingId?.takeIf { state == "awaiting_scan" }?.let { current ->
+                            FilledTonalButton({
+                                action.perform("Couldn’t cancel linking.") {
+                                    library.cancelWhatsApp(current)
+                                    link = null
+                                }
+                            }, enabled = !action.busy) { Text("Cancel QR linking") }
+                        }
                         if (link?.activeQr(now) == null) {
                             val pairingId = link?.pairingId
                             OutlinedButton({
@@ -233,8 +241,8 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                     link = null
                 }
             }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Reconnect") }
-            TextButton({ edit = true }, enabled = !action.busy && status.value?.ready == true) { Text("Change setup") }
-            TextButton({ unlink = true }, enabled = !action.busy) { Text("Disconnect $title", color = MaterialTheme.colorScheme.error) }
+            FilledTonalButton({ edit = true }, enabled = !action.busy && status.value?.ready == true) { Text("Change setup") }
+            OutlinedButton({ unlink = true }, enabled = !action.busy) { Text("Disconnect $title", color = MaterialTheme.colorScheme.error) }
         } else {
             Panel {
                 Text(if (telegram) "Connect Telegram" else "Connect WhatsApp", style = MaterialTheme.typography.titleMedium)
@@ -261,7 +269,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                 unlink = false
             }
         }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Disconnect") }
-        TextButton({ unlink = false }, enabled = !action.busy) { Text("Keep connected") }
+        FilledTonalButton({ unlink = false }, enabled = !action.busy) { Text("Keep connected") }
     }
 }
 
@@ -301,7 +309,7 @@ private fun ChannelSetupForm(
                 }
                 Text(if (cloud) "Use a Meta app with WhatsApp enabled and a business sender number. Replies are available for 24 hours after a message."
                     else "WhatsApp will show Nod as a linked device. You’ll need another screen to display the linking QR code.")
-                TextButton({
+                FilledTonalButton({
                     val url = if (cloud) "https://www.whatsapp.com/legal/business-solution-terms"
                         else "https://www.whatsapp.com/legal/terms-of-service"
                     openError = !openModelLink(context, url)
@@ -348,9 +356,9 @@ private fun ChannelSetupForm(
                     else -> "Show linking QR code"
                 })
             }
-            if (telegram) TextButton({ stage = 0 }, enabled = !action.busy) { Text("Back to BotFather instructions") }
+            if (telegram) FilledTonalButton({ stage = 0 }, enabled = !action.busy) { Text("Back to BotFather instructions") }
         }
-        if (action.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (action.busy) WorkLoading()
     }
 }
 
@@ -366,5 +374,5 @@ private fun PairingQr(value: String, description: String) {
         }.getOrNull()
     }
     if (image == null) Text("Couldn’t render this pairing code. Use Nod on another device.")
-    else Image(image, description, Modifier.fillMaxWidth().height(214.dp))
+    else Image(image, description, Modifier.fillMaxWidth().height(224.dp))
 }
