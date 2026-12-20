@@ -15,11 +15,6 @@ Build Tools **36.0.0** and Platform Tools. Point `ANDROID_HOME` or `sdk.dir`
 in `local.properties` at the SDK. The [app configuration](app/build.gradle.kts)
 targets API 37 and supports Android 8.0 (API 26) and newer.
 
-**Verification in this checkout:** None of the Android commands below ran to
-completion. The three Gradle invocations stopped before Gradle started because
-Java was missing. No compilation, tests, lint or APK assembly ran. The install
-and launch commands are untested here because `adb` and a device were unavailable.
-
 From the repository root:
 
 ```sh
@@ -89,3 +84,28 @@ Two distinctions matter when debugging chat:
 - A **turn** is a unit of agent work. `Home` separates the current chat's
   owner-started turns from task, schedule and channel work. Background activity
   alone shouldn't lock the composer or make the chat's Stop button available.
+
+`ChatScreen` renders a reversed list from `chatEntries`. A saved reply takes
+over its stream's row key. Jump and Review use that same list, including any
+notices ahead of it. `ReplyText` keeps a parsed prefix visible during streaming
+and falls back to text until Markdown is ready. `NodLinkRouter.webUrl` checks
+links before Android opens them. App discovery stays inside Nod.
+
+`NodApp` uses fade-through navigation and `ChromePadding` for system bars and
+the keyboard. The transcript fills the screen. Its bottom content padding
+includes the measured chat controls, so the last message clears the composer
+while older messages scroll behind it. The composer and navigation pill each
+clip their own Haze effect. Older Android versions use tinted surfaces.
+
+## Check chat on a device
+
+1. Alternate between Chat, Settings and the other tabs, then use Back. Look
+   for overlapping titles, empty bubbles or a jump to a different message.
+2. Stream a long formatted reply. Scroll up before it finishes and check that
+   the saved reply appears once without pulling you back to the bottom.
+3. Long-press a user message and an agent reply. Check Copy, Cancel, outside
+   tap and Back. Only eligible agent replies offer Reply and reactions. Check
+   that opening the dialog leaves the transcript in place and links still open.
+4. Open and close the keyboard with a multiline draft and an attachment. Check
+   the last message, composer and navigation pill in light, dark and AMOLED
+   themes, with and without system blur. Check recording and cancellation too.
