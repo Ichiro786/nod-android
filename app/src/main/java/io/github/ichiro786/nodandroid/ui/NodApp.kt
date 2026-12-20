@@ -14,11 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,10 +40,13 @@ import io.github.ichiro786.nodandroid.data.NodRepository
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
+import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
+import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.components.SettingsHeader
 import io.github.ichiro786.nodandroid.ui.screens.*
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 internal sealed interface NodRoute {
@@ -112,8 +117,15 @@ internal fun NodApp(
     val working = home.state == NodState.Thinking || home.state == NodState.Working
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
-    var menu by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    fun openDrawer() {
+        focus.clearFocus()
+        scope.launch { drawer.open() }
+    }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
+    var searchTerm by remember(models, home.botId) { mutableStateOf("") }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
     val openApps: () -> Unit = { nav.navigate(NodRoute.Apps()) { launchSingleTop = true } }
     val openArtifacts: () -> Unit = { nav.navigate(NodRoute.Artifacts) { launchSingleTop = true } }
@@ -194,6 +206,29 @@ internal fun NodApp(
     )
 
     CompositionLocalProvider(LocalConnection provides home.connection) {
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen || (selected != null && !inSkills),
+        drawerContent = {
+            NodDrawer(drawer, home, selected, repository::safeInput,
+                onChat = { repository.selectChat(it); switchTab(NodTab.Chat) },
+                onManage = { switchTab(NodTab.Chat); chatPanel = "Chats" },
+                onSearch = {
+                    switchTab(NodTab.Chat)
+                    searchTerm = it
+                    chatPanel = "Search chat"
+                },
+                onTab = ::switchTab,
+                onPlace = {
+                    when (it) {
+                        DrawerPlace.Apps -> openApps()
+                        DrawerPlace.Artifacts -> openArtifacts()
+                        DrawerPlace.Settings -> openSettings()
+                    }
+                },
+            )
+        },
+    ) {
     Surface(
         Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -304,29 +339,12 @@ internal fun NodApp(
             if (settingsChrome) {
                 SettingsHeader(haze, onBack = { nav.popBackStack() }, title = if (inApps) "Apps and channels" else "Settings")
             } else if (!inModels) {
-                FloatingHeader(haze, home.state, home.step, { menu = true }, openSettings, Modifier.align(Alignment.TopCenter),
+                FloatingHeader(haze, home.state, home.step, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
                     onBack = if (inTask || inChannel || inArtifacts || inSkills) ({ nav.popBackStack() }) else null)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                listOf("Chats", "Search chat").forEach { action ->
-                    DropdownMenuItem(text = { Text(action) }, onClick = {
-                        menu = false
-                        switchTab(NodTab.Chat)
-                        chatPanel = action
-                    })
-                }
-                DropdownMenuItem(text = { Text("Apps and channels") }, onClick = { menu = false; openApps() })
-                DropdownMenuItem(text = { Text("Artifacts") }, onClick = { menu = false; openArtifacts() })
-                NodTab.entries.forEach { tab ->
-                    DropdownMenuItem(text = { Text(tab.title) }, onClick = {
-                        menu = false
-                        switchTab(tab)
-                    })
-                }
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
             chatPanel?.let { action ->
-                ChatPanel(action, home, repository, modelState.snapshot) { chatPanel = null }
+                ChatPanel(action, home, repository, modelState.snapshot, searchTerm) { chatPanel = null }
             }
             if (changeAddress) AddressDialog(home, repository) { changeAddress = false }
             home.error?.let { error ->
@@ -355,6 +373,7 @@ internal fun NodApp(
                     .padding(bottom = 20.dp),
             )
         }
+    }
     }
     }
 }

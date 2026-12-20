@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPanel(
-    action: String, home: Home, repository: NodRepository, models: ModelsSnapshot?, close: () -> Unit,
+    action: String, home: Home, repository: NodRepository, models: ModelsSnapshot?, searchTerm: String, close: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<Bot?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -65,7 +65,7 @@ internal fun ChatPanel(
         containerColor = colors.surface,
     ) {
         when {
-            action == "Search chat" -> SearchChat(home, repository, close)
+            action == "Search chat" -> SearchChat(home, repository, searchTerm, close)
             bot == null -> LazyColumn(
                 Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -151,9 +151,9 @@ internal fun ChatPanel(
 }
 
 @Composable
-private fun SearchChat(home: Home, repository: NodRepository, close: () -> Unit) {
+private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(searchTerm) }
     var hits by remember { mutableStateOf(emptyList<Message>()) }
     var status by remember { mutableStateOf("") }
     LaunchedEffect(query) {
