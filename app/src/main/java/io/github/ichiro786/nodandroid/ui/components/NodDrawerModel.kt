@@ -7,8 +7,9 @@ import io.github.ichiro786.nodandroid.data.Home
 /** Ordered by urgency so a live local signal can raise, never lower, what the server reported. */
 internal enum class ChatStatus { Idle, Working, NeedsYou }
 
-/** Drawer destinations other than chats. Pill tabs are never repeated in the drawer. */
-internal enum class DrawerPlace { Apps, Artifacts, Settings }
+internal enum class DrawerPlace(val title: String) {
+    Apps("Apps and channels"), Artifacts("Artifacts"), Settings("Settings"),
+}
 
 internal data class DrawerChat(
     /** Null for Nod's main chat. */
@@ -71,15 +72,22 @@ private fun summaryFor(status: ChatStatus, idle: String) = when (status) {
     ChatStatus.Idle -> idle
 }
 
-/** Nod's main chat first, then every bot with an id, marking the open chat as active. */
-internal fun drawerChats(home: Home): List<DrawerChat> {
+// Empty ids are reserved for the main chat. Keep only ids in saved instance state.
+internal fun recordVisit(recent: List<String>, id: String?) =
+    (listOf(id.orEmpty()) + (recent - id.orEmpty())).take(30)
+
+internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: String = ""): List<DrawerChat> {
     val mainActive = home.botId == null
     val mainStatus = if (mainActive) home.liveStatus() else ChatStatus.Idle
     val main = DrawerChat(null, "Nod", "N", summaryFor(mainStatus, "Main chat"), mainStatus, mainActive, null)
-    return listOf(main) + home.bots.filter { it.id.isNotEmpty() }.map { bot ->
+    val chats = listOf(main) + home.bots.filter { it.id.isNotEmpty() }.map { bot ->
         val active = home.botId == bot.id
         val status = maxOf(botStatus(bot.status), if (active) home.liveStatus() else ChatStatus.Idle)
         DrawerChat(bot.id, bot.name.trim().ifBlank { "Untitled bot" }, initialOf(bot.name, "•"),
             summaryFor(status, bot.job), status, active, bot)
     }
+    val term = query.trim()
+    return chats.filter {
+        it.name.contains(term, ignoreCase = true) || (it.bot?.job ?: "Main chat").contains(term, ignoreCase = true)
+    }.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
 }
