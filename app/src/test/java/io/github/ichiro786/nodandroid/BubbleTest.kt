@@ -31,7 +31,7 @@ class BubbleTest {
     @Test fun standaloneContentDoesNotGroup() {
         assertTrue(first.plainBubble())
         assertFalse(first.copy(reaction = "yes").plainBubble())
-        assertFalse(first.copy(text = "password").plainBubble())
+        assertTrue(first.copy(text = "password").plainBubble())
         assertFalse(first.copy(replyToMessageId = "m").plainBubble())
         assertFalse(first.copy(kind = "unsupported").plainBubble())
     }

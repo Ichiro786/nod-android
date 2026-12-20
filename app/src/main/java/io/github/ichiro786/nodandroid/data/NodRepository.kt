@@ -35,7 +35,12 @@ internal data class Home(
     val messages: List<Message> = emptyList(),
     val outgoing: List<Message> = emptyList(),
     val streams: Streams = Streams(),
+    // Running or queued turns this chat's owner started. Schedules, channel events, tasks and runs never count.
     val turns: Set<String> = emptySet(),
+    // Turns known to be background, task or schedule-run work in this chat.
+    val background: Set<String> = emptySet(),
+    // The latest owner turn, when it failed without posting a reply. Its error is shown verbatim.
+    val failedTurn: Turn? = null,
     val verification: Set<String> = emptySet(),
     val tasks: List<Task> = emptyList(),
     val schedules: List<Schedule> = emptyList(),
@@ -63,22 +68,23 @@ internal data class Home(
 ) {
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
-    val working get() = bot?.status == "working" || turns.isNotEmpty() || streams.active.isNotEmpty() || current.isNotEmpty() ||
-        tasks.any { it.status == "working" } || outgoing.any { it.id !in failedSends }
+    val sending get() = outgoing.any { it.id !in failedSends }
+    val streaming get() = streams.active.values.any { it.turn !in background }
+    // Only the current chat turn: owner-started, not a task, schedule run, channel event or background turn.
+    val working get() = turns.isNotEmpty() || streaming || current.isNotEmpty() || sending
+    val stoppable get() = online && (turns.isNotEmpty() || current.isNotEmpty() || streaming)
     val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() || messages.any { it.pending } ||
         tasks.any { it.status == "needs_you" }
-    val state get() = pose(
-        online, needsYou, recent || current.isNotEmpty() || streams.active.isNotEmpty() ||
-            tasks.any { it.status == "working" }, working, finished,
-    )
-    val step get() = (current.firstOrNull()?.let { it.step ?: it.title }
-        ?: tasks.firstOrNull { it.status == "working" }?.let { it.now.ifBlank { it.title } })
-        ?.takeUnless(sensitive::containsMatchIn)
+    val state get() = pose(online, needsYou, recent || current.isNotEmpty() || streaming, working, finished)
+    val step get() = current.firstOrNull()?.let { it.step ?: it.title }?.takeIf { it.isNotBlank() }
         ?: if (state == NodState.Thinking) "Thinking" else "Working"
-    val canSend get() = online && verification.isEmpty() && messages.none { it.pending && (it.restricted || it.unsupported) }
+    // The composer locks only while this chat's own message is sending or its reply is streaming.
+    val canSend get() = online && !sending && !streaming
+    // Payment security codes stay on the computer: refuse code-like text while a payment verification is pending.
+    fun refusesCode(text: String) = verification.isNotEmpty() && paymentCodeLike(text)
 
     fun canAnswer(message: Message) = online && message.botId == botId && verification.isEmpty() && message.pending &&
-        message.role == "assistant" && !message.unsupported && !message.restricted &&
+        message.role == "assistant" && !message.unsupported && !message.computerOnly &&
         message.id !in submitting && message.id !in answered
 
     fun justSucceeded(latest: List<Turn>, saved: List<Message> = emptyList()): Boolean {
@@ -91,7 +97,10 @@ internal data class Home(
 
     fun withActivity(items: List<Step>): Home {
         val scoped = items.filter { it.botId == botId }
-        return copy(current = scoped, activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
+        val (foreground, other) = scoped.partition { it.foreground }
+        val hidden = other.map { it.turnId }.toSet()
+        return copy(current = foreground, background = background + hidden, turns = turns - hidden,
+            activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
 }
@@ -247,7 +256,7 @@ internal class NodRepository(private val store: PairingStore) {
                                     frame.clear()
                                     if (merged != data.streams) {
                                         data = data.copy(streams = merged)
-                                        if (merged.active.isNotEmpty()) busy()
+                                        if (data.streaming) busy()
                                     }
                                 }
                             }
@@ -393,7 +402,9 @@ internal class NodRepository(private val store: PairingStore) {
         val botId = old.botId
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
         val turns = s.turns.filter { it.botId == botId }
-        val running = turns.filter { it.status in listOf("running", "queued") }.map { it.id }.toSet()
+        val background = (if (same) old.background else emptySet()) +
+            backgroundTurns(turns, s.activity.filter { it.botId == botId })
+        val running = runningChatTurns(turns, background)
         val completed = turns.filter { it.id !in running }.map { it.id }.toSet()
         val latest = s.messages.filter { it.botId == botId }
         val ended = same && old.justSucceeded(turns, latest)
@@ -405,10 +416,11 @@ internal class NodRepository(private val store: PairingStore) {
         val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn in completed }.keys
         val pending = s.pendingAnswerChoiceMessageIds?.toSet()
         val messages = (older + latest).map { it.withPending(pending) }
+        val failedTurn = failedOwnerTurn(turns, messages, background)
         data = old.copy(
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
-            failedSends = old.failedSends - ids, turns = running, streams = streams.retire(retired),
+            failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
             pendingQuestions = pending, verification = s.verificationRequests.filter { it.botId == botId }.map { it.turnId }.toSet(),
             earlier = if (older.isEmpty()) s.hasEarlierMessages else old.earlier,
             activity = if (same) old.activity else emptyList(),
@@ -511,7 +523,7 @@ internal class NodRepository(private val store: PairingStore) {
 
     fun react(message: Message, emoji: String) {
         if (!data.canSend || data.needsYou || message.botId != data.botId || message.role != "assistant" ||
-            message.restricted || message.pending || message.turnId in data.verification) return
+            message.computerOnly || message.pending || message.turnId in data.verification) return
         post("react:${message.id}", "messages/${message.id}/reaction", buildJsonObject {
             put("reaction", JsonPrimitive(emoji.takeUnless { it == message.reaction }))
         })
@@ -522,7 +534,7 @@ internal class NodRepository(private val store: PairingStore) {
         checkNotNull(api).upload(resolver, uri)
 
     suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?) {
-        check(data.canSend && botId == data.botId && safeInput(text))
+        check(data.canSend && botId == data.botId && safeInput(text) && data.verification.isEmpty())
         val body = data.payload(text, UUID.randomUUID().toString(), reply)
         checkNotNull(api).voice(file, body)
         refresh()
@@ -531,7 +543,7 @@ internal class NodRepository(private val store: PairingStore) {
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
     fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList()): Boolean {
-        if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text)) return false
+        if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files)
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
@@ -598,7 +610,7 @@ internal class NodRepository(private val store: PairingStore) {
                 outgoing?.replyToMessageId?.takeIf { target -> data.messages.none { it.id == target } }?.let { target ->
                     require(target.matches(Regex("[a-zA-Z0-9_-]+")) && safeInput(target))
                     val page = client.get<List<Message>>("messages/around/$target?limit=1")
-                    if (target in data.hidden || page.none { it.id == target && it.botId == botId && !it.restricted }) {
+                    if (target in data.hidden || page.none { it.id == target && it.botId == botId && !it.computerOnly }) {
                         data = data.copy(failures = data.failures + (id to "Original message unavailable."),
                             failedSends = data.failedSends + id, submitting = data.submitting - id)
                         return@launch

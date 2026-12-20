@@ -38,6 +38,9 @@ import java.io.File
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+// Voice is transcribed on the server, so it can't be checked for a spoken code first.
+private const val codeRefusal = "A payment is waiting for its card security code. Enter it on your computer, not in this chat."
+
 @Composable
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
@@ -77,6 +80,10 @@ internal fun ChatComposer(
         if (recorder != null) return
         if (!available) {
             error = "Chat isn’t ready. Tap the microphone again when connected."
+            return
+        }
+        if (home.verification.isNotEmpty()) {
+            error = codeRefusal
             return
         }
         error = null
@@ -221,6 +228,7 @@ internal fun ChatComposer(
             FilledIconButton({
                 if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
+                else if (home.refusesCode(draft.text)) error = codeRefusal
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment))) {
                     changeAttachment(null)
                     error = null
