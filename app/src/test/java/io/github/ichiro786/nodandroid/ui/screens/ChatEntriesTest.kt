@@ -11,6 +11,13 @@ import org.junit.Test
 class ChatEntriesTest {
     private val user = Message("u1", "user", "Plan my day")
 
+    @Test fun messageMenuOnlyUsesVisibleContent() {
+        assertEquals("Visible", user.copy(displayText = "Visible").menuText())
+        assertEquals("Answer", Message("a", "assistant", "Answer").menuText())
+        assertEquals(null, user.copy(kind = "unknown").menuText())
+        assertEquals(null, user.copy(displayText = "").menuText())
+    }
+
     @Test fun finishedReplyKeepsItsStreamRowKey() {
         val streaming = Streams().append("th", Event("delta", threadId = "th", turnId = "t1", streamId = "s1", text = "Here is"))
         val during = chatEntries(listOf(user), streaming)

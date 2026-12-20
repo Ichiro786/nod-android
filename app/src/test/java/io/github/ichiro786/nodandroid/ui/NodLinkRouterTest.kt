@@ -9,6 +9,15 @@ class NodLinkRouterTest {
     private val origin = "https://nod.example"
     private fun route(link: String, from: String? = origin) = NodLinkRouter.route(link, from)
 
+    @Test fun chatBrowserOnlyReceivesValidatedAbsoluteLinks() {
+        assertEquals("$origin/settings/models", NodLinkRouter.webUrl("/settings/models", origin))
+        assertEquals("$origin/help", NodLinkRouter.webUrl("help", origin))
+        assertEquals("https://example.com/page", NodLinkRouter.webUrl("https://example.com/page", origin))
+        assertNull(NodLinkRouter.webUrl("file:///document", origin))
+        assertNull(NodLinkRouter.webUrl("https://user@example.com", origin))
+        assertNull(NodLinkRouter.webUrl("http://example.com", origin))
+    }
+
     @Test fun changeModelLinkOpensModels() {
         assertEquals(NodLink.Models, route("/settings/models"))
         assertEquals(NodLink.Models, route("$origin/settings/models"))
