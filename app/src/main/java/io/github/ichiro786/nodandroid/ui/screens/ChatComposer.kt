@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -21,7 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -195,10 +196,10 @@ internal fun ChatComposer(
                     TextButton({ discard() }) { Text("Cancel") }
                 }
             } else {
-                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge,
+                Row(Modifier.weight(1f).frosted(haze, MaterialTheme.shapes.extraLarge,
                     floatingTint = colors.surfaceContainerHigh),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
                             Icon(Icons.Default.Add, "Attach a file")
@@ -218,13 +219,23 @@ internal fun ChatComposer(
                             })
                         }
                     }
-                    TextField(draft, { if (repository.safeInput(it.text)) change(it) },
+                    BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
                         Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
-                        placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent))
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = if (available) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)),
+                        cursorBrush = SolidColor(colors.primary),
+                    ) { input ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp)
+                            .padding(start = 4.dp, end = if (compact) 16.dp else 4.dp),
+                            contentAlignment = Alignment.CenterStart) {
+                            if (draft.text.isEmpty()) {
+                                Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (available) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f))
+                            }
+                            input()
+                        }
+                    }
                     if (!compact) IconButton(::startRecording, enabled = available && attachment == null) {
                         ComposerIcon(false)
                     }
@@ -239,7 +250,7 @@ internal fun ChatComposer(
                     error = null
                     clear()
                 }
-            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            }, Modifier.size(48.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                 enabled = available && (showMic || draft.text.isNotBlank() || attachment != null || recorder != null)) {
                 ComposerIcon(!showMic)
             }
