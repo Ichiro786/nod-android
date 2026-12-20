@@ -14,6 +14,20 @@ class NodDrawerModelTest {
     private val ops = Bot(id = "b2", name = "  ops", job = "Keeps servers up", status = "working")
     private val home = Home(Connection.Connected, "https://studio.tail1234.ts.net", bots = listOf(research, ops))
 
+    @Test fun recentChatsIgnoreRemovedBotsAndKeepUnvisitedChatsAvailable() {
+        val recent = listOf("b2", "removed", "")
+        assertEquals(listOf("b2", null, "b1"), drawerChats(home, recent).map { it.id })
+        assertEquals(listOf("b1", "b2", null), drawerChats(home, recordVisit(recent, "b1")).map { it.id })
+        assertEquals(listOf("", "b2", "removed"), recordVisit(recent, null))
+    }
+
+    @Test fun searchMatchesNamesAndJobsEvenWhenLiveStatusReplacesTheSummary() {
+        assertEquals("b2", drawerChats(home, query = "  SERVERS ").single().id)
+        assertEquals("b1", drawerChats(home, query = "Search").single().id)
+        assertNull(drawerChats(home, query = "main chat").single().id)
+        assertTrue(drawerChats(home, query = "missing").isEmpty())
+    }
+
     @Test fun initialsComeFromRealNames() {
         assertEquals("R", initialOf("research"))
         assertEquals("O", initialOf("  ops"))
