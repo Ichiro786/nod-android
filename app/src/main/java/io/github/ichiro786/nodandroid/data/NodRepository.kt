@@ -69,6 +69,8 @@ internal data class Home(
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
     val sending get() = outgoing.any { it.id !in failedSends }
+    fun withoutReplyText() = if (streams.active.isEmpty()) this else copy(streams = streams.withoutText())
+
     val streaming get() = streams.active.values.any { it.turn !in background }
     // Only the current chat turn: owner-started, not a task, schedule run, channel event or background turn.
     val working get() = turns.isNotEmpty() || streaming || current.isNotEmpty() || sending

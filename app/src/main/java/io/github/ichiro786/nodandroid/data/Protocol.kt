@@ -268,6 +268,13 @@ internal data class Streams(
         if (event.text.isEmpty()) return this
         return copy(active = active + (id to Stream(event.turnId, prior?.text.orEmpty() + event.text)))
     }
+
+    /** Which streams are live and whose turn each is, without their text: unchanged by a delta to an open stream. */
+    fun withoutText() = if (active.values.all { it.text.isEmpty() }) this
+        else copy(active = active.mapValues { Stream(it.value.turn, "") })
+
+    /** Live reply text by stream id. */
+    fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
 @Serializable internal data class Task(
