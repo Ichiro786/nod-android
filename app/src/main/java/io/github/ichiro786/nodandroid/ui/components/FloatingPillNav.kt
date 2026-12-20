@@ -44,7 +44,8 @@ internal fun FloatingPillNav(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = modifier.frosted(hazeState, CircleShape).selectableGroup().padding(7.dp),
+        modifier = modifier.frosted(hazeState, CircleShape, floatingTint = colors.surfaceContainer)
+            .selectableGroup().padding(7.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

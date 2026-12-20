@@ -188,10 +188,15 @@ internal fun ChatComposer(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (recorder != null) {
-                Text("Recording · Send to transcribe and post", Modifier.weight(1f))
-                TextButton({ discard() }) { Text("Cancel") }
+                Row(Modifier.weight(1f).frosted(haze, MaterialTheme.shapes.extraLarge,
+                    floatingTint = colors.surfaceContainerHigh).padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recording · Send to transcribe and post", Modifier.weight(1f))
+                    TextButton({ discard() }) { Text("Cancel") }
+                }
             } else {
-                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge),
+                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge,
+                    floatingTint = colors.surfaceContainerHigh),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,

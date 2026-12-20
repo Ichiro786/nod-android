@@ -4,12 +4,12 @@ import android.os.Build
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -37,7 +36,6 @@ import io.github.ichiro786.nodandroid.data.Attachment
 import io.github.ichiro786.nodandroid.data.Connection
 import io.github.ichiro786.nodandroid.data.ModelSetup
 import io.github.ichiro786.nodandroid.data.NodRepository
-import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
@@ -114,7 +112,6 @@ internal fun NodApp(
     val settingsChrome = settings || inApps
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
-    val working = home.state == NodState.Thinking || home.state == NodState.Working
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -168,13 +165,9 @@ internal fun NodApp(
             switchTab(NodTab.Chat)
         }
     }
-    val safe = WindowInsets.safeDrawing.asPaddingValues()
-    val layoutDirection = LocalLayoutDirection.current
-    val topSpace by animateDpAsState(
-        targetValue = if (settingsChrome) 68.dp else if (working) 122.dp else 86.dp,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "Header clearance",
-    )
+    val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val ime = WindowInsets.ime.asPaddingValues()
+    val topSpace = headerClearance(settingsChrome)
     // Destination content reads current state even when NavHost keeps the same graph.
     val currentAppearance by rememberUpdatedState(appearance)
     val currentModels by rememberUpdatedState(models)
@@ -191,18 +184,15 @@ internal fun NodApp(
     var changeAddress by remember(work) { mutableStateOf(false) }
     var bannerHeight by remember { mutableStateOf(72.dp) }
     val density = LocalDensity.current
-    val chatKeyboard = selected == NodTab.Chat && WindowInsets.ime.getBottom(density) > 0
+    val keyboardVisible by remember(ime) { derivedStateOf { ime.calculateBottomPadding() > 0.dp } }
+    val showNav = !settingsChrome && !inModels && !inTask
+    val banner = if (home.error != null) bannerHeight else 0.dp
+    // Both destinations remain composed during navigation. Each keeps its own insets until it leaves.
     val padding by rememberUpdatedState(
-        PaddingValues(
-            start = safe.calculateStartPadding(layoutDirection) + 16.dp,
-            top = safe.calculateTopPadding() + topSpace + if (home.error != null) bannerHeight else 0.dp,
-            end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + when {
-                chatKeyboard -> 0.dp
-                settingsChrome || inTask -> 16.dp
-                else -> 82.dp
-            },
-        ),
+        ChromePadding(safe, ime, headerClearance(false) + banner, navClearance(true), 16.dp),
+    )
+    val settingsPadding by rememberUpdatedState(
+        ChromePadding(safe, ime, headerClearance(true) + banner, navClearance(false), 16.dp),
     )
 
     CompositionLocalProvider(LocalConnection provides home.connection) {
@@ -240,7 +230,10 @@ internal fun NodApp(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                NavHost(navController = nav, startDestination = NodRoute.Chat) {
+                NavHost(navController = nav, startDestination = NodRoute.Chat,
+                    enterTransition = { fadeThroughEnter() }, exitTransition = { fadeThroughExit() },
+                    popEnterTransition = { fadeThroughEnter() }, popExitTransition = { fadeThroughExit() },
+                ) {
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
@@ -259,7 +252,7 @@ internal fun NodApp(
                     composable<NodRoute.TaskDetail> { detail ->
                         key(currentWork, home.botId) {
                             TaskDetailScreen(detail.toRoute<NodRoute.TaskDetail>().id, home, repository, currentWork,
-                                currentModels, currentModelState, padding, currentPrefill)
+                                currentModels, currentModelState, padding.copy(bottom = navClearance(false)), currentPrefill)
                         }
                     }
                     composable<NodRoute.Activity> {
@@ -280,7 +273,7 @@ internal fun NodApp(
                         }
                         SettingsScreen(home, repository, companion = currentCompanion,
                             appearance = currentAppearance,
-                            padding = padding,
+                            padding = settingsPadding,
                             onThemeModeChange = onThemeModeChange,
                             onAmoledChange = onAmoledChange,
                             onDynamicColorChange = onDynamicColorChange,
@@ -303,7 +296,7 @@ internal fun NodApp(
                     }
                     composable<NodRoute.Apps> { apps ->
                         key(currentLibrary) {
-                            AppsScreen(currentLibrary, padding, apps.toRoute<NodRoute.Apps>().proposal) {
+                            AppsScreen(currentLibrary, settingsPadding, apps.toRoute<NodRoute.Apps>().proposal) {
                                 nav.navigate(NodRoute.Channel(it))
                             }
                         }
@@ -360,7 +353,7 @@ internal fun NodApp(
                     }
                 }
             }
-            if (!settingsChrome && !inModels && !inTask && !chatKeyboard) FloatingPillNav(
+            if (showNav && !(selected == NodTab.Chat && keyboardVisible)) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,

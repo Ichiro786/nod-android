@@ -2,7 +2,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -10,7 +10,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +20,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import io.github.ichiro786.nodandroid.ui.GrowSpot
+import io.github.ichiro786.nodandroid.ui.NodLinkRouter
+import io.github.ichiro786.nodandroid.ui.bottomPadding
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.State as MarkdownState
+import com.mikepenz.markdown.model.parseMarkdownFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import io.github.ichiro786.nodandroid.data.*
@@ -58,19 +67,19 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         }
     }
     val systemLinks = LocalUriHandler.current
-    val links = object : UriHandler {
+    val links = remember(systemLinks, home.origin, openDiscovery) { object : UriHandler {
         override fun openUri(uri: String) {
             val origin = home.origin
             val id = origin?.let { discoveryId(uri, it) }
             // Server links such as /settings/models are relative; resolve them against the paired server.
-            val target = if (origin != null) runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull() else uri
+            val target = NodLinkRouter.webUrl(uri, origin)
             if (id != null) openDiscovery(id) else if (target != null) try {
                 systemLinks.openUri(target)
             } catch (_: Exception) {
                 // No app can open this link; ignore rather than crash the chat.
             }
         }
-    }
+    } }
     var reply by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -90,18 +99,22 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             consumed()
         }
     }
-    LaunchedEffect(home.messages.lastOrNull()?.id, home.outgoing.size, home.streams.active.size) {
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 && !list.isScrollInProgress) {
-            list.scrollToItem(0)
-        }
-    }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = (home.messages + home.outgoing).asReversed()
+    val messages = remember(home.messages, home.outgoing) { (home.messages + home.outgoing).asReversed() }
+    val entries = remember(messages, home.streams) { chatEntries(messages, home.streams) }
+    val notices = (if (home.failedTurn == null) 0 else 1) + (if (home.verification.isEmpty()) 0 else 1)
+    val latest = entries.firstOrNull()?.key
+    val pinned by remember {
+        derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 && !list.isScrollInProgress }
+    }
+    if (latest != null && pinned && home.jump == null) {
+        LaunchedEffect(latest, notices) { list.requestScrollToItem(0) }
+    }
     LaunchedEffect(home.jump) {
         val target = home.jump ?: return@LaunchedEffect
-        val index = messages.indexOfFirst { it.id == target }
-        if (index >= 0) list.scrollToItem(home.streams.active.size + index + (if (home.failedTurn == null) 0 else 1) + (if (home.verification.isEmpty()) 0 else 1))
+        val index = entries.indexOfFirst { !it.streaming && it.message.id == target }
+        if (index >= 0) list.scrollToItem(notices + index)
         repository.consumedJump()
     }
     val brief = home.briefSchedules().firstOrNull()
@@ -121,13 +134,18 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         focus.requestFocus()
         keyboard?.show()
     }
-    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    ChatLayout(padding, transcript = { controlsHeight ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val gutter = if (maxWidth < 350.dp) 12.dp else 16.dp
             val available = maxWidth - gutter * 2
             LazyColumn(
                 Modifier.fillMaxSize().hazeSource(haze), state = list, reverseLayout = true,
-                contentPadding = PaddingValues(start = gutter, end = gutter, top = padding.calculateTopPadding(), bottom = 12.dp),
+                contentPadding = remember(padding, gutter, controlsHeight) {
+                    object : PaddingValues by PaddingValues(horizontal = gutter) {
+                        override fun calculateTopPadding() = padding.calculateTopPadding()
+                        override fun calculateBottomPadding() = padding.calculateBottomPadding() + controlsHeight.value + 12.dp
+                    }
+                },
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 if (home.verification.isNotEmpty()) item { Column(Modifier.padding(top = 12.dp)) { Notice(paymentNotice) } }
@@ -136,19 +154,28 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
                     }
                 }
-                items(home.streams.active.values.toList().asReversed()) { stream ->
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Bubble(available, streaming = true) {
-                            if (stream.text.isBlank()) ThinkingIndicator() else ReplyText(stream.text, links)
-                        }
+                itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                    val message = entry.message
+                    val previous = entries.getOrNull(index + 1)?.message
+                    val older = joins(message, previous)
+                    val newer = joins(entries.getOrNull(index - 1)?.message, message)
+                    val spot = remember { GrowSpot() }
+                    var actions by remember(message.id) { mutableStateOf<TransformOrigin?>(null) }
+                    val canAct = !entry.streaming && message.turnId !in home.verification && !message.pending &&
+                        message.answerChoices == null && (message.row == ChatRow.User || message.row == ChatRow.Reply)
+                    val open = { actions = spot.origin() ?: TransformOrigin.Center }
+                    val menu = if (canAct) Modifier.onPlaced(spot::place).combinedClickable(
+                        onClickLabel = "Message actions", onClick = open,
+                        onLongClickLabel = "Message actions", onLongClick = open,
+                    ) else Modifier
+                    if (canAct) actions?.let { origin ->
+                        MessageActions(message, home, textEnabled, origin, onDismiss = { actions = null },
+                            onReply = { reply = message.id; focus.requestFocus(); keyboard?.show() },
+                            onReact = { repository.react(message, it) })
                     }
-                }
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    val older = joins(message, messages.getOrNull(index + 1))
-                    val newer = joins(messages.getOrNull(index - 1), message)
-                    Column(Modifier.fillMaxWidth().animateItem().padding(top = if (older) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().animateItem(fadeOutSpec = null).padding(top = if (older) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val date = message.dateLabel()
-                        if (date != null && date != messages.getOrNull(index + 1)?.dateLabel()) {
+                        if (date != null && date != previous?.dateLabel()) {
                             Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainer) {
                                 Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
@@ -170,9 +197,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
-                                Bubble(available, older, newer, mine = true) {
-                                    val lines = message.attachments.map { it.name } + (message.displayText ?: message.text)
-                                    Text(lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                Bubble(available, older, newer, mine = true, modifier = menu) {
+                                    Text(message.menuText() ?: unsupportedMessage, style = MaterialTheme.typography.bodyLarge)
                                 }
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
@@ -186,13 +212,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 val card = remember(message) { message.card() }
                                 val content: @Composable () -> Unit = {
                                     val text = message.replyText
-                                    if (text.isNotBlank()) {
+                                    if (entry.streaming && text.isBlank()) {
+                                        Bubble(available, streaming = true) { ThinkingIndicator() }
+                                    } else if (text.isNotBlank()) {
                                         if (message.id in deliveries) ReplyText(text, links)
-                                        else Bubble(available, older, newer) { ReplyText(text, links) }
+                                        else Bubble(available, older, newer, streaming = entry.streaming, modifier = menu) { ReplyText(text, links) }
                                     }
                                     if (card != null) Presentation(card, repository)
                                     message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
-                                    if (text.isBlank() && card == null && message.answerChoices == null &&
+                                    if (!entry.streaming && text.isBlank() && card == null && message.answerChoices == null &&
                                         message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
                                     if (message.answerChoices != null) ChoicesCard(message, home, repository)
                                     val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
@@ -202,9 +230,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     }
                                     SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
                                 }
-                                var actions by remember(message.id) { mutableStateOf(false) }
-                                val canReply = message.answerChoices == null && !message.pending
-                                Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
+                                Box(if (message.id in deliveries || message.replyText.isBlank()) menu else Modifier) {
                                     if (message.id in deliveries) Brief(message.createdAt) { content() }
                                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
                                 }
@@ -223,20 +249,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         }
                                     }
                                 }
-                                if (canReply && (actions || message.reaction != null)) {
-                                    FlowRow(Modifier.padding(start = 36.dp)) {
-                                        TextButton({ reply = message.id; focus.requestFocus() }, enabled = textEnabled) { Text("Reply") }
-                                        (listOf("👍", "❤️", "👎") + listOfNotNull(message.reaction)).distinct().forEach { emoji ->
-                                            IconToggleButton(message.reaction == emoji, { repository.react(message, emoji) },
-                                                enabled = home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
-                                                val active = message.reaction == emoji
-                                                Surface(shape = MaterialTheme.shapes.medium,
-                                                    color = if (active) colors.secondaryContainer else colors.surface) {
-                                                    Text(emoji, Modifier.padding(6.dp))
-                                                }
-                                            }
-                                        }
-                                    }
+                                if (canAct) {
+                                    message.reaction?.let { Text(it, Modifier.padding(start = 36.dp)) }
                                     ProgressOrError(home, "react:${message.id}")
                                 }
                             }
@@ -284,10 +298,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
+    }) {
         home.bot?.let { bot ->
             TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
         }
-        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered }
+        val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered }
         val waiting = messages.count { it.pending && it.id !in home.answered } + home.verification.size
         val waitingTasks = home.tasks.count { it.status == "needs_you" }
         if (home.working || waiting + waitingTasks > 0) {
@@ -305,7 +320,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         contentPadding = PaddingValues(4.dp)) { Text("Stop", color = colors.error) }
                     if (needs > 0) Button({
                         if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(home.streams.active.size + pending + (if (home.failedTurn == null) 0 else 1)) }
+                        else if (pending >= 0) scope.launch { list.animateScrollToItem(notices + pending) }
                         else tasks()
                     }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -330,6 +345,18 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             draft = TextFieldValue()
             reply = null
         }
+    }
+}
+
+@Composable
+private fun ChatLayout(padding: PaddingValues, transcript: @Composable (State<androidx.compose.ui.unit.Dp>) -> Unit,
+    controls: @Composable ColumnScope.() -> Unit) {
+    val density = LocalDensity.current
+    val height = remember { mutableStateOf(68.dp) }
+    Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+        transcript(height)
+        Column(Modifier.align(Alignment.BottomCenter).bottomPadding(padding)
+            .onSizeChanged { height.value = with(density) { it.height.toDp() } }, content = controls)
     }
 }
 
@@ -359,8 +386,20 @@ private fun ReplyText(text: String, links: UriHandler) {
             val type = MaterialTheme.typography
             val body = type.bodyLarge.copy(color = ink)
             val code = NodMono.copy(color = c.onSurface)
+            // The renderer's default loading slot is empty. Keep the last parsed prefix while more text arrives.
+            val latest by rememberUpdatedState(text)
+            val parsed by produceState<MarkdownState.Success?>(null) {
+                snapshotFlow { latest }.throttleLatest(StreamRenderMs).collect { source ->
+                    value = parseMarkdownFlow(source).first { it !is MarkdownState.Loading } as? MarkdownState.Success
+                }
+            }
+            val ready = parsed?.takeIf { text.startsWith(it.content) }
+            if (ready == null) {
+                Text(text, style = body)
+                return@CompositionLocalProvider
+            }
             Markdown(
-                content = text,
+                state = ready,
                 colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
                     inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
                     tableBackground = c.surfaceContainer),
@@ -442,7 +481,7 @@ internal fun ProgressOrError(home: Home, id: String) {
 @Composable
 private fun Bubble(
     available: androidx.compose.ui.unit.Dp, older: Boolean = false, newer: Boolean = false,
-    mine: Boolean = false, streaming: Boolean = false, body: @Composable () -> Unit,
+    mine: Boolean = false, streaming: Boolean = false, modifier: Modifier = Modifier, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val top by animateDpAsState(if (older) 6.dp else 22.dp, spring(.8f, 380f), label = "Older corner")
@@ -460,7 +499,7 @@ private fun Bubble(
             contentColor = if (mine) colors.onPrimary else colors.onSurface,
             border = if (!mine && colors.background == androidx.compose.ui.graphics.Color.Black)
                 androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null) {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) { body() }
+            Box(modifier.padding(horizontal = 14.dp, vertical = 9.dp)) { body() }
         }
     }
 }

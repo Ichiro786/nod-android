@@ -24,17 +24,22 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false): Modifier {
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false,
+    floatingTint: Color? = null): Modifier {
     val colors = MaterialTheme.colorScheme
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
     val surface = when {
         oled -> Color(0xFF141414)
+        floatingTint != null -> floatingTint
         dark -> colors.surfaceContainer
         else -> colors.surfaceContainerLow
     }
@@ -46,8 +51,9 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
             backgroundColor = surface
             tints = listOf(HazeTint(surface.copy(alpha = tint)))
             fallbackTint = HazeTint(surface.copy(alpha = fallback))
-            blurRadius = 22.dp
-            noiseFactor = 0f
+            if (floatingTint != null) inputScale = HazeInputScale.Fixed(.33f)
+            blurRadius = if (floatingTint == null) 22.dp else 14.dp
+            noiseFactor = if (floatingTint == null) 0f else .025f
         }
     } else {
         Modifier.background(surface.copy(alpha = fallback))

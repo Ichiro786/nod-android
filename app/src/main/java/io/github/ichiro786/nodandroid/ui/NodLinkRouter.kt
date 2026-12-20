@@ -32,7 +32,7 @@ internal object NodLinkRouter {
      * Returns null for anything that must not be opened: unparsable, relative with no origin,
      * non-web schemes, credentials in the URL, or plain-http addresses on other hosts.
      */
-    fun route(raw: String, origin: String?): NodLink? = runCatching {
+    fun webUrl(raw: String, origin: String?): String? = runCatching {
         val text = raw.trim()
         if (text.isEmpty()) return@runCatching null
         // A base with an empty path resolves "help" to "https://hosthelp" in java.net.URI; give it a root path.
@@ -40,13 +40,17 @@ internal object NodLinkRouter {
         val url = (base?.resolve(text) ?: URI(text)).normalize()
         val scheme = url.scheme?.lowercase()
         if (!url.isAbsolute || url.isOpaque || url.host.isNullOrEmpty() || url.rawUserInfo != null) return@runCatching null
-        if (scheme != "https" && scheme != "http") return@runCatching null
-        if (base != null && sameOrigin(url, base)) {
-            inApp(url, text, origin) ?: NodLink.Browser(url.toString())
-        } else if (scheme == "https") {
-            NodLink.Browser(url.toString())
-        } else null
+        if (scheme == "https" || (scheme == "http" && base != null && sameOrigin(url, base))) url.toString() else null
     }.getOrNull()
+
+    fun route(raw: String, origin: String?): NodLink? {
+        val target = webUrl(raw, origin) ?: return null
+        val url = URI(target)
+        if (origin != null && sameOrigin(url, URI(origin))) {
+            inApp(url, raw.trim(), origin)?.let { return it }
+        }
+        return NodLink.Browser(target)
+    }
 
     private fun sameOrigin(url: URI, base: URI) =
         url.scheme.equals(base.scheme, true) && url.host.equals(base.host, true) && url.effectivePort() == base.effectivePort()

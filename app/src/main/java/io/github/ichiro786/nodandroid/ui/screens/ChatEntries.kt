@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import io.github.ichiro786.nodandroid.data.Message
+import io.github.ichiro786.nodandroid.data.ChatRow
 import io.github.ichiro786.nodandroid.data.Streams
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,15 @@ internal fun <T> Flow<T>.throttleLatest(periodMs: Long): Flow<T> = conflate().tr
 
 /** One row of the chat list. A [streaming] row is a reply still arriving, shown as an assistant message. */
 internal data class ChatEntry(val key: String, val message: Message, val streaming: Boolean = false)
+
+internal fun Message.menuText(): String? {
+    val visible = when (row) {
+        ChatRow.User -> displayText ?: text
+        ChatRow.Reply -> replyText
+        else -> return null
+    }
+    return (attachments.map { it.name } + visible).filter { it.isNotBlank() }.joinToString("\n").ifBlank { null }
+}
 
 internal fun streamKey(streamId: String) = "reply:$streamId"
 
