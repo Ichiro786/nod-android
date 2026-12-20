@@ -185,7 +185,7 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
     }
 }
 
-internal fun Message.plainBubble() = !restricted && !unsupported && !pending && approval == null &&
+internal fun Message.plainBubble() = !computerOnly && !unsupported && !pending && approval == null &&
     answerChoices == null && suggestions == null && presentation == null && attachments.isEmpty() &&
     replyTo == null && replyToMessageId == null && reaction == null && text.isNotBlank()
 

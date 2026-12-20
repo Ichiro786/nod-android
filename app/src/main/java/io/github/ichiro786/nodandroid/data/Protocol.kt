@@ -87,7 +87,13 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val hasEarlierMessages: Boolean = false,
 )
 @Serializable internal data class Verification(val turnId: String, val botId: String? = null)
-@Serializable internal data class Turn(val id: String, val status: String, val botId: String? = null)
+@Serializable internal data class Turn(
+    val id: String, val status: String, val botId: String? = null,
+    // user | schedule | event | resume | task. Only owner turns drive the chat's Working state.
+    val source: String = "user", val error: String? = null, val createdAt: String = "",
+) {
+    val owner get() = source == "user" || source == "resume"
+}
 @Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
 @Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
 @Serializable internal data class Work(val kind: String, val id: String, val title: String = "")
@@ -123,12 +129,24 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val openQuestion get() = choiceAnswer == null && answerChoicesPending && (interaction == null || interaction.status == "open")
     val pending get() = approval?.state == "pending" || openQuestion
     val unsupported get() = kind != null || role !in listOf("user", "assistant")
-    val restricted get() = approval?.allowed == false || (role == "assistant" &&
-        sensitive.containsMatchIn(listOf(text, snippet, presentation, suggestions, work?.title,
-            attachments.joinToString { it.name }, choiceAnswer?.text, answerChoices?.options.orEmpty().joinToString { it.caption }).joinToString(" ")))
+    // Computer-only is structural: an approval the phone can't verify as a known, complete action.
+    // Chat text is never masked by what it says.
+    val computerOnly get() = approval?.allowed == false
+    val row get() = when {
+        unsupported -> ChatRow.Unsupported
+        computerOnly -> ChatRow.ComputerOnly
+        approval != null -> ChatRow.Approval
+        role == "user" -> ChatRow.User
+        else -> ChatRow.Reply
+    }
+    // What a reply bubble shows: the server's text, verbatim.
+    val replyText get() = text.ifBlank { suggestions?.intro.orEmpty() }
 }
 
-internal val sensitive = Regex(
+internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }
+
+// Applies only to structured approval fields, never to chat text.
+private val sensitiveAction = Regex(
     """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
 )
 private val omittedRecipients = Regex(""" and \d+ more$""")
@@ -168,7 +186,7 @@ private val ordinaryActions = mapOf(
         (slug != "slack" || (!body.isNullOrBlank() && fields.orEmpty().any {
             it.label == "Channel" && it.value.isNotBlank()
         })) &&
-        !sensitive.containsMatchIn(listOf(title, app, slug, body, decline, cardQuestion, fields).joinToString(" "))
+        !sensitiveAction.containsMatchIn(listOf(title, app, slug, body, decline, cardQuestion, fields).joinToString(" "))
     // Reuse Nod's idempotency key after a lost response, even across a restart.
     fun clientId(messageId: String, approved: Boolean) =
         UUID.nameUUIDFromBytes("approval:$messageId:$id:$approved".encodeToByteArray()).toString()
@@ -200,7 +218,29 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
 @Serializable internal data class Step(
     val turnId: String, val since: String, val title: String? = null,
     val step: String? = null, val botId: String? = null,
-)
+    val background: Boolean = false, val taskId: String? = null, val runId: String? = null,
+    val scheduleId: String? = null, val doing: String? = null,
+) {
+    // Same rule as the web chat: owner-started work that isn't a task or schedule run.
+    val foreground get() = !background && taskId == null && runId == null
+}
+
+// Turns this chat must not treat as its own: background, task and schedule-run activity, and non-owner sources.
+internal fun backgroundTurns(turns: List<Turn>, activity: List<Step>) =
+    activity.filterNot { it.foreground }.map { it.turnId }.toSet() + turns.filterNot { it.owner }.map { it.id }
+
+internal fun runningChatTurns(turns: List<Turn>, background: Set<String>) =
+    turns.filter { it.status in listOf("running", "queued") && it.id !in background }.map { it.id }.toSet()
+
+// The latest owner turn, if it failed and no assistant message carries its id.
+internal fun failedOwnerTurn(turns: List<Turn>, messages: List<Message>, background: Set<String>) =
+    turns.filter { it.owner && it.id !in background }.maxByOrNull { it.createdAt }?.takeIf { turn ->
+        turn.status == "failed" && messages.none { it.role == "assistant" && it.turnId == turn.id }
+    }
+
+// Mirrors the server's code capture while a payment verification is pending: any run of 3+ digits.
+private val codeLike = Regex("""\d(?:[\s-]?\d){2,}""")
+internal fun paymentCodeLike(text: String) = codeLike.containsMatchIn(text)
 @Serializable internal data class Event(
     val type: String, val threadId: String = "", val turnId: String = "",
     val streamId: String? = null, val botId: String? = null,
@@ -228,6 +268,13 @@ internal data class Streams(
         if (event.text.isEmpty()) return this
         return copy(active = active + (id to Stream(event.turnId, prior?.text.orEmpty() + event.text)))
     }
+
+    /** Which streams are live and whose turn each is, without their text: unchanged by a delta to an open stream. */
+    fun withoutText() = if (active.values.all { it.text.isEmpty() }) this
+        else copy(active = active.mapValues { Stream(it.value.turn, "") })
+
+    /** Live reply text by stream id. */
+    fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
 @Serializable internal data class Task(
@@ -261,7 +308,7 @@ internal data class Streams(
 @Serializable internal data class ScheduleDraft(val title: String, val prompt: String, val omittedSensitive: Boolean = false, val hasAttachments: Boolean = false)
 
 internal fun Message.passBot() = (presentation as? JsonObject)?.takeIf {
-    !passed && !restricted && (it["type"] as? JsonPrimitive)?.content == "pass"
+    !passed && !computerOnly && (it["type"] as? JsonPrimitive)?.content == "pass"
 }?.let { (it["botId"] as? JsonPrimitive)?.content }
 
 internal fun Home.mergeAround(page: List<Message>) = (messages + page)
