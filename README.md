@@ -4,7 +4,7 @@ An unofficial native Android client for [Nod](https://github.com/n8n-io/nod).
 The Nod name and logo belong to n8n. This project is independent of n8n.
 
 The app connects to your self-hosted Nod server. Your computer runs the agent and
-needs to stay online. This client targets Nod **v0.10.16** and Android 8.0 or newer.
+needs to stay online. This client targets Nod **v0.11.2** and Android 8.0 or newer.
 
 ## Features
 
@@ -16,7 +16,7 @@ needs to stay online. This client targets Nod **v0.10.16** and Android 8.0 or ne
 - A six-pose avatar, a Tasks badge for pending requests and an offline retry banner.
 - System, light and dark themes, AMOLED black and Material You on Android 12+.
 
-Live updates run while the app is open. There are no background push notifications.
+Live updates use SSE. Optional background checks use Android JobScheduler. See [compatibility and release checks](docs/PARITY.md).
 
 ## Pair your phone
 

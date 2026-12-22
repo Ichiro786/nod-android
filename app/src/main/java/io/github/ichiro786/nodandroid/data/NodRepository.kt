@@ -37,6 +37,10 @@ internal data class Home(
     val streams: Streams = Streams(),
     // Running or queued turns this chat's owner started. Schedules, channel events, tasks and runs never count.
     val turns: Set<String> = emptySet(),
+    val inactiveTurns: Set<String> = emptySet(),
+    val handoffs: Map<String, String> = emptyMap(),
+    val paymentRequests: List<Verification> = emptyList(),
+    val phoneOffer: PhoneOffer? = null,
     // Turns known to be background, task or schedule-run work in this chat.
     val background: Set<String> = emptySet(),
     // The latest owner turn, when it failed without posting a reply. Its error is shown verbatim.
@@ -78,7 +82,7 @@ internal data class Home(
     val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
         messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
         tasks.any { it.status == "needs_you" }
-    val state get() = pose(online, needsYou, recent || current.isNotEmpty() || streaming, working, finished)
+    val state get() = pose(online, needsYou, (recent && working) || current.isNotEmpty() || streaming, working, finished)
     val step get() = current.firstOrNull()?.let { it.step ?: it.title }?.takeIf { it.isNotBlank() }
         ?: if (state == NodState.Thinking) "Thinking" else "Working"
     // The composer locks only while this chat's own message is sending or its reply is streaming.
@@ -102,7 +106,7 @@ internal data class Home(
         val scoped = items.filter { it.botId == botId }
         val (foreground, other) = scoped.partition { it.foreground }
         val hidden = other.map { it.turnId }.toSet()
-        return copy(current = foreground, background = background + hidden, turns = turns - hidden,
+        return copy(current = foreground.filterNot { it.turnId in inactiveTurns || it.turnId in background || it.turnId in hidden }, background = background + hidden, turns = turns - hidden,
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
@@ -300,7 +304,7 @@ internal class NodRepository(private val store: PairingStore) {
                                 frame.add(event)
                                 if (frame.size == 1) launch {
                                     delay(16)
-                                    val merged = data.streams.appendFrame(data.thread, frame, data.botId)
+                                    val merged = data.streams.appendFrame(data.thread, frame.filterNot { it.turnId in data.inactiveTurns }, data.botId)
                                     frame.clear()
                                     if (merged != data.streams) {
                                         data = data.copy(streams = merged)
@@ -473,8 +477,10 @@ internal class NodRepository(private val store: PairingStore) {
         val turns = s.turns.filter { it.botId == botId }
         val background = (if (same) old.background else emptySet()) +
             backgroundTurns(turns, s.activity.filter { it.botId == botId })
-        val running = runningChatTurns(turns, background)
-        val completed = turns.filter { it.id !in running }.map { it.id }.toSet()
+        val waiting = s.messages.filter { it.botId == botId && it.pending }.mapNotNull { it.turnId }.toSet() +
+            s.verificationRequests.filter { it.botId == botId }.map { it.turnId }
+        val running = runningChatTurns(turns, background) - waiting
+        val completed = turns.filter { it.id !in running }.map { it.id }.toSet() + waiting
         val latest = s.messages.filter { it.botId == botId }
         val ended = same && old.justSucceeded(turns, latest)
         val ids = latest.map { it.id }.toSet()
@@ -490,11 +496,17 @@ internal class NodRepository(private val store: PairingStore) {
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
             failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
+            inactiveTurns = completed,
+            handoffs = turns.filter { it.status == "waiting" }.mapNotNull { turn ->
+                turn.handoffMessageId?.let { it to turn.id }
+            }.toMap(),
+            paymentRequests = s.verificationRequests.filter { it.botId == botId && it.kind == "payment" },
+            phoneOffer = s.phoneOffer.takeIf { botId == null },
             pendingQuestions = pending, verification = s.verificationRequests.filter { it.botId == botId }.map { it.turnId }.toSet(),
             earlier = if (older.isEmpty()) s.hasEarlierMessages else old.earlier,
             activity = if (same) old.activity else emptyList(),
             answered = old.answered.filterKeys { id -> messages.any { it.id == id && it.pending } },
-            recent = !ended && old.recent, finished = ended || old.finished,
+            recent = same && running.isNotEmpty() && old.recent, finished = ended || old.finished,
         ).withActivity(s.activity)
         if (ended) {
             doneJob?.cancel()

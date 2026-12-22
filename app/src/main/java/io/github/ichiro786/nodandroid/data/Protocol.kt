@@ -85,12 +85,20 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val hiddenMessageIds: List<String> = emptyList(),
     val bots: List<Bot> = emptyList(),
     val hasEarlierMessages: Boolean = false,
+    val phoneOffer: PhoneOffer? = null,
 )
-@Serializable internal data class Verification(val turnId: String, val botId: String? = null)
+@Serializable internal data class Verification(val turnId: String, val botId: String? = null,
+    val id: String? = null, val kind: String? = null)
+// nod-v0.11.2 src/shared/contracts.ts. A delegated speaker is not the chat's botId.
+@Serializable internal data class PhoneOffer(val channels: List<String>, val trigger: String? = null,
+    val turnId: String? = null, val messageId: String? = null)
+@Serializable internal data class Reaction(val actor: String, val reaction: String)
+@Serializable internal data class BotMention(val botId: String, val name: String, val offset: Int, val displayOffset: Int? = null)
 @Serializable internal data class Turn(
     val id: String, val status: String, val botId: String? = null,
     // user | schedule | event | resume | task. Only owner turns drive the chat's Working state.
     val source: String = "user", val error: String? = null, val createdAt: String = "",
+    val handoffMessageId: String? = null,
 ) {
     val owner get() = source == "user" || source == "resume"
 }
@@ -121,6 +129,10 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val passed: Boolean = false,
     val replyTo: ReplyReference? = null,
     val snippet: String? = null,
+    val speakerBotId: String? = null,
+    val speakerName: String? = null,
+    val reactions: List<Reaction> = emptyList(),
+    val mentions: List<BotMention>? = null,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
         openQuestion && it.isNotBlank() && !answer.custom && answer.ids.isNotEmpty()
