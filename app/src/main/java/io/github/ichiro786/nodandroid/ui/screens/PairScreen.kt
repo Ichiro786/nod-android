@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ichiro786.nodandroid.ui.components.serverName
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -58,6 +60,24 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
     val tokenField = remember { BringIntoViewRequester() }
     val connectionError = remember { BringIntoViewRequester() }
     val scroll = key(pairing, showScanner) { rememberScrollState() }
+    // Opened from a nodpair: link: the form below is filled in and waits for Connect.
+    var fromLink by rememberSaveable { mutableStateOf<String?>(null) }
+    val pairLink by repository.pairLink.collectAsStateWithLifecycle()
+    var appliedLink by remember { mutableStateOf<PairLinkOffer.New?>(null) }
+    LaunchedEffect(pairLink, enabled) {
+        val offer = pairLink as? PairLinkOffer.New ?: return@LaunchedEffect
+        // Don't swap the fields under a connection check that's already running.
+        if (!enabled || offer === appliedLink) return@LaunchedEffect
+        appliedLink = offer
+        error = null
+        repository.updatePairScan(false)
+        url = offer.pair.origin
+        token = offer.pair.token
+        fromLink = offer.pair.origin
+        showScanner = false
+        pairing = true
+
+    }
     LaunchedEffect(pairing, home.pairErrors) {
         if (!pairing) return@LaunchedEffect
         when {
@@ -109,6 +129,8 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
     fun back() {
         if (enabled) {
             token = ""
+            fromLink = null
+            if (pairLink is PairLinkOffer.New) repository.dismissPairLink()
             error = null
             repository.updatePairScan(false)
             repository.clearPairErrors()
@@ -133,7 +155,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("Step 1 of 4", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            Text("Step 1 of 2", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     SetupProgress(1)
@@ -188,6 +210,9 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant,
                         )
+                        fromLink?.takeIf { it == url && token.isNotEmpty() }?.let { origin ->
+                            PairLinkNote(serverName(origin) ?: origin)
+                        }
                         if (showScanner) Surface(
                             onClick = ::scan, enabled = enabled,
                             modifier = Modifier.fillMaxWidth(),
@@ -248,6 +273,79 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PairLinkNote(host: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Lock, null)
+            Text("A pairing link filled in $host. Check it’s your server, then tap Connect.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/**
+ * A pairing link opened while this phone is already paired, or one that can't be used. Replacing the
+ * server needs a tap; the check runs like any pairing and its errors show here. Never shows the token.
+ */
+@Composable
+internal fun PairLinkPrompt(offer: PairLinkOffer, home: Home, repository: NodRepository) {
+    val close = { if (!home.pairing) repository.dismissPairLink() }
+    when (offer) {
+        is PairLinkOffer.Replace -> {
+            val next = serverName(offer.pair.origin) ?: offer.pair.origin
+            val current = serverName(offer.current) ?: offer.current
+            val sameServer = offer.current == offer.pair.origin
+            val errors = home.pairErrors
+            AlertDialog(
+                onDismissRequest = close,
+                shape = MaterialTheme.shapes.extraLarge,
+                title = { Text(if (sameServer) "Update the token for $next?" else "Switch to $next?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            if (sameServer) "This pairing link has a different token for the server this phone uses. Nod checks it before saving."
+                            else "This phone is paired with $current. Replacing it forgets that server here. Nod checks $next before switching.",
+                        )
+                        Text(offer.pair.origin, style = NodMono)
+                        Text("Only connect to a server you trust. The token gives full access to Nod.",
+                            style = MaterialTheme.typography.bodySmall)
+                        listOfNotNull(errors.address, errors.token, errors.connection).forEach { PairConnectionError(it) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(repository::confirmPairLink, enabled = !home.pairing) {
+                        Text(when {
+                            home.pairing -> "Checking connection…"
+                            sameServer -> "Update token"
+                            else -> "Replace server"
+                        })
+                    }
+                },
+                dismissButton = { TextButton(close, enabled = !home.pairing) { Text("Cancel") } },
+            )
+        }
+        is PairLinkOffer.Same -> AlertDialog(
+            onDismissRequest = close,
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Already paired") },
+            text = { Text("This phone is already paired with ${serverName(offer.origin) ?: offer.origin} using this link.") },
+            confirmButton = { TextButton(close) { Text("OK") } },
+        )
+        PairLinkOffer.Invalid -> AlertDialog(
+            onDismissRequest = close,
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Can’t use this link") },
+            text = { Text("That isn’t a valid Nod pairing link. Open Nod on your computer and share a new one.") },
+            confirmButton = { TextButton(close) { Text("OK") } },
+        )
+        // Unpaired: PairScreen fills in its form instead.
+        is PairLinkOffer.New -> Unit
     }
 }
 

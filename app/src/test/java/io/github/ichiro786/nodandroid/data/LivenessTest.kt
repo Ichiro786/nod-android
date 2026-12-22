@@ -74,6 +74,7 @@ class LivenessTest {
     @Test fun networkFailuresAreTheOnesWithoutAStatus() {
         assertTrue(IOException("timeout").isNetworkFailure())
         assertTrue(HttpFailure(0).isNetworkFailure())
+        assertFalse(IllegalStateException("invalid response").isNetworkFailure())
         assertFalse(HttpFailure(502).isNetworkFailure())
         assertFalse(HttpFailure(401).isNetworkFailure())
         assertFalse(HttpFailure(409).isNetworkFailure())

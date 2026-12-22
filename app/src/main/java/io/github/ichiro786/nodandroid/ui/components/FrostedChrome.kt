@@ -94,7 +94,7 @@ internal fun SettingsHeader(
 @Composable
 internal fun SetupProgress(step: Int) {
     LinearWavyProgressIndicator(
-        progress = { step / 4f },
+        progress = { step / 2f },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         color = MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.secondaryContainer,

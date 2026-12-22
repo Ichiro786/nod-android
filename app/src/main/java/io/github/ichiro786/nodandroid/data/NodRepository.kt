@@ -116,6 +116,8 @@ internal class NodRepository(private val store: PairingStore) {
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
+    private val pairLinkState = MutableStateFlow<PairLinkOffer?>(null)
+    val pairLink = pairLinkState.asStateFlow()
     var companion: CompanionRepository? = null
         private set
     var work: WorkRepository? = null
@@ -133,6 +135,9 @@ internal class NodRepository(private val store: PairingStore) {
     private var again = false
     private var recentJob: Job? = null
     private var doneJob: Job? = null
+    private val liveness = Liveness()
+    private var graceJob: Job? = null
+    private fun now() = android.os.SystemClock.elapsedRealtime()
 
     init {
         scope.launch {
@@ -164,7 +169,28 @@ internal class NodRepository(private val store: PairingStore) {
                 return@launch
             }
             save(next, newPairing = api == null)
+            if (api === next) pairLinkState.value = null
         }
+    }
+
+    /** Holds [link] for confirmation. Never connects: [confirmPairLink] or the pair form's Connect does. */
+    fun offerPairLink(link: String) {
+        scope.launch {
+            // A cold start from the link: wait for the saved pairing so a paired phone is asked before replacing it.
+            mutable.first { it.connection != Connection.Loading }
+            pairLinkState.value = pairLinkOffer(link, api?.pair)
+        }
+    }
+
+    fun dismissPairLink() {
+        pairLinkState.value = null
+        if (!data.pairing) clearPairErrors()
+    }
+
+    /** The owner tapped Replace: check the new server like any pairing. The offer clears once it's saved. */
+    fun confirmPairLink() {
+        val offer = pairLinkState.value as? PairLinkOffer.Replace ?: return
+        pair(offer.pair.origin, offer.pair.token)
     }
 
     fun clearPairErrors(address: Boolean = true, token: Boolean = true) {
@@ -196,18 +222,19 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    suspend fun advanceSetup(stage: PhoneSetup) {
-        if (stage == PhoneSetup.Done || data.phoneSetup != stage) return
-        val owner = companion
-        if (stage == PhoneSetup.Model) checkNotNull(owner).completeModelSetup()
-        if (owner !== companion || data.phoneSetup != stage) return
-        val next = stage.next()
-        store.saveSetup(next)
-        if (owner === companion) data = data.copy(phoneSetup = next)
+    suspend fun finishSetup() {
+        if (data.phoneSetup != PhoneSetup.Model) return
+        val owner = checkNotNull(companion)
+        owner.completeModelSetup()
+        if (owner !== companion || data.pairing) return
+        store.saveSetup(PhoneSetup.Done)
+        if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
     }
 
     private fun switch(next: NodApi?, setup: PhoneSetup) {
         session.cancel()
+        liveness.reset()
+        graceJob = null
         session = MainScope()
         api = next
         work = next?.let { client ->
@@ -226,24 +253,40 @@ internal class NodRepository(private val store: PairingStore) {
     }
 
     fun visible(value: Boolean) {
+        if (foreground == value) return
         foreground = value
-        if (value) retry() else stream?.cancel()
+        if (value) {
+            reconnect(quiet = data.online && liveness.fresh(now()))
+        } else {
+            stream?.cancel()
+            graceJob?.cancel()
+            liveness.paused()
+        }
     }
 
-    fun retry() {
+    fun retry() = reconnect(quiet = false)
+
+    private fun reconnect(quiet: Boolean) {
         val client = api ?: return
-        if (stream?.isActive == true && refreshJob?.isActive == true) return
         stream?.cancel()
-        data = data.copy(connection = Connection.Checking)
+        if (!quiet) {
+            graceJob?.cancel()
+            data = data.copy(connection = Connection.Checking)
+        }
         refresh()
         stream = session.launch {
             val frame = mutableListOf<Event>()
             var wait = 1000L
+            var dropped = false
             while (isActive) {
                 try {
                     events(client).collect { event ->
                         when (event.type) {
-                            "connected" -> if (!data.online) refreshManually()
+                            "connected" -> {
+                                linked()
+                                if (dropped || !data.online) refresh()
+                                dropped = false
+                            }
                             "refresh" -> refresh()
                             "activity" -> {
                                 data = data.withActivity(event.items)
@@ -267,7 +310,8 @@ internal class NodRepository(private val store: PairingStore) {
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    offline(e)
+                    dropped = true
+                    lost(e)
                 }
                 delay((wait + Random.nextLong(500)).coerceAtMost(30000))
                 wait = (wait * 2).coerceAtMost(30000)
@@ -298,6 +342,24 @@ internal class NodRepository(private val store: PairingStore) {
         recentJob = session.launch {
             delay(3500)
             data = data.copy(recent = false)
+        }
+    }
+
+    private fun linked() {
+        liveness.reached()
+        graceJob?.cancel()
+    }
+
+    private fun lost(error: Exception) {
+        val hold = liveness.hold(now(), data.online, foreground && error.isNetworkFailure())
+        if (hold == 0L) {
+            graceJob?.cancel()
+            offline(error)
+        } else if (graceJob?.isActive != true) {
+            graceJob = session.launch {
+                delay(hold)
+                offline(error)
+            }
         }
     }
 
@@ -353,7 +415,7 @@ internal class NodRepository(private val store: PairingStore) {
                             ))
                         } catch (e: Exception) {
                             ensureActive()
-                            offline(e)
+                            lost(e)
                         }
                     }
                     if (data.listUpdated.isEmpty()) {
@@ -400,6 +462,8 @@ internal class NodRepository(private val store: PairingStore) {
     }
 
     private fun applySnapshot(s: Snapshot) {
+        liveness.snapshot(now())
+        graceJob?.cancel()
         val old = data
         val botId = old.botId
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
@@ -460,7 +524,7 @@ internal class NodRepository(private val store: PairingStore) {
             } catch (e: Exception) {
                 ensureActive()
                 if (data.botId != botId) return@launch
-                offline(e)
+                lost(e)
             }
             data = data.copy(paging = false)
         }
@@ -648,7 +712,7 @@ internal class NodRepository(private val store: PairingStore) {
                     data = data.copy(connection = Connection.Checking)
                     refresh()
                 }
-                if (e !is HttpFailure || e.code == 401) offline(e)
+                if (e.isNetworkFailure() || e is HttpFailure && e.code == 401) lost(e)
             }
             data = data.copy(submitting = data.submitting - id)
         }

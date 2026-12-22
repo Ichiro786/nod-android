@@ -100,6 +100,8 @@ internal fun NodApp(
 ) {
     val home by repository.home.collectAsStateWithLifecycle()
     if (home.connection == Connection.Loading) return
+    val pairLink by repository.pairLink.collectAsStateWithLifecycle()
+    pairLink?.let { PairLinkPrompt(it, home, repository) }
     if (home.origin == null) {
         PairScreen(home, repository)
         return
@@ -111,11 +113,7 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.advanceSetup(home.phoneSetup) } }) }
-        return
-    }
-    if (home.phoneSetup in listOf(io.github.ichiro786.nodandroid.data.PhoneSetup.Apps, io.github.ichiro786.nodandroid.data.PhoneSetup.Alerts)) {
-        SetupScreens(home.phoneSetup, home.online, library, companion) { repository.advanceSetup(home.phoneSetup) }
+        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.finishSetup() } }) }
         return
     }
     val nav = rememberNavController()
