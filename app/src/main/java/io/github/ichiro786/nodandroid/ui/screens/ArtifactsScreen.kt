@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,9 +176,20 @@ private fun ArtifactDetail(
 @Composable
 internal fun AttachmentSheet(library: LibraryRepository, attachment: Attachment, close: () -> Unit) {
     val save = rememberArtifactSave(library)
-    val file = attachment.file()
-    ConnectionForm(attachment.name.ifBlank { "Attachment" }, { if (!save.busy) close() }) {
+    val metadata = workRead(library to attachment.id, Unit) { library.artifactMetadata(attachment.id) }
+    val file = metadata.value ?: attachment.file()
+    ConnectionForm(file.name.ifBlank { "Attachment" }, { if (!save.busy) close() }) {
         WorkError(save.error)
+        WorkError(if (metadata.error) "Couldn’t load file details." else null) { metadata.retry++ }
+        if (metadata.value == null && !metadata.error) {
+            WorkLoading()
+            return@ConnectionForm
+        }
+        if (file.size >= 0) {
+            Text(listOfNotNull(file.version?.let { "Version ${it.version}" }, file.mime,
+                android.text.format.Formatter.formatFileSize(LocalContext.current, file.size)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall)
+        }
         key(file.id) { ArtifactPreview(library, file) }
         SaveCopyButton(save, file)
         TextButton(close, Modifier.fillMaxWidth(), enabled = !save.busy) { Text("Close") }
@@ -248,8 +261,8 @@ private const val maxPreviewSize = 12L * 1024 * 1024
 
 @Composable
 private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
-    val mime = file.mimeType.substringBefore(';').lowercase()
-    val text = mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "application/x-ndjson")
+    val mime = file.mime
+    val text = file.markdown || mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "application/x-ndjson")
     val pdf = mime == "application/pdf"
     val raster = mime in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/avif")
     if ((!text && !pdf && !raster) || (!text && file.size > maxPreviewSize)) {
@@ -289,7 +302,17 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
     WorkError(if (preview.error) "Couldn’t display the preview. Try saving a copy." else null) { preview.retry++ }
     when (val result = preview.value) {
         is Preview.Text -> Panel {
-            SelectionContainer { Text(result.text, style = NodMono) }
+            if (file.markdown) {
+                val system = LocalUriHandler.current
+                val links = remember(system) {
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            if (httpsAddress(uri) != null) runCatching { system.openUri(uri) }
+                        }
+                    }
+                }
+                ReplyText(result.text.removePrefix("\uFEFF"), links)
+            } else SelectionContainer { Text(result.text, style = NodMono) }
             if (result.shortened) Text("Preview shortened. Save a copy for the full file.")
         }
         is Preview.Image -> {

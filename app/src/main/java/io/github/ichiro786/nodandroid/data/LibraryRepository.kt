@@ -140,6 +140,13 @@ internal class LibraryRepository(
         return read("artifacts?${url.build().encodedQuery}")
     }
 
+    suspend fun artifactMetadata(id: String): ArtifactFile {
+        require(wireUuid.matches(id))
+        return read<ArtifactFile>("artifacts/$id/metadata").also {
+            require(it.id.equals(id, ignoreCase = true) && it.size >= 0)
+        }
+    }
+
     suspend fun versions(id: String): List<ArtifactVersion> =
         read<ArtifactVersions>("artifacts/${segment(id)}/versions").versions
 

@@ -204,6 +204,22 @@ internal data class ArtifactEntry(
 @Serializable
 internal data class ArtifactVersion(val version: Int, val createdAt: String, val artifact: ArtifactFile)
 @Serializable
-internal data class ArtifactFile(val id: String, val name: String, val mimeType: String, val size: Long) {
+internal data class ArtifactGroup(val id: String, val version: Int)
+@Serializable
+internal data class ArtifactFile(
+    val id: String, val name: String, val mimeType: String, val size: Long,
+    val version: ArtifactGroup? = null,
+) {
     fun attachment() = Attachment(id, name)
+    val mime get() = mimeType.substringBefore(';').trim().lowercase()
+    val extension get() = name.substringAfterLast('.', "").lowercase()
+    val markdown get() = extension in setOf("md", "markdown", "mdown") || mime in setOf("text/markdown", "text/x-markdown")
 }
+
+internal fun artifactLinkId(value: String, origin: String): String? = runCatching {
+    val base = URI("$origin/")
+    val url = base.resolve(value.trim())
+    require(url.scheme == base.scheme && url.host.equals(base.host, true) && url.port == base.port &&
+        url.userInfo == null && url.rawPath.startsWith("/api/artifacts/"))
+    url.rawPath.removePrefix("/api/artifacts/").takeIf(wireUuid::matches)
+}.getOrNull()
