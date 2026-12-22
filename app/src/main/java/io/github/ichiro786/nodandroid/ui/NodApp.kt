@@ -19,6 +19,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.navigation.NavDestination
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -87,6 +90,8 @@ internal enum class NodTab(val title: String, val route: NodRoute) {
     Trust("Trust", NodRoute.Trust),
 }
 
+private fun NavDestination.isTab() = NodTab.entries.any { hasRoute(it.route::class) }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodApp(
@@ -130,6 +135,7 @@ internal fun NodApp(
     val inUsage = entry?.destination?.hasRoute<NodRoute.Usage>() == true
     val inNotifications = entry?.destination?.hasRoute<NodRoute.Notifications>() == true
     val settingsChrome = settings || inApps || trustPage != null || inUsage || inNotifications
+    val inVoice = entry?.destination?.hasRoute<NodRoute.Voice>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
@@ -155,6 +161,7 @@ internal fun NodApp(
             restoreState = true
         }
     }
+    var taskOrigin by remember { mutableStateOf<TransformOrigin?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(home.refreshCount, home.refreshing, home.botId) {
         io.github.ichiro786.nodandroid.data.PhoneAlerts(context.applicationContext).viewed(home)
@@ -176,6 +183,7 @@ internal fun NodApp(
         else {
             switchTab(NodTab.Tasks)
             if (runCatching { java.util.UUID.fromString(task) }.isSuccess) {
+                taskOrigin = null
                 nav.navigate(NodRoute.TaskDetail(task)) { launchSingleTop = true }
             }
         }
@@ -209,6 +217,10 @@ internal fun NodApp(
     var changeAddress by remember(work) { mutableStateOf(false) }
     var bannerHeight by remember { mutableStateOf(72.dp) }
     val density = LocalDensity.current
+    val slide = with(density) { 30.dp.roundToPx() } * if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+    val motion = MaterialTheme.motionScheme
+    val transitions = remember(slide, motion) { NavTransitions(slide, motion.defaultSpatialSpec()) }
+
     val chatKeyboard = selected == NodTab.Chat && WindowInsets.ime.getBottom(density) > 0
     val padding by rememberUpdatedState(
         PaddingValues(
@@ -258,12 +270,35 @@ internal fun NodApp(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                NavHost(navController = nav, startDestination = NodRoute.Chat) {
+                NavHost(
+                    navController = nav,
+                    startDestination = NodRoute.Chat,
+                    enterTransition = {
+                        val origin = taskOrigin.takeIf {
+                            initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                                targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        }
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = origin != null), origin ?: TransformOrigin.Center)
+                    },
+                    exitTransition = {
+                        val grows = taskOrigin != null && initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                            targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = grows))
+                    },
+                    popEnterTransition = {
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                    popExitTransition = {
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                ) {
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" }, openArtifacts,
-                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }) {
+                                requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null }) {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }
                         }
@@ -271,7 +306,10 @@ internal fun NodApp(
                     composable<NodRoute.Tasks> {
                         key(currentWork, home.botId) {
                             TasksScreen(home, repository, currentWork, padding,
-                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill)
+                                { id, origin ->
+                                    taskOrigin = origin
+                                    nav.navigate(NodRoute.TaskDetail(id))
+                                }, currentPrefill)
                         }
                     }
                     composable<NodRoute.TaskDetail> { detail ->
@@ -348,7 +386,7 @@ internal fun NodApp(
                     composable<NodRoute.Artifacts> {
                         key(currentLibrary) {
                             ArtifactsScreen(currentLibrary, padding, chatName) { file ->
-                                requestedFile = arrayListOf(file.id, file.name)
+                                requestedFile = arrayListOf(file.id, file.name, file.mimeType.orEmpty())
                                 switchTab(NodTab.Chat)
                             }
                         }
@@ -372,7 +410,7 @@ internal fun NodApp(
                 SettingsHeader(haze, onBack = { nav.popBackStack() }, title = settingsChromeTitle(inApps, trustPage, inUsage, inNotifications))
             } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
-                    onBack = if (inTask || inChannel || inArtifacts || inSkills) ({ nav.popBackStack() }) else null)
+                    onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null)
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
             chatPanel?.let { action ->

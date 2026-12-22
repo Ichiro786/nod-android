@@ -17,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onPlaced
+import io.github.ichiro786.nodandroid.ui.GrowSpot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +41,7 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    openTask: (String) -> Unit, prefill: (String) -> Unit,
+    openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit,
 ) {
     var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +133,9 @@ internal fun TasksScreen(
                                     style = MaterialTheme.typography.titleMedium)
                             }
                             itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                                Surface({ openTask(row.id) }, Modifier.fillMaxWidth().animateItem(), enabled = !stale,
+                                val spot = remember { GrowSpot() }
+                                Surface({ openTask(row.id, spot.origin()) },
+                                    Modifier.fillMaxWidth().animateItem().onPlaced(spot::place), enabled = !stale,
                                     shape = groupShape(index, rows.size), color = colors.surfaceContainer) {
                                     Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
