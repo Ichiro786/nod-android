@@ -5,6 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.Icons
@@ -119,7 +121,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
     var pinned by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
     var selectedMessage by remember { mutableStateOf<String?>(null) }
-    var speaking by remember { mutableStateOf<String?>(null) }
+    var speaking by remember(repository.remote, home.thread, home.botId, home.cleared) { mutableStateOf<ChatEntry?>(null) }
     var recent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var highlight by remember { mutableStateOf<String?>(null) }
     val unreadIndex = remember(entries, unread) { entries.indexOfFirst { it.message.id == unread } }
@@ -154,6 +156,16 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     var mediaBusy by remember { mutableStateOf(false) }
     val textEnabled = home.canSend && !mediaBusy
+    val context = LocalContext.current
+    val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
+    fun read(entry: ChatEntry) {
+        if (!canRead) {
+            Toast.makeText(context, "Reading is unavailable right now.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        audio.stop()
+        speaking = entry
+    }
     fun startReply(message: Message) {
         reply = message.id
         focus.requestFocus()
@@ -217,6 +229,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                                 if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
                             }
+                            if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
+                                TextButton({ read(entry) }) { Text("Read live reply") }
+                            }
                             return@row
                         }
                         if (message.id == unread) {
@@ -271,7 +286,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 pinned = pinned == message.id,
                                 pin = { pinned = if (pinned == message.id) null else message.id },
                                 unread = { unread = message.id },
-                                read = { audio.stop(); speaking = it },
+                                read = { read(entry) },
                                 recent = recent, react = react, content = content)
                             ReactionPills(message, react)
                         }
@@ -341,7 +356,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
                                 }
                                 if (message.openQuestion && home.canAnswer(message)) {
-                                    TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (canRead && speaking?.key != entry.key && remember(message) { message.questionSpeech() != null }) {
+                                            TextButton({ read(entry) }) { Text("Read question aloud") }
+                                        }
+                                        TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
+                                    }
                                 }
                                 message.passBot()?.takeIf { message.turnId !in home.verification && message.id !in home.answered }?.let { bot ->
                                     val recipient = home.bots.find { it.id == bot }
@@ -417,7 +437,30 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             }
         }
         ChatTimeline(home)
-        speaking?.let { text -> key(text) { ChatSpeech(text) { speaking = null } } }
+        speaking?.let { target ->
+            val current = entries.firstOrNull { it.key == target.key }
+            val message = current?.message
+            val text = when {
+                message == null -> null
+                current?.streaming == true -> home.streams.active[message.streamId.orEmpty()]?.text
+                message.openQuestion -> message.questionSpeech()
+                message.row == ChatRow.User -> message.displayText ?: message.text
+                message.row == ChatRow.Reply -> message.replyText
+                else -> null
+            }
+            val allowed = canRead && audio.active == null && when {
+                message == null -> target.streaming && target.message.turnId !in home.background
+                message.turnId != target.message.turnId || message.id in home.hidden -> false
+                !target.streaming && message.id != target.message.id -> false
+                target.streaming && message.turnId in home.background -> false
+                target.message.openQuestion && !message.openQuestion -> false
+                message.openQuestion && !home.canAnswer(message) -> false
+                else -> text != null && repository.safeInput(text)
+            }
+            if (allowed) key(target) {
+                ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
+            } else LaunchedEffect(target) { speaking = null }
+        }
         pinned?.let { id ->
             val index = entries.indexOfFirst { it.message.id == id }
             if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -533,7 +576,7 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
 }
 
 @Composable
-private fun ReplyText(text: String, links: UriHandler) {
+internal fun ReplyText(text: String, links: UriHandler) {
     CompositionLocalProvider(LocalUriHandler provides links) {
         if (text.all { it.isLetterOrDigit() || it in " ,.!?…" }) {
             Text(text, style = MaterialTheme.typography.bodyLarge)
