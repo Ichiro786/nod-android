@@ -71,11 +71,19 @@ internal data class ApprovalReceipt(val label: String, val kind: ReceiptKind)
  * The receipt for an approval in [state], or null while it still waits for a nod here. [answered] is the answer
  * this phone already sent for a pending one. Any state this app doesn't know is finished on the computer.
  */
-internal fun approvalReceipt(state: String, answered: String?): ApprovalReceipt? = when (state) {
+internal fun approvalReceipt(state: String, answered: String?, failure: String? = null): ApprovalReceipt? = when (state) {
     "working" -> ApprovalReceipt("Approved · Working", ReceiptKind.Approved)
     "done" -> ApprovalReceipt("Approved · Done", ReceiptKind.Approved)
     "declined" -> ApprovalReceipt("Skipped", ReceiptKind.Skipped)
-    "expired" -> ApprovalReceipt("Expired", ReceiptKind.Expired)
+    "expired", "uncertain" -> {
+        val reason = failure?.takeIf { it.length <= 240 && safeApprovalText(it) && it.none { ch -> ch in "<>{}" } }
+        val status = when {
+            state == "uncertain" -> "May have run. Check the app before trying again."
+            failure != null -> "Didn’t run. Check the app for details."
+            else -> "Expired"
+        }
+        ApprovalReceipt(listOfNotNull(status, reason).joinToString("\n"), ReceiptKind.Expired)
+    }
     "pending" -> answered?.let { ApprovalReceipt("Answered · $it", ReceiptKind.Answered) }
     else -> ApprovalReceipt(desktop, ReceiptKind.Computer)
 }
@@ -108,37 +116,37 @@ internal fun ApprovalReceiptRow(title: String, receipt: ApprovalReceipt) {
 @Composable
 internal fun ApprovalCard(message: Message, home: Home, repository: NodRepository) {
     val approval = message.approval ?: return
+    val speaker = message.speakerName?.takeIf { it.isNotBlank() }
+        ?: message.speakerBotId?.let { id -> home.bots.find { it.id == id }?.name ?: "Helper" }
     val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     AnimatedContent(
-        targetState = approvalReceipt(approval.state, home.answered[message.id]),
+        targetState = approvalReceipt(approval.state, home.answered[message.id], approval.failure),
         modifier = Modifier.fillMaxWidth(),
         transitionSpec = { morphThrough(size) },
         contentKey = { it != null },
         label = "Approval receipt",
     ) { receipt ->
-        if (receipt != null) ApprovalReceiptRow(approval.title, receipt)
-        else ApprovalPrompt(message, approval, home, repository)
+        if (receipt != null) ApprovalReceiptRow(listOfNotNull(speaker, approval.title).joinToString(" · "), receipt)
+        else ApprovalPrompt(message, approval, speaker, home, repository)
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ApprovalPrompt(message: Message, approval: Approval, home: Home, repository: NodRepository) {
+private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String?, home: Home, repository: NodRepository) {
     val id = message.id
     val colors = MaterialTheme.colorScheme
     val enabled = approval.state == "pending" && home.canAnswer(message)
     val task = message.work?.takeIf { work ->
         work.kind == "task" && home.tasks.any { it.id == work.id && it.botId == home.botId }
     }
-    val channel = approval.fields?.find { it.label == "Channel" }?.value
-    val reply = approval.title.startsWith("Reply") || (approval.slug == "slack" && message.text.contains("reply", true))
-    val verb = if (reply) "reply" else approval.title.substringBefore(' ').lowercase()
+    val verb = approval.label(true).lowercase()
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 0.dp,
         color = colors.surfaceContainerHigh, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChatMark(if (approval.slug == "slack") "#" else approval.app.take(1))
-                Text(listOfNotNull(approval.app.ifBlank { "Nod" }, channel).joinToString(" · "),
+                Text(listOfNotNull(speaker, approval.app).joinToString(" · "),
                     Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Surface(shape = MaterialTheme.shapes.extraSmall, color = colors.secondaryContainer) {
                     Text("Needs your nod", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
@@ -169,7 +177,7 @@ private fun ApprovalPrompt(message: Message, approval: Approval, home: Home, rep
                 FilledTonalButton({ repository.approve(id, false) },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled,
                     shapes = connectedShapes(0, count), contentPadding = PaddingValues(8.dp)) {
-                    Text("Skip this step")
+                    Text(approval.label(false, task != null))
                 }
                 if (task != null) FilledTonalButton({ repository.stopTask(id) },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled,
@@ -177,7 +185,7 @@ private fun ApprovalPrompt(message: Message, approval: Approval, home: Home, rep
                     Text("Stop the task")
                 }
             }
-            Text(if (approval.body != null) "Nothing is sent until you nod." else "Nothing happens until you nod.",
+            Text("Nothing happens until you nod.",
                 Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.bodySmall)
             ProgressOrError(home, id)
         }

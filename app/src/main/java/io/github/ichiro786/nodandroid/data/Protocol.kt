@@ -161,15 +161,19 @@ internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }
 private val sensitiveAction = Regex(
     """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
 )
-private val omittedRecipients = Regex(""" and \d+ more$""")
-// Empty slugs also identify arbitrary MCP actions and saved sign-ins.
-private val ordinaryActions = mapOf(
-    "gmail" to setOf("Send email", "Send an email", "Send a message", "Send message", "Send draft",
-        "Reply to thread", "Reply to email", "Create draft", "Delete an email permanently",
-        "Delete an unsent draft permanently"),
-    "googlecalendar" to setOf("Create event", "Update event", "Delete event", "Patch event", "Remove attendee"),
-    "slack" to setOf("Reply in thread", "Reply to thread", "Send message", "Post message", "Send a message", "Post a message"),
+// v0.11.2 redaction.ts and action-presentation.ts may withhold a secret or shorten a list.
+private val withheld = Regex(
+    """(?i)\[redacted]|\[truncated]| and \d+ more\s*$|[•*]{3,}|[\u202a-\u202e\u2066-\u2069]|bearer\s|basic\s+\S{8}|authorization|cookie\s*[:=]|passphrase|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)="""
 )
+internal fun safeApprovalText(value: String) = value.isNotBlank() &&
+    !sensitiveAction.containsMatchIn(value) && !withheld.containsMatchIn(value)
+
+private val mailTitles = setOf("Send email", "Send an email", "Send a message", "Send message",
+    "Reply to thread", "Reply to email", "Create draft", "Create email draft", "Save this draft")
+private val slackTitles = setOf("Reply in thread", "Reply to thread", "Send message", "Post message",
+    "Send a message", "Post a message")
+private val emailTarget = Regex("""[\w.%+'-]+@[\w.-]+\.[A-Za-z]{2,}""")
+private val channelTarget = Regex("""[#@]?[\w.-]+""")
 
 @Serializable internal data class Field(val label: String, val value: String)
 @Serializable internal data class Approval(
@@ -185,20 +189,29 @@ private val ordinaryActions = mapOf(
     val bodyCut: Boolean = false,
     val failure: String? = null,
 ) {
-    // Nod strips the action identifier. Only expose recognizable, complete actions.
-    val allowed get() = id.isNotBlank() && !bodyCut &&
-        fields.orEmpty().none { omittedRecipients.containsMatchIn(it.value) } &&
-        title in ordinaryActions[slug].orEmpty() &&
-        app == when (slug) {
-            "gmail" -> "Gmail"
-            "googlecalendar" -> "Google Calendar"
-            "slack" -> "Slack"
-            else -> ""
-        } &&
-        (slug != "slack" || (!body.isNullOrBlank() && fields.orEmpty().any {
-            it.label == "Channel" && it.value.isNotBlank()
-        })) &&
-        !sensitiveAction.containsMatchIn(listOf(title, app, slug, body, decline, cardQuestion, fields).joinToString(" "))
+    // app.ts strips the action ID and can override the title. Only mail and Slack
+    // have reviewable destinations in action-presentation.ts approvalContent.
+    val allowed: Boolean get() {
+        val preview = fields ?: return false
+        if (id.isBlank() || bodyCut || body.isNullOrBlank() || body.length > 4000 ||
+            state !in listOf("pending", "working", "done", "declined", "expired", "uncertain") ||
+            (failure != null && state != "expired" && state != "uncertain") ||
+            !listOfNotNull(body, decline, cardQuestion).all(::safeApprovalText) ||
+            preview.size !in 1..4 || preview.distinctBy { it.label }.size != preview.size ||
+            preview.any { !safeApprovalText(it.value) }) return false
+
+        return when {
+            slug == "slack" && app == "Slack" -> title in slackTitles && preview.singleOrNull()?.let {
+                it.label == "Channel" && channelTarget.matches(it.value)
+            } == true
+            (slug == "gmail" && app == "Gmail") || (slug == "outlook" && app == "Outlook") ->
+                title in mailTitles && preview.any { it.label == "To" } && preview.all { field ->
+                    field.label == "Subject" || (field.label in listOf("To", "Cc", "Bcc") &&
+                        field.value.split(',').all { emailTarget.matches(it.trim()) })
+                }
+            else -> false
+        }
+    }
     // Reuse Nod's idempotency key after a lost response, even across a restart.
     fun clientId(messageId: String, approved: Boolean) =
         UUID.nameUUIDFromBytes("approval:$messageId:$id:$approved".encodeToByteArray()).toString()
@@ -227,11 +240,13 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     }
 }
 
+@Serializable internal data class ActivitySummary(val id: String, val summary: String)
 @Serializable internal data class Step(
     val turnId: String, val since: String, val title: String? = null,
     val step: String? = null, val botId: String? = null,
     val background: Boolean = false, val taskId: String? = null, val runId: String? = null,
     val scheduleId: String? = null, val doing: String? = null,
+    val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
     val foreground get() = !background && taskId == null && runId == null

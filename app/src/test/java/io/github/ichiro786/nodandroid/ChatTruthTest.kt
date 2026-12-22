@@ -57,7 +57,8 @@ class ChatTruthTest {
         val unknown = Message("a", "assistant", "Pay the invoice?", approval = Approval("x", "pending", "Pay invoice", "Stripe", "stripe"))
         assertTrue(unknown.computerOnly)
         assertEquals(ChatRow.ComputerOnly, unknown.row)
-        val mail = Message("b", "assistant", "Send the card details?", approval = Approval("y", "pending", "Send email", "Gmail", "gmail"))
+        val mail = Message("b", "assistant", "Send the card details?", approval = Approval("y", "pending", "Send email", "Gmail", "gmail",
+            listOf(Field("To", "team@example.test")), "Here are the plans"))
         assertFalse(mail.computerOnly)
         assertEquals(ChatRow.Approval, mail.row)
     }

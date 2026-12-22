@@ -13,6 +13,9 @@ class ChatSurfacesTest {
         assertEquals(ApprovalReceipt("Skipped", ReceiptKind.Skipped), approvalReceipt("declined", null))
         assertEquals(ApprovalReceipt("Expired", ReceiptKind.Expired), approvalReceipt("expired", null))
         assertEquals(ApprovalReceipt("Answered · Yes", ReceiptKind.Answered), approvalReceipt("pending", "Yes"))
+        assertTrue(approvalReceipt("uncertain", "Send")!!.label.contains("Check"))
+        assertTrue(approvalReceipt("expired", null, "Service unavailable")!!.label.contains("Service unavailable"))
+        assertFalse(approvalReceipt("uncertain", null, "Bearer abc")!!.label.contains("abc"))
         // Unknown states are finished on the computer, never approved from the phone.
         assertEquals(ApprovalReceipt(desktop, ReceiptKind.Computer), approvalReceipt("needs_code", null))
     }

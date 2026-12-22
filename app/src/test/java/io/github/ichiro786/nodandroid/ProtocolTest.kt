@@ -69,8 +69,41 @@ class ProtocolTest {
         assertTrue(streams.retire(listOf("s")).active.isEmpty())
     }
 
+    private val mail = Approval("id", "pending", "Send email", "Gmail", "gmail",
+        fields = listOf(Field("To", "blocked@example.test")), body = "Synthetic body awaiting confirmation.")
+
+    @Test fun delegatedDraftUsesItsOwningChatAndFullPreview() {
+        // nod-v0.11.2 tests/approvals-application-cases.ts, server-owned draft confirmation.
+        val message = wire.decodeFromString<Message>("""{"id":"m","role":"assistant",
+            "speakerBotId":"helper","speakerName":"Ada","approval":{"id":"a","state":"pending",
+            "app":"Gmail","slug":"gmail","title":"Save this draft","fields":[
+            {"label":"To","value":"blocked@example.test"},{"label":"Subject","value":"Synthetic reviewed email"}],
+            "body":"Synthetic body awaiting confirmation."}}""")
+        assertEquals(ChatRow.Approval, message.row)
+        assertTrue(Home(Connection.Connected).canAnswer(message))
+        assertFalse(Home(Connection.Connected, botId = "helper").canAnswer(message))
+        assertTrue(mail.copy(app = "Outlook", slug = "outlook").allowed)
+        assertFalse(mail.copy(app = "Outlook").allowed)
+    }
+
+    @Test fun approvalsRequireCompleteKnownDestinations() {
+        assertFalse(mail.copy(fields = null).allowed)
+        assertFalse(mail.copy(fields = emptyList()).allowed)
+        assertFalse(mail.copy(fields = listOf(Field("Subject", "Hi"))).allowed)
+        assertFalse(mail.copy(fields = mail.fields!! + Field("To", "other@example.test")).allowed)
+        for (bad in listOf("", "unknown", "[redacted]", "a@b.test and 2 more", "a@b.test, missing")) {
+            assertFalse(mail.copy(fields = listOf(Field("To", bad))).allowed)
+        }
+        assertFalse(mail.copy(state = "unknown").allowed)
+        assertFalse(mail.copy(failure = "Failed").allowed)
+        assertFalse(mail.copy(decline = "[redacted]").allowed)
+        assertFalse(mail.copy(cardQuestion = "Use a saved sign-in?").allowed)
+        for (bad in listOf(null, "", "Bearer abc", "sk-abcdefghijklmnop", "[redacted]", "note [truncated]")) {
+            assertFalse(mail.copy(body = bad).allowed)
+        }
+    }
+
     @Test fun ambiguousAndSensitiveApprovalsStayOnDesktop() {
-        val mail = Approval("id", "pending", "Send email", "Gmail", "gmail", fields = emptyList())
         assertTrue(mail.allowed)
         assertEquals("Send", mail.label(true))
         assertEquals("Cancel", mail.label(false))
@@ -113,7 +146,6 @@ class ProtocolTest {
     }
 
     @Test fun onlyPendingSafeCardsCanBeAnsweredOnce() {
-        val mail = Approval("a", "pending", "Send email", "Gmail", "gmail")
         val message = Message("m", "assistant", approval = mail)
         val home = Home(Connection.Connected, messages = listOf(message))
         assertTrue(home.canAnswer(message))
@@ -143,14 +175,14 @@ class ProtocolTest {
     }
 
     @Test fun genericVerbsDoNotAuthorizePaymentsOrSecrets() {
-        val action = Approval("a", "pending", "Send email", "Gmail", "gmail")
+        val action = mail
         for (title in listOf("Send money", "Create a wire transfer", "Send API key", "Send invoice", "Create something")) {
             assertFalse(action.copy(title = title).allowed)
         }
         assertFalse(action.copy(body = "API key for the deployment").allowed)
         assertFalse(action.copy(slug = "unknown").allowed)
         assertTrue(action.copy(title = "Reply to thread").allowed)
-        assertEquals("Skip this step", action.label(false, task = true))
+        assertEquals("Skip this step", action.copy(fields = null).label(false, task = true))
     }
 
     @Test fun unscopedPendingIdsAloneDoNotFlagMainChat() {
