@@ -83,3 +83,15 @@ internal fun Home.inbox(): List<Message> {
             it.id !in answered && (it.pending || it.id in deliveries)
     }.sortedByDescending { it.pending }
 }
+
+// Voice and destructive controls still use canSend. Plain follow-ups enter the ordered outbox.
+internal val Home.canQueue get() = online && outgoing.none { it.id !in failedSends && it.text.trim().equals("/clear", true) }
+
+internal fun Home.sendResult(id: String, failure: String?): Home {
+    val pending = outgoing.find { it.id == id } ?: return this
+    if (failure != null) return copy(failedSends = failedSends + id, failures = failures + (id to failure))
+    // POST can finish before the next snapshot. Keep the optimistic row under its original lazy key.
+    val visible = !pending.text.trim().equals("/clear", true) && messages.none { it.id == id }
+    return copy(outgoing = outgoing - pending, messages = if (visible) messages + pending else messages,
+        failedSends = failedSends - id, failures = failures - id)
+}

@@ -70,6 +70,7 @@ internal fun ChatComposer(
           catch (_: Exception) { error = "Couldn’t check attachment. Try again." }
     }
     val available = home.canSend && progress == null
+    val queue = home.canQueue && progress == null
     val colors = MaterialTheme.colorScheme
     SideEffect { busy(recorder != null || progress != null) }
     fun discard() {
@@ -175,7 +176,7 @@ internal fun ChatComposer(
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        if (home.botId == null && available && recorder == null) {
+        if (home.botId == null && queue && recorder == null) {
             MentionPicker(home.bots, draft) { pin, next ->
                 if (repository.safeInput(next.text)) {
                     pins = validMentions(next.text, listOf(pin) + pins, home.bots)
@@ -230,7 +231,7 @@ internal fun ChatComposer(
                     }
                     if (home.botId == null) repository.models?.let { ChatModels(it) }
                     TextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
+                        Modifier.weight(1f).focusRequester(focus), enabled = progress == null, maxLines = 4,
                         placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
@@ -253,7 +254,7 @@ internal fun ChatComposer(
                     clear()
                 }
             }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                enabled = available && (showMic || draft.text.isNotBlank() || attachment != null || recorder != null)) {
+                enabled = if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
                 ComposerIcon(!showMic)
             }
         }

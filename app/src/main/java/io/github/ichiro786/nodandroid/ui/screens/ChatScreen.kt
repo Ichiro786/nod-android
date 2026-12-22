@@ -77,6 +77,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val links = remember(systemLinks, origin) {
         object : UriHandler {
             override fun openUri(uri: String) {
+                origin?.let { artifactLinkId(uri, it) }?.let { openFile(Attachment(it, "Artifact")); return }
                 val id = origin?.let { discoveryId(uri, it) }
                 if (id != null) {
                     openProposal(id)
@@ -155,7 +156,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         return newer != null && older != null && eligible(newer) && eligible(older) && newer.joinsBubble(older)
     }
     var mediaBusy by remember { mutableStateOf(false) }
-    val textEnabled = home.canSend && !mediaBusy
+    val textEnabled = home.canQueue && !mediaBusy
     val context = LocalContext.current
     val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
     fun read(entry: ChatEntry) {
