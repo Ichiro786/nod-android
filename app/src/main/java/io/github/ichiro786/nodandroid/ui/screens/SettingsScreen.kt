@@ -51,9 +51,6 @@ import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.components.serverName
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
-/** Chip on rows whose setting exists only in Nod on the computer. */
-internal const val ComputerOnlyChip = "Computer only"
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsScreen(
@@ -92,6 +89,9 @@ internal fun SettingsScreen(
     var editing by remember(home.origin) { mutableStateOf(false) }
     if (editing) AddressDialog(home, repository) { editing = false }
     var choosingTheme by remember { mutableStateOf(false) }
+    val api = repository.remote
+    var computer by remember(api) { mutableStateOf(false) }
+    if (computer && api != null) ComputerSheet(api) { computer = false }
     var quietHours by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -185,8 +185,8 @@ internal fun SettingsScreen(
                             Icons.Outlined.Build, onOpenSkills)
                     }
                     SettingsBlock.ComputerUse -> SettingsGroup(null) {
-                        SettingsInfoRow("Computer use", "App access, permissions and keep-out list", Icons.Outlined.AccountBox,
-                            ComputerOnlyChip)
+                        SettingsRow("Computer use", "Apps, permissions, keep-out list and Chrome",
+                            Icons.Outlined.AccountBox, { computer = true }.takeIf { api != null })
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
                     SettingsBlock.Server -> SettingsGroup("Server") {
@@ -196,7 +196,7 @@ internal fun SettingsScreen(
                         }.takeIf { !home.pairing })
                         SettingsDivider()
                         SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
-                            { disconnecting = true }.takeIf { !home.pairing }, chip = null, danger = true)
+                            { disconnecting = true }.takeIf { !home.pairing }, danger = true)
                     }
                     SettingsBlock.Feedback -> SettingsGroup(null) {
                         SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
@@ -266,20 +266,11 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
 /** A row that opens something when [onClick] is set (chevron, ripple), otherwise a visibly static row. */
 @Composable
 internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) =
-    SettingsRowLayout(title, detail, icon, onClick, chip = null, danger = false)
+    SettingsRowLayout(title, detail, icon, onClick, danger = false)
 
-/** A static row for something this phone can't change, labelled with [chip] such as [ComputerOnlyChip]. */
-@Composable
-internal fun SettingsInfoRow(title: String, detail: String, icon: ImageVector, chip: String? = null) =
-    SettingsRowLayout(title, detail, icon, onClick = null, chip = chip, danger = false)
-
-/**
- * Interactive rows get a chevron and ripple. Static rows get no chevron, no ripple, a muted title and icon,
- * and an optional [chip] instead.
- */
 @Composable
 private fun SettingsRowLayout(
-    title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)?, chip: String?, danger: Boolean,
+    title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)?, danger: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val static = onClick == null
@@ -304,12 +295,7 @@ private fun SettingsRowLayout(
                     Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
-            if (chip != null) {
-                Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer) {
-                    Text(chip, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
-                }
-            } else if (!static) {
+            if (!static) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
             }
         }
