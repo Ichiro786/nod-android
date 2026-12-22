@@ -62,6 +62,22 @@ internal sealed interface NodRoute {
     @Serializable data class Channel(val provider: String) : NodRoute
     @Serializable data object Artifacts : NodRoute
     @Serializable data object Voice : NodRoute
+    /** Memory, Vault or Approval rules pushed from Settings; [segment] is a [TrustSegment] name. Back returns to Settings. */
+    @Serializable data class TrustPage(val segment: String) : NodRoute
+    /** Spending and activity pushed from Settings, rather than switching to the Activity tab. */
+    @Serializable data object Usage : NodRoute
+    @Serializable data object Notifications : NodRoute
+}
+
+internal fun trustSegment(name: String?): TrustSegment? = TrustSegment.entries.firstOrNull { it.name == name }
+
+/** Header title for a destination drawn with Settings chrome (back arrow, no pill nav). */
+internal fun settingsChromeTitle(apps: Boolean, trustPage: TrustSegment?, usage: Boolean, notifications: Boolean) = when {
+    apps -> "Apps and channels"
+    trustPage != null -> trustPage.title()
+    usage -> "Usage"
+    notifications -> "Notifications"
+    else -> "Settings"
 }
 
 internal enum class NodTab(val title: String, val route: NodRoute) {
@@ -111,7 +127,11 @@ internal fun NodApp(
     val inApps = entry?.destination?.hasRoute<NodRoute.Apps>() == true
     val inChannel = entry?.destination?.hasRoute<NodRoute.Channel>() == true
     val inArtifacts = entry?.destination?.hasRoute<NodRoute.Artifacts>() == true
-    val settingsChrome = settings || inApps
+    val trustPage = entry?.takeIf { it.destination.hasRoute<NodRoute.TrustPage>() }
+        ?.let { trustSegment(it.toRoute<NodRoute.TrustPage>().segment) ?: TrustSegment.Memory }
+    val inUsage = entry?.destination?.hasRoute<NodRoute.Usage>() == true
+    val inNotifications = entry?.destination?.hasRoute<NodRoute.Notifications>() == true
+    val settingsChrome = settings || inApps || trustPage != null || inUsage || inNotifications
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
@@ -183,7 +203,7 @@ internal fun NodApp(
     val currentTrust by rememberUpdatedState(trust)
     val currentCompanion by rememberUpdatedState(companion)
     var feedback by remember { mutableStateOf(false) }
-    var trustRequest by remember { mutableStateOf<TrustSegment?>(null) }
+    val openUsage: () -> Unit = { nav.navigate(NodRoute.Usage) { launchSingleTop = true } }
     val openSkills: () -> Unit = { nav.navigate(NodRoute.Skills) { launchSingleTop = true } }
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
@@ -267,7 +287,7 @@ internal fun NodApp(
                     }
                     composable<NodRoute.Trust> {
                         key(currentTrust) {
-                            TrustScreen(home, currentTrust, currentWork, padding, trustRequest, { trustRequest = null },
+                            TrustScreen(home, currentTrust, currentWork, padding, null, {},
                                 openSkills) { switchTab(NodTab.Activity) }
                         }
                     }
@@ -279,6 +299,7 @@ internal fun NodApp(
                             if (currentModelState.snapshot == null) currentModels.load()
                         }
                         SettingsScreen(home, repository, companion = currentCompanion,
+                            trust = currentTrust, work = currentWork, library = currentLibrary,
                             appearance = currentAppearance,
                             padding = padding,
                             onThemeModeChange = onThemeModeChange,
@@ -289,17 +310,30 @@ internal fun NodApp(
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
                             onOpenApps = openApps,
-                            onOpenAlerts = { nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true } },
+                            onOpenNotifications = { nav.navigate(NodRoute.Notifications) { launchSingleTop = true } },
                             onOpenVoice = { nav.navigate(NodRoute.Voice) { launchSingleTop = true } },
                             onFeedback = { feedback = true },
                             onOpenArtifacts = openArtifacts,
-                            onOpenSpending = { switchTab(NodTab.Activity) },
-                            onOpenTrust = { segment ->
-                                trustRequest = segment
-                                switchTab(NodTab.Trust)
-                            },
+                            onOpenSpending = openUsage,
+                            onOpenTrust = { nav.navigate(NodRoute.TrustPage(it.name)) { launchSingleTop = true } },
                             onOpenSkills = openSkills,
                         )
+                    }
+                    composable<NodRoute.TrustPage> { page ->
+                        val segment = trustSegment(page.toRoute<NodRoute.TrustPage>().segment) ?: TrustSegment.Memory
+                        key(currentTrust, currentWork) {
+                            TrustPageScreen(segment, home, currentTrust, currentWork, padding, openSkills, openUsage)
+                        }
+                    }
+                    composable<NodRoute.Usage> {
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
+                    }
+                    composable<NodRoute.Notifications> {
+                        key(currentCompanion) {
+                            NotificationsScreen(currentCompanion, home.online, padding) {
+                                nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true }
+                            }
+                        }
                     }
                     composable<NodRoute.Apps> { apps ->
                         key(currentLibrary) {
@@ -337,7 +371,7 @@ internal fun NodApp(
             }
 
             if (settingsChrome) {
-                SettingsHeader(haze, onBack = { nav.popBackStack() }, title = if (inApps) "Apps and channels" else "Settings")
+                SettingsHeader(haze, onBack = { nav.popBackStack() }, title = settingsChromeTitle(inApps, trustPage, inUsage, inNotifications))
             } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
                     onBack = if (inTask || inChannel || inArtifacts || inSkills) ({ nav.popBackStack() }) else null)
