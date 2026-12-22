@@ -3,7 +3,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,9 +13,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -37,21 +43,27 @@ internal fun MessageActions(
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = LocalHapticFeedback.current
+    var anchor by remember { mutableStateOf(IntOffset.Zero) }
     var picker by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val lift by animateFloatAsState(if (selected) 1.025f else 1f, label = "Lift message")
-    fun open() {
+    fun open(point: IntOffset) {
+        anchor = point
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         focus.clearFocus()
         keyboard?.hide()
         select(true)
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(Modifier.graphicsLayer { scaleX = lift; scaleY = lift }
-            .combinedClickable(onClickLabel = "Message options", onLongClickLabel = "Message options",
-                onLongClick = ::open, onClick = ::open)) {
+            .semantics { onLongClick("Message options") { open(IntOffset.Zero); true } }
+            .pointerInput(message.id) {
+                detectTapGestures(onLongPress = { open(IntOffset(it.x.toInt(), it.y.toInt())) })
+            }) {
             content()
         }
-        if (selected) {
+        if (selected) Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { anchor }) {
             DisposableEffect(message.id) { onDispose { select(false) } }
             var drag by remember { mutableFloatStateOf(0f) }
             DropdownMenu(true, { select(false) }, shape = MaterialTheme.shapes.extraLarge,

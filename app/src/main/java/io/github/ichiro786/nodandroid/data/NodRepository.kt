@@ -83,7 +83,7 @@ internal data class Home(
         messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
         tasks.any { it.status == "needs_you" }
     val state get() = pose(online, needsYou, (recent && working) || current.isNotEmpty() || streaming, working, finished)
-    val step get() = current.firstOrNull()?.let { it.step ?: it.title }?.takeIf { it.isNotBlank() }
+    val step get() = current.firstOrNull()?.displayLabel
         ?: if (state == NodState.Thinking) "Thinking" else "Working"
     // The composer locks only while this chat's own message is sending or its reply is streaming.
     val canSend get() = online && !sending && !streaming

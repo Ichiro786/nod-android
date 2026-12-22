@@ -39,7 +39,3 @@ internal fun emojiGroups(lines: Sequence<String>) =
 
 internal fun playbackProgress(position: Int, duration: Int): Float? =
     if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else null
-
-internal fun activityLabel(label: String?) = label?.trim()?.takeIf {
-    it.length in 1..120 && it.none { char -> char in "{}<>[]\n\r" }
-}

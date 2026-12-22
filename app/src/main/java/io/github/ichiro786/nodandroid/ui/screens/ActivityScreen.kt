@@ -153,9 +153,12 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             }
             if (filter == ActivityFilter.All && home.activity.isNotEmpty()) item {
                 Panel {
-                    Text("In progress", style = MaterialTheme.typography.titleMedium)
-                    home.activity.forEach { step ->
-                        Text(step.step ?: step.title ?: "Working")
+                    Text("Recent activity", style = MaterialTheme.typography.titleMedium)
+                    val turns = remember(home.activity) { home.activity.distinctBy { it.turnId } }
+                    var expanded by rememberSaveable(home.botId) { mutableStateOf(false) }
+                    (if (expanded) turns else turns.take(4)).forEach { Text(it.displayLabel) }
+                    if (turns.size > 4) TextButton({ expanded = !expanded }) {
+                        Text(if (expanded) "Show less" else "View all (${turns.size})")
                     }
                 }
             }

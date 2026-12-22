@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.data.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -9,6 +10,39 @@ class ChatBehaviorTest {
         assertEquals(null, activityLabel("  {\"tool\":42}"))
         assertEquals(null, activityLabel("<thought>private</thought>"))
         assertEquals(null, activityLabel("step\nprivate"))
+    }
+
+    @Test fun headerAndTimelineNeverDisplayThoughtsOrRawPayloads() {
+        val tool = wire.decodeFromString<Step>("""{
+            "turnId":"turn","since":"now","step":"private speculation","doing":"tool","tool":"Reading files",
+            "recent":[{"id":"3","summary":"Read files"},{"id":"2","summary":"<thought>private</thought>"},
+                      {"id":"1","summary":"Opened browser"}]
+        }""")
+        val home = Home().withActivity(listOf(tool))
+        assertEquals("Reading files", home.step)
+        assertEquals(listOf("Opened browser", "Read files", "Reading files"), home.chatTimeline())
+        val model = tool.copy(doing = "model", tool = null, recent = emptyList(), title = "{private}")
+        val next = home.withActivity(listOf(model))
+        assertEquals("Thinking", next.step)
+        assertEquals(listOf("Thinking"), next.chatTimeline())
+    }
+
+    @Test fun timelineExcludesOtherBotsBackgroundWorkAndCompletedTurns() {
+        val chatting = Step("active", "now", "Looking up flights", botId = "a")
+        val home = Home(botId = "a", inactiveTurns = setOf("late")).withActivity(listOf(
+            chatting, chatting.copy(turnId = "late", title = "Old"),
+            chatting.copy(turnId = "task", taskId = "t", title = "Task"),
+            chatting.copy(turnId = "other", botId = "b", title = "Other")
+        ))
+        assertEquals(listOf("Looking up flights"), home.chatTimeline())
+        assertTrue(home.withActivity(emptyList()).chatTimeline().isEmpty())
+    }
+
+    @Test fun quotedDelegatedMessageNamesItsSpeaker() {
+        val bot = Message("a", "assistant", "8 pm", speakerName = "Calendar")
+        val reply = Message("b", "user", "Thanks", replyToMessageId = "a")
+        assertEquals("Calendar", reply.replyQuote(listOf(bot), "Nod")?.author)
+        assertEquals("Nod", reply.replyQuote(listOf(bot.copy(speakerName = "")), "Nod")?.author)
     }
 
     @Test fun mediaProgressHandlesUnknownDurationAndBounds() {
