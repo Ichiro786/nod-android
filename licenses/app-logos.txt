@@ -1,0 +1,4 @@
+The app_*.png connector and channel marks are raster copies of the
+corresponding public/logos/*.svg files from Nod at tag nod-v0.11.2.
+They identify the respective services. Trademarks and logos belong to
+their respective owners. Their use does not imply endorsement.

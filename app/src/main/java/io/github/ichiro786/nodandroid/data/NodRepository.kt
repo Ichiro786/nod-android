@@ -250,7 +250,7 @@ internal class NodRepository(private val store: PairingStore) {
             })
         }
         models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model, store) }
-        library = next?.let(::LibraryRepository)
+        library = next?.let { LibraryRepository(it, session, store) }
         trust = next?.let(::TrustRepository)
         companion = next?.let(::CompanionRepository)
         again = false

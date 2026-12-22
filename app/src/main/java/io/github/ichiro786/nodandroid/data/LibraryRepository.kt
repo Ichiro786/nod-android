@@ -1,22 +1,52 @@
 package io.github.ichiro786.nodandroid.data
 
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-internal class LibraryRepository(private val api: NodApi) {
+internal class LibraryRepository(
+    private val api: NodApi, private val scope: CoroutineScope, private val store: PairingStore,
+) {
     val origin get() = api.pair.origin
     fun safeInput(text: String) = api.pair.safeInput(text)
     private val pendingSignIn = MutableStateFlow<AppSignIn?>(null)
     val signIn = pendingSignIn.asStateFlow()
 
-    fun beginSignIn(attempt: AppSignIn) { pendingSignIn.value = attempt }
-    fun browserOpened(url: String) {
-        pendingSignIn.value?.takeIf { it.url == url }?.let { pendingSignIn.value = it.copy(opened = true) }
+    private var persistence = scope.launch {
+        val saved = runCatching { store.signIn(appSignInKey) }.getOrNull() ?: return@launch
+        val restored = runCatching { wire.decodeFromString<AppSignIn>(saved) }.getOrNull()
+        if (restored != null && restored.validFor(api.pair)) pendingSignIn.value = restored
+        else runCatching { store.saveSignIn(null, appSignInKey) }
     }
-    fun clearSignIn() { pendingSignIn.value = null }
+
+    suspend fun beginSignIn(attempt: AppSignIn) {
+        persistence.join()
+        require(attempt.validFor(api.pair) && pendingSignIn.value == null)
+        store.saveSignIn(wire.encodeToString(AppSignIn.serializer(), attempt), appSignInKey)
+        pendingSignIn.value = attempt
+    }
+
+    private fun updateSignIn(value: AppSignIn?) {
+        pendingSignIn.value = value
+        val previous = persistence
+        persistence = scope.launch {
+            previous.join()
+            val saved = value?.let { wire.encodeToString(AppSignIn.serializer(), it) }
+            runCatching { store.saveSignIn(saved, appSignInKey) }
+        }
+    }
+
+    fun browserOpened(url: String) {
+        pendingSignIn.value?.takeIf { it.url == url && !it.opened }?.let { updateSignIn(it.copy(opened = true)) }
+    }
+
+    fun clearSignIn() {
+        if (pendingSignIn.value != null) updateSignIn(null)
+    }
 
     private suspend inline fun <reified T> read(
         path: String, body: JsonObject? = null, method: String = if (body == null) "GET" else "POST",
@@ -25,22 +55,19 @@ internal class LibraryRepository(private val api: NodApi) {
         return wire.decodeFromString(api.request(path, body, method))
     }
 
-    suspend fun apps(): List<NodIntegration> = read("apps")
-    suspend fun catalog(): List<NodIntegration> = read("apps/catalog")
-    private val attempts = mutableMapOf<Triple<String, String?, Boolean>, String>()
-    suspend fun connect(slug: String, id: String?, additional: Boolean): AppLaunch {
-        val key = Triple(slug, id, additional)
-        return read<AppLaunch>("apps/${segment(slug)}/connect",
-        buildJsonObject {
+    var cachedApps: List<NodIntegration>? = null
+        private set
+    var cachedCatalog: List<NodIntegration>? = null
+        private set
+    suspend fun apps() = read<List<NodIntegration>>("apps").also { cachedApps = it }
+    suspend fun catalog() = read<List<NodIntegration>>("apps/catalog").also { cachedCatalog = it }
+
+    suspend fun connect(slug: String, id: String?, additional: Boolean): AppLaunch =
+        read("apps/${segment(slug)}/connect", buildJsonObject {
             put("returnTo", "window")
-            attempts[key]?.let { put("restartAttempt", it) }
             if (id != null) put("connectionId", id)
             if (additional) put("newAccount", true)
-        }).also { result ->
-            attempts.remove(key)
-            result.attempt?.takeIf(::safeInput)?.let { attempts[key] = it }
-        }
-    }
+        })
 
     suspend fun setupProgress(url: String, hash: String): SetupProgress = read<AppSetup>("apps/setup-status",
         buildJsonObject {
@@ -54,6 +81,9 @@ internal class LibraryRepository(private val api: NodApi) {
             api.request("apps/setup-return", buildJsonObject { put("hash", hash); put("returnTo", "desktop") })
         } catch (e: HttpFailure) {
             if (e.code !in listOf(404, 405, 409)) throw e
+            val status = setupProgress(url, hash)
+            if (status == SetupProgress.Waiting) throw IllegalStateException("Desktop handoff unavailable")
+            return status
         }
         return setupProgress(url, hash)
     }
@@ -62,9 +92,12 @@ internal class LibraryRepository(private val api: NodApi) {
         api.request("apps/setup-cancel", buildJsonObject { put("hash", hash) })
     }
 
-    suspend fun disconnect(slug: String, id: String) {
-        api.request("apps/${segment(slug)}/accounts/${segment(id)}/disconnect", method = "POST")
-    }
+    suspend fun disconnect(slug: String, id: String): AppDisconnect =
+        read<AppDisconnect>("apps/${segment(slug)}/accounts/${segment(id)}/disconnect", method = "POST")
+            .also { result ->
+                check(result.ok)
+                cachedApps = cachedApps?.filterNot { it.connectionId == id }
+            }
 
     suspend fun renameMcp(slug: String, name: String) {
         read<JsonObject>("apps/mcp/${segment(slug)}", buildJsonObject { put("name", name) }, "PATCH")

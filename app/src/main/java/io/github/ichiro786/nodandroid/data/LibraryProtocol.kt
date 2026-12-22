@@ -94,7 +94,26 @@ internal data class AppSetupLink(
 @Serializable internal data class AppLaunch(val attempt: String? = null, val url: String? = null, val ok: Boolean = false)
 @Serializable internal data class McpProposal(val id: String)
 
-internal data class AppSignIn(val name: String, val url: String, val proposal: String?, val opened: Boolean = false)
+// Discovered connections may remove the grant locally even if provider revocation fails.
+@Serializable
+internal data class AppDisconnect(val ok: Boolean, val revocation: String? = null) {
+    val needsRevocation get() = revocation != null && revocation != "revoked"
+}
+
+internal const val maxSetupAge = 15 * 60_000L // discovered_connection_proposals.expires_at
+
+@Serializable
+internal data class AppSignIn(
+    val name: String, val url: String, val proposal: String?,
+    val expiresAt: Long,
+    val opened: Boolean = false,
+) {
+    fun validFor(pair: Pairing, now: Long = System.currentTimeMillis()) =
+        expiresAt - now in 1L..maxSetupAge && url.length <= 16_000 && httpsAddress(url) != null &&
+            pair.safeInput(url) && pair.safeInput(name) && (proposal == null || wireUuid.matches(proposal))
+
+    override fun toString() = "AppSignIn(opened=$opened)"
+}
 
 @Serializable
 internal data class Discovery(

@@ -5,6 +5,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryWireTest {
+    @Test fun restoredSignInIsTimeBoundAndCannotOpenAnUnsafeUrl() {
+        val pair = requireNotNull(Pairing.create("https://nod.example", "A".repeat(43)))
+        val saved = AppSignIn("Mail", "https://example.org/login?state=secret", null, expiresAt = 900_000L)
+        val restored = wire.decodeFromString<AppSignIn>(wire.encodeToString(AppSignIn.serializer(), saved))
+        assertTrue(restored.validFor(pair, 0L))
+        assertFalse(restored.validFor(pair, -1L))
+        assertFalse(restored.validFor(pair, 900_000L))
+        assertFalse(restored.copy(url = "https://example.org/?t=${pair.token}").validFor(pair, 1L))
+        assertFalse(restored.copy(url = "https://user:pw@example.org/").validFor(pair, 1L))
+        assertFalse(restored.copy(url = "http://example.org/").validFor(pair, 1L))
+        assertFalse(restored.copy(proposal = "../settings").validFor(pair, 1L))
+        assertFalse(restored.toString().contains("secret"))
+    }
+
+    @Test fun disconnectDistinguishesLocalRemovalFromRevocationWithoutExposingHostErrors() {
+        val result = wire.decodeFromString<AppDisconnect>(
+            """{"ok":true,"revocation":"failed","warning":"raw provider error"}""",
+        )
+        assertTrue(result.needsRevocation)
+        assertFalse(result.toString().contains("raw provider error"))
+        assertTrue(result.copy(revocation = "unsupported").needsRevocation)
+        assertTrue(result.copy(revocation = "unknown").needsRevocation)
+        assertFalse(result.copy(revocation = "revoked").needsRevocation)
+        assertFalse(wire.decodeFromString<AppDisconnect>("""{"ok":true}""").needsRevocation)
+    }
+
     @Test fun setupStatusMatchesOnlyTheCurrentLink() {
         val hash = setupHash("https://example.com/")
         assertEquals("0f115db062b7c0dd030b16878c99dea5c354b49dc37b38eb8846179c7783e9d7", hash)
