@@ -320,8 +320,9 @@ internal data class Streams(
 @Serializable internal data class ScheduleDraft(val title: String, val prompt: String, val omittedSensitive: Boolean = false, val hasAttachments: Boolean = false)
 
 internal fun Message.passBot() = (presentation as? JsonObject)?.takeIf {
-    !passed && !computerOnly && (it["type"] as? JsonPrimitive)?.content == "pass"
-}?.let { (it["botId"] as? JsonPrimitive)?.content }
+    role == "assistant" && !passed && !computerOnly && it["version"] == JsonPrimitive(1) && it.text("type") == "pass" &&
+        it.text("body")?.let { body -> body.isNotBlank() && body.length <= 8000 } == true
+}?.text("botId")?.takeIf(artifactId::matches)
 
 internal fun Home.mergeAround(page: List<Message>) = (messages + page)
     .filter { it.botId == botId && it.id !in hidden }
