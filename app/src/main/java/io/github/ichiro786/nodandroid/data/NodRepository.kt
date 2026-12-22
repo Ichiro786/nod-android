@@ -75,7 +75,8 @@ internal data class Home(
     // Only the current chat turn: owner-started, not a task, schedule run, channel event or background turn.
     val working get() = turns.isNotEmpty() || streaming || current.isNotEmpty() || sending
     val stoppable get() = online && (turns.isNotEmpty() || current.isNotEmpty() || streaming)
-    val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() || messages.any { it.pending } ||
+    val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
+        messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
         tasks.any { it.status == "needs_you" }
     val state get() = pose(online, needsYou, recent || current.isNotEmpty() || streaming, working, finished)
     val step get() = current.firstOrNull()?.let { it.step ?: it.title }?.takeIf { it.isNotBlank() }
@@ -535,11 +536,20 @@ internal class NodRepository(private val store: PairingStore) {
         val initial = data
         require(safeInput(id) && id.matches(Regex("[a-zA-Z0-9_-]+")))
         val page = if (initial.messages.any { it.id == id }) emptyList()
-            else client.get<List<Message>>("messages/around/$id")
+            else client.around(id, initial.botId)
         check(client === api && initial.botId == data.botId && initial.thread == data.thread && initial.cleared == data.cleared)
         val merged = data.mergeAround(page.map { it.withPending(data.pendingQuestions) })
         check(merged.any { it.id == id })
         data = data.copy(messages = merged, jump = id)
+    }
+
+    private suspend fun NodApi.around(id: String, botId: String?, limit: Int? = null): List<Message> {
+        val query = listOfNotNull(
+            botId?.let { "botId=" + java.net.URLEncoder.encode(it, "UTF-8") },
+            limit?.let { "limit=$it" },
+        ).joinToString("&")
+        val path = if (query.isEmpty()) "messages/around/$id" else "messages/around/$id?$query"
+        return aroundMessages(request(path))
     }
 
     fun consumedJump() { data = data.copy(jump = null) }
@@ -617,6 +627,12 @@ internal class NodRepository(private val store: PairingStore) {
         return true
     }
 
+    fun clearChat(): Boolean = data.botId == null && send("/clear")
+
+    fun tryAgain(message: Message): Boolean =
+        retryMessage(data.failedTurn, data.messages)?.id == message.id &&
+            send(message.text, message.replyToMessageId, files = message.attachments)
+
     fun approve(id: String, approved: Boolean) {
         val message = actionable(id) ?: return
         val approval = message.approval?.takeIf { it.state == "pending" && it.allowed } ?: return
@@ -675,7 +691,7 @@ internal class NodRepository(private val store: PairingStore) {
                 val outgoing = data.outgoing.find { it.id == id }
                 outgoing?.replyToMessageId?.takeIf { target -> data.messages.none { it.id == target } }?.let { target ->
                     require(target.matches(Regex("[a-zA-Z0-9_-]+")) && safeInput(target))
-                    val page = client.get<List<Message>>("messages/around/$target?limit=1")
+                    val page = client.around(target, botId, limit = 1)
                     if (target in data.hidden || page.none { it.id == target && it.botId == botId && !it.computerOnly }) {
                         data = data.copy(failures = data.failures + (id to "Original message unavailable."),
                             failedSends = data.failedSends + id, submitting = data.submitting - id)
@@ -709,7 +725,6 @@ internal class NodRepository(private val store: PairingStore) {
                 data = data.copy(failures = data.failures + (id to reason),
                     failedSends = if (data.outgoing.any { it.id == id }) data.failedSends + id else data.failedSends)
                 if (e is HttpFailure && e.code == 409) {
-                    data = data.copy(connection = Connection.Checking)
                     refresh()
                 }
                 if (e.isNetworkFailure() || e is HttpFailure && e.code == 401) lost(e)
