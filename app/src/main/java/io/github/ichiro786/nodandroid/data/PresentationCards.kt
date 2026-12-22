@@ -54,7 +54,7 @@ internal data class Chart(val kind: String, val labels: List<String>, val series
 internal enum class SeatState { Open, Taken, Unknown }
 internal data class Seat(
     val label: String, val state: SeatState, val detail: String, val section: String,
-    val row: String, val recommended: Boolean,
+    val row: String, val recommended: Boolean, val sectionId: String,
 )
 
 internal data class ChatCard(
@@ -290,14 +290,15 @@ private fun JsonObject.seatMap(): List<Seat> = buildList {
                         else -> SeatState.Unknown
                     }
                     add(Seat(label, state, seat.join("note", "price"), name, row.text("label").orEmpty(),
-                        pick != null && pick.text("sectionId") == section.text("id") && pick.text("seatLabel") == label))
+                        pick != null && pick.text("sectionId") == section.text("id") && pick.text("seatLabel") == label,
+                        section.text("id") ?: name))
                 }
             }
         }
     }
 }
 
-internal fun seatRows(seats: List<Seat>) = seats.groupBy { it.section to it.row }.values.map { it.first().row to it }
+internal fun seatRows(seats: List<Seat>) = seats.groupBy { it.sectionId to it.row }.values.map { it.first().row to it }
 
 private fun JsonObject.chart(): Chart? {
     val kind = text("chart")?.takeIf { it in listOf("bar", "line", "pie", "donut") } ?: return null

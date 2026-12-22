@@ -183,7 +183,7 @@ private fun SeatPanel(seats: List<Seat>) {
             val shown = if (expanded) rows else rows.take(5)
             shown.forEachIndexed { index, (row, list) ->
                 val section = list.first().section
-                if (index == 0 || shown[index - 1].second.first().section != section)
+                if (index == 0 || shown[index - 1].second.first().sectionId != list.first().sectionId)
                     Text(section, style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (row.isNotEmpty()) Text(row, Modifier.width(32.dp), color = colors.onSurfaceVariant,
