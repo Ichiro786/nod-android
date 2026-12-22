@@ -216,6 +216,7 @@ internal fun ChatComposer(
                             })
                         }
                     }
+                    if (home.botId == null) repository.models?.let { ChatModels(it) }
                     TextField(draft, { if (repository.safeInput(it.text)) change(it) },
                         Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
                         placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },

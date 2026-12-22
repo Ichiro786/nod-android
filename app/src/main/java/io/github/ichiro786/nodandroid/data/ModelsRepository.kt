@@ -108,6 +108,16 @@ internal class ModelsRepository(
         onSaved()
     }
 
+    fun price(connection: ModelConnection, model: ModelChoice, pricing: JsonElement) {
+        if (connection.provider != "compatible" || connection.status != "connected" || model !in connection.models) return
+        operate("Couldn’t update pricing. Refresh the connection and try again.") {
+            save("models/connections/${connection.id.checkedId()}/pricing", buildJsonObject {
+                put("modelId", model.id)
+                put("pricing", pricing)
+            }, "PUT")
+        }
+    }
+
     fun refresh(connection: ModelConnection) {
         if (connection.managed || connection.status == "reconnect") return
         operate("Nod couldn’t refresh this connection. Check your provider or try again.") {

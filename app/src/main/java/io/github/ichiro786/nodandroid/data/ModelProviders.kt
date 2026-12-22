@@ -12,7 +12,7 @@ internal data class ModelProvider(
         id.contains(query.trim(), ignoreCase = true)
 }
 
-// Nod v0.10.16 src/shared/models.ts, modelProviders, modelProviderNames and modelProviderInfo.
+// Nod v0.11.2 src/shared/models.ts, modelProviders, modelProviderNames and modelProviderInfo.
 internal val modelProviders = listOf(
     ModelProvider("openai", "OpenAI", "https://platform.openai.com/api-keys", featured = true),
     ModelProvider("anthropic", "Anthropic", "https://console.anthropic.com/settings/keys", featured = true),

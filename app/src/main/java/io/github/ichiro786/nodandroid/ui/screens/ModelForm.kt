@@ -233,6 +233,7 @@ internal fun ModelRow(
     icon: ImageVector,
     enabled: Boolean = true,
     connected: Boolean = false,
+    provider: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -250,7 +251,10 @@ internal fun ModelRow(
                 ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, Modifier.size(18.dp), tint = if (connected) colors.onTertiaryContainer else colors.onSecondaryContainer)
+                val logo = provider?.let(::providerLogo)
+                val tint = if (connected) colors.onTertiaryContainer else colors.onSecondaryContainer
+                if (logo != null) Icon(androidx.compose.ui.res.painterResource(logo), null, Modifier.size(24.dp), tint)
+                else Icon(icon, null, Modifier.size(20.dp), tint)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)

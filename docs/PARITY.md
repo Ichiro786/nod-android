@@ -22,3 +22,10 @@ Both releases have phone-offer, bot deletion, browser handoff, vault and payment
 - Firebase registration, a sender and device binding are needed for remote alerts. JobScheduler is best effort.
 - A named tunnel, Cloudflare Access compatible with native bearer requests and token rotation require deployment and owner coordination. A token grants full owner access.
 - Encrypted Drive signing backup and a physical install-over test remain owner checks. Keep the existing application ID and CI signing identity.
+
+## Phase 1 · Providers and connectors
+
+- The connected model list, account labels, selection, supported efforts and pricing come from GET /api/models. Only the add-provider catalog uses the 42 definitions in src/shared/models.ts. Server models.ts service.view does not export unconnected providers. Matching mask assets and notices come from public/logos and web/components/models.tsx.
+- Model favourites are local to the phone. The lightning control selects the lowest advertised reasoning effort. The strict modelSelectionInput schema has no fast-mode flag. Compatible endpoints support the four-rate pricingInput, explicit free option and reset.
+- ChatGPT and OpenRouter sign-in attempts are Keystore-encrypted for ten minutes. The pasted callback is intentionally memory-only. models.ts begin and complete reject Claude plan sign-in outside desktop Claude Code. Anthropic keys and workspaces remain available.
+- MCP grants per bot have no host route or editable bot field. OAuth return, provider-side revocation and account switching still need live account verification.
