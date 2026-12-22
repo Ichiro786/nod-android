@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MemoryScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    segment: TrustSegment, choose: (TrustSegment) -> Unit, openSkills: () -> Unit, openActivity: () -> Unit,
+    segment: TrustSegment, choose: ((TrustSegment) -> Unit)?, openSkills: () -> Unit, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.memory() }
     val action = rememberWorkAction()

@@ -33,15 +33,15 @@ private val ink = Color(0xFF3B0A1E)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
+internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
     val label = if (state == NeedsYou) "needs you" else state.name.lowercase()
     val colors = androidx.compose.material3.MaterialTheme.colorScheme
-    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-    val transition = updateTransition(state, label = "Nod")
+    val motion = animated && rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+    val transition = if (motion) updateTransition(state, label = "Nod") else null
     @Composable
-    fun weight(pose: NodState) = transition.animateFloat(
+    fun weight(pose: NodState) = transition?.animateFloat(
         transitionSpec = { spring(dampingRatio = .85f, stiffness = 260f) }, label = pose.name,
-    ) { if (it == pose) 1f else 0f }
+    ) { if (it == pose) 1f else 0f } ?: remember(state, pose) { mutableFloatStateOf(if (state == pose) 1f else 0f) }
 
     val asleep by weight(Asleep)
     val waiting by weight(NeedsYou)
@@ -49,22 +49,21 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
     val working by weight(Working)
     val done by weight(Done)
     val idle by weight(Idle)
-    val pop = remember { Animatable(1f) }
-    LaunchedEffect(state, motion) {
+    val pop = if (motion) remember { Animatable(1f) } else null
+    if (pop != null) LaunchedEffect(state) {
         pop.snapTo(1f)
-        if (motion && state == Done) pop.animateTo(1f, keyframes {
+        if (state == Done) pop.animateTo(1f, keyframes {
             durationMillis = 480
             1.14f at 140
             .96f at 310
         })
     }
-    val clockTransition = rememberInfiniteTransition(label = "Avatar")
-    val clock by clockTransition.animateFloat(
+    val clock = if (motion) rememberInfiniteTransition(label = "Avatar").animateFloat(
         initialValue = 0f,
         targetValue = 36f,
         animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
         label = "Seconds",
-    )
+    ) else null
     val cookie = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided).toPath(0f, Path()) }
     val morphs = remember {
         with(MaterialShapes) {
@@ -76,12 +75,12 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier) {
         contentDescription = "Nod, $label"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
-        val t = if (motion) clock else 0f
+        val t = clock?.value ?: 0f
         val phase = t * (2 * PI / 3.6).toFloat()
         val wave = sin(phase)
         val pulse = (1f - cos(phase * 2)) / 2
         val bounce = pulse * pulse * pulse * waiting
-        val unit = size.minDimension / 100 * pop.value * (1 + idle * .0225f * (1 - cos(phase)))
+        val unit = size.minDimension / 100 * (pop?.value ?: 1f) * (1 + idle * .0225f * (1 - cos(phase)))
         withTransform({
             translate(center.x, center.y - 5 * bounce * unit)
             scale(unit, unit, Offset.Zero)

@@ -3,6 +3,8 @@ package io.github.ichiro786.nodandroid.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -37,11 +39,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import io.github.ichiro786.nodandroid.data.*
 
-internal const val paymentNotice = "This payment needs your computer: enter the card security code there"
-internal fun approvalNotice(title: String) = "This approval needs your computer: ${title.ifBlank { "an action Nod can’t confirm here" }}"
-internal const val desktop = "Finish this on your computer"
-private const val unsupportedMessage = "Open this on your computer"
-
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
@@ -49,25 +46,34 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
 ) {
     val list = rememberLazyListState()
     val haze = rememberHazeState()
+    val audio = rememberNodAudio()
+    var openedFile by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    val openFile: (Attachment) -> Unit = remember {
+        { openedFile = arrayListOf(it.id, it.name, it.mimeType.orEmpty()) }
+    }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var file by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     LaunchedEffect(requestedFile) {
         if (requestedFile != null) {
-            file = arrayListOf(requestedFile.id, requestedFile.name)
+            file = arrayListOf(requestedFile.id, requestedFile.name, requestedFile.mimeType.orEmpty())
             consumedFile()
         }
     }
     val systemLinks = LocalUriHandler.current
-    val links = object : UriHandler {
-        override fun openUri(uri: String) {
-            val origin = home.origin
-            val id = origin?.let { discoveryId(uri, it) }
-            // Server links such as /settings/models are relative; resolve them against the paired server.
-            val target = if (origin != null) runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull() else uri
-            if (id != null) openDiscovery(id) else if (target != null) try {
-                systemLinks.openUri(target)
-            } catch (_: Exception) {
-                // No app can open this link; ignore rather than crash the chat.
+    val openProposal by rememberUpdatedState(openDiscovery)
+    val origin = home.origin
+    val links = remember(systemLinks, origin) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val id = origin?.let { discoveryId(uri, it) }
+                if (id != null) {
+                    openProposal(id)
+                    return
+                }
+                val target = if (origin == null) uri
+                    else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
+                if (target != null) runCatching { systemLinks.openUri(target) }
             }
         }
     }
@@ -97,7 +103,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = (home.messages + home.outgoing).asReversed()
+    val messages = remember(home.messages, home.outgoing) {
+        (home.messages + home.outgoing).distinctBy { it.id }.asReversed()
+    }
     LaunchedEffect(home.jump) {
         val target = home.jump ?: return@LaunchedEffect
         val index = messages.indexOfFirst { it.id == target }
@@ -130,16 +138,25 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = PaddingValues(start = gutter, end = gutter, top = padding.calculateTopPadding(), bottom = 12.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                if (home.verification.isNotEmpty()) item { Column(Modifier.padding(top = 12.dp)) { Notice(paymentNotice) } }
+                if (home.verification.isNotEmpty()) item { Column(Modifier.padding(top = 12.dp)) { ChatNotice(paymentNotice) } }
                 home.failedTurn?.let { turn ->
                     item(key = "failed:${turn.id}") {
-                        Notice(turn.error?.takeIf { it.isNotBlank() } ?: "Nod couldn’t finish this request.", error = true)
+                        val retry = retryMessage(turn, home.messages)
+                        ChatNotice(failedTurnNotice(turn.error), error = true,
+                            action = retry?.let { message ->
+                                { repository.tryAgain(message); Unit }
+                            },
+                            actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text))
                     }
                 }
-                items(home.streams.active.values.toList().asReversed()) { stream ->
+                items(home.streams.active.entries.toList().asReversed(), key = { "live:${it.key}" }) { (_, stream) ->
                     Column(Modifier.padding(top = 12.dp)) {
                         Bubble(available, streaming = true) {
-                            if (stream.text.isBlank()) ThinkingIndicator() else ReplyText(stream.text, links)
+                            val latest by rememberUpdatedState(stream.text)
+                            val rendered by produceState(stream.text) {
+                                snapshotFlow { latest }.throttleLatest(StreamRenderMs).collect { value = it }
+                            }
+                            if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
                         }
                     }
                 }
@@ -154,26 +171,33 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        message.replyTo?.takeUnless { message.computerOnly || message.unsupported || message.turnId in home.verification }?.let { ref ->
-                            var missing by remember(ref.id) { mutableStateOf(false) }
-                            FilledTonalButton({ scope.launch {
-                                try { repository.jumpTo(ref.id) }
-                                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (_: Exception) { missing = true }
-                            } }) { Text(if (missing) "Original unavailable" else "View original") }
+                        if (!message.computerOnly && !message.unsupported && message.turnId !in home.verification) {
+                            message.replyQuote(messages, home.bot?.name ?: "Nod")?.let { quote ->
+                                var missing by remember(quote.id) { mutableStateOf(false) }
+                                ReplyQuoteRow(quote, if (message.role == "user") Modifier.align(Alignment.End) else Modifier, missing) {
+                                    scope.launch {
+                                        try { repository.jumpTo(quote.id) }
+                                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                        catch (_: Exception) { missing = true }
+                                    }
+                                }
+                            }
                         }
                         when (message.row) {
-                            ChatRow.Unsupported -> Notice(unsupportedMessage)
+                            ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
                                 if (message.text.isNotBlank()) ReplyText(message.text, links)
-                                Notice(approvalNotice(message.approval?.title.orEmpty()))
+                                ChatNotice(approvalNotice(message.approval?.title.orEmpty()))
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
-                                Bubble(available, older, newer, mine = true) {
-                                    val lines = message.attachments.map { it.name } + (message.displayText ?: message.text)
-                                    Text(lines.filter { it.isNotBlank() }.joinToString("\n").ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                val text = message.displayText ?: message.text
+                                if (text.isNotBlank() || message.attachments.isEmpty()) {
+                                    Bubble(available, older, newer, mine = true) {
+                                        Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                    }
                                 }
+                                ChatAttachments(message.attachments, repository, audio, openFile, Modifier.align(Alignment.End))
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
                                     FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments) },
@@ -190,10 +214,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         if (message.id in deliveries) ReplyText(text, links)
                                         else Bubble(available, older, newer) { ReplyText(text, links) }
                                     }
-                                    if (card != null) Presentation(card, repository)
-                                    message.attachments.forEach { Text(it.name, style = MaterialTheme.typography.labelLarge) }
+                                    if (card != null) Presentation(card, repository, links)
+                                    ChatAttachments(message.attachments, repository, audio, openFile)
                                     if (text.isBlank() && card == null && message.answerChoices == null &&
-                                        message.suggestions == null && message.attachments.isEmpty()) Notice(unsupportedMessage)
+                                        message.suggestions == null && message.attachments.isEmpty()) ChatNotice(unsupportedNotice)
                                     if (message.answerChoices != null) ChoicesCard(message, home, repository)
                                     val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
                                         if (message.id in deliveries && message.answerChoices == null)
@@ -241,9 +265,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                         }
-                        if (!newer && message.plainBubble() && message.turnId !in home.verification &&
+                        if (!newer && message.turnId !in home.verification &&
                             message.id !in deliveries && message.id !in home.failedSends && message.id !in home.submitting) {
-                            message.shortTime()?.let { time ->
+                            messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
                                 Text(time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
                                     .padding(start = if (mine) 0.dp else 36.dp),
@@ -287,8 +311,20 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         home.bot?.let { bot ->
             TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
         }
-        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered }
-        val waiting = messages.count { it.pending && it.id !in home.answered } + home.verification.size
+        if (home.botId == null && messages.isNotEmpty()) {
+            Box(Modifier.align(Alignment.End).padding(end = 12.dp)) {
+                var menu by remember { mutableStateOf(false) }
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More chat options") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Clear chat") }, enabled = home.canSend && !mediaBusy, onClick = {
+                        menu = false
+                        confirmClear = true
+                    })
+                }
+            }
+        }
+        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered && it.id !in home.hidden }
+        val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
         val waitingTasks = home.tasks.count { it.status == "needs_you" }
         if (home.working || waiting + waitingTasks > 0) {
             // Counts only this chat's own turn and items waiting in this conversation.
@@ -324,12 +360,29 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         }
         home.failures["stop"]?.let { Text(it, color = colors.error) }
         ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
-            attachment = file?.let { Attachment(it[0], it[1]) },
-            changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name) } },
+            attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
+            changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
             openArtifacts = openArtifacts) {
             draft = TextFieldValue()
             reply = null
         }
+    }
+    openedFile?.let { parts ->
+        repository.library?.let { library ->
+            AttachmentSheet(library, Attachment(parts[0], parts[1], parts[2].ifEmpty { null })) { openedFile = null }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear chat?") },
+            text = { Text("This sends /clear to Nod and starts the main chat fresh.") },
+            confirmButton = {
+                TextButton({ if (repository.clearChat()) confirmClear = false },
+                    enabled = home.botId == null && home.canSend && !mediaBusy) { Text("Clear chat") }
+            },
+            dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -378,20 +431,16 @@ private fun ReplyText(text: String, links: UriHandler) {
 }
 
 @Composable
-private fun Notice(text: String, error: Boolean = false) {
-    val colors = if (error) CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-        else CardDefaults.cardColors()
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = colors) {
-        Text(text, Modifier.padding(20.dp), style = if (error) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
 private fun ChoicesCard(message: Message, home: Home, repository: NodRepository) {
     val choices = message.answerChoices ?: return
     val id = message.id
     val interaction = message.interaction
-    val locked = !message.openQuestion || id in home.answered
+    val receipt = home.answered[id] ?: message.choiceAnswer?.text
+    if (!receipt.isNullOrBlank()) {
+        ApprovalReceiptRow("Question", ApprovalReceipt(receipt, ReceiptKind.Answered))
+        return
+    }
+    val locked = !message.openQuestion
     val enabled = home.canAnswer(message)
     var selected by remember(id) { mutableStateOf(emptyList<String>()) }
     var custom by remember(id) { mutableStateOf("") }
@@ -453,7 +502,7 @@ private fun Bubble(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         if (!mine) Box(Modifier.width(36.dp)) {
-            if (!newer) NodAvatar(if (streaming) NodState.Thinking else NodState.Idle, Modifier.size(28.dp))
+            if (!newer) NodAvatar(if (streaming) NodState.Thinking else NodState.Idle, Modifier.size(28.dp), animated = streaming)
         }
         Surface(Modifier.widthIn(max = cap.coerceAtLeast(0.dp)), shape = shape,
             color = if (mine) colors.primary else colors.surfaceContainerHigh,

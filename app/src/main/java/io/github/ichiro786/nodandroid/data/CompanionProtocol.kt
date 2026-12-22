@@ -74,9 +74,7 @@ internal data class FeedbackContext(
 @Serializable internal data class FeedbackReceipt(val status: String)
 
 internal enum class PhoneSetup {
-    Model, Apps, Alerts, Done;
-
-    fun next() = entries.getOrElse(ordinal + 1) { Done }
+    Model, Done;
 
     companion object {
         fun restore(saved: String?) = entries.firstOrNull { it.name == saved } ?: Done

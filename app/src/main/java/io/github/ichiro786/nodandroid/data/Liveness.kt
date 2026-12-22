@@ -56,4 +56,4 @@ internal class Liveness(private val graceMs: Long = LinkGraceMs, private val fre
 }
 
 /** No answer from the server at all (no route, timeout, a closed stream), as opposed to an HTTP error status. */
-internal fun Exception.isNetworkFailure() = this !is HttpFailure || code == 0
+internal fun Exception.isNetworkFailure() = this is java.io.IOException && (this !is HttpFailure || code == 0)

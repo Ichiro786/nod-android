@@ -1,10 +1,12 @@
 package io.github.ichiro786.nodandroid
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.github.ichiro786.nodandroid.data.NodApplication
 import io.github.ichiro786.nodandroid.data.Connection
+import io.github.ichiro786.nodandroid.data.isPairLinkIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -31,16 +33,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        alertIntent = intent
+        if (!offerPairLink(intent)) alertIntent = intent
     }
 
     override fun onStart() {
         super.onStart()
-        nod.visible(true)
+        if (started++ == 0) nod.visible(true)
     }
 
     override fun onStop() {
-        nod.visible(false)
+        if (--started == 0) nod.visible(false)
         super.onStop()
     }
 
@@ -51,7 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val alerts = io.github.ichiro786.nodandroid.data.PhoneAlerts(applicationContext)
         if (alerts.enabled && alerts.allowed && getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(734) == null) alerts.enable()
-        if (savedInstanceState == null) alertIntent = intent
+        if (savedInstanceState == null && !offerPairLink(intent)) alertIntent = intent
         splash.setKeepOnScreenCondition { nod.home.value.connection == Connection.Loading }
         enableEdgeToEdge()
 
@@ -79,6 +81,19 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun offerPairLink(intent: Intent?): Boolean {
+        val link = intent?.data ?: return false
+        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!isPairLinkIntent(intent.action, link.scheme, fromHistory)) return false
+        nod.offerPairLink(link.toString())
+        setIntent(Intent(intent).setData(null))
+        return true
+    }
+
+    private companion object {
+        var started = 0
     }
 
     private fun saveAppearance(update: suspend () -> Unit) {

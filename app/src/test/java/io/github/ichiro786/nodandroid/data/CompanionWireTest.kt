@@ -27,10 +27,10 @@ class CompanionWireTest {
 
     @Test fun olderPairingsOpenChatAndNewPairingsVisitAllThreeSteps() {
         assertEquals(PhoneSetup.Done, PhoneSetup.restore(null))
-        assertEquals(PhoneSetup.Apps, PhoneSetup.Model.next())
-        assertEquals(PhoneSetup.Alerts, PhoneSetup.Apps.next())
-        assertEquals(PhoneSetup.Done, PhoneSetup.Alerts.next())
-        assertEquals(PhoneSetup.Alerts, PhoneSetup.restore("Alerts"))
+        assertEquals(PhoneSetup.Model, PhoneSetup.restore("Model"))
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("Apps"))
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("Alerts"))
+        assertEquals(PhoneSetup.Done, PhoneSetup.restore("Done"))
     }
 
     @Test fun feedbackUsesServerContextAndExplicitlyOmitsDiagnosticsByDefault() {

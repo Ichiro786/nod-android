@@ -45,7 +45,23 @@ internal fun TrustScreen(
     }
 }
 
-internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: (TrustSegment) -> Unit, subtitle: String? = null) {
+@Composable
+internal fun TrustPageScreen(
+    segment: TrustSegment, home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
+    openSkills: () -> Unit, openUsage: () -> Unit,
+) {
+    when (segment) {
+        TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, null, openSkills, openUsage)
+        TrustSegment.Vault -> VaultScreen(home, trust, work, padding, null, openUsage)
+        TrustSegment.Rules -> RulesScreen(trust, home.online, padding, null, openUsage)
+    }
+}
+
+internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: ((TrustSegment) -> Unit)?, subtitle: String? = null) {
+    if (choose == null) {
+        subtitle?.let { item { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        return
+    }
     item {
         TrustHeading("Trust")
         subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -100,7 +116,7 @@ internal fun TrustConfirm(title: String, detail: String, actionLabel: String, cl
 @Composable
 private fun VaultScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
 ) {
     val status = workRead(trust, home.refreshCount) { trust.vault() }
     val activity = workRead(work, home.refreshCount) { work.vault() }
@@ -182,7 +198,7 @@ private fun VaultScreen(
 @Composable
 private fun RulesScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
-    choose: (TrustSegment) -> Unit, openActivity: () -> Unit,
+    choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
 ) {
     val read = workRead(trust, online) { trust.preferences() }
     val action = rememberWorkAction()

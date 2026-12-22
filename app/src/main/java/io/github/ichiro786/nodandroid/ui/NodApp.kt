@@ -19,6 +19,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.navigation.NavDestination
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -62,6 +65,22 @@ internal sealed interface NodRoute {
     @Serializable data class Channel(val provider: String) : NodRoute
     @Serializable data object Artifacts : NodRoute
     @Serializable data object Voice : NodRoute
+    /** Memory, Vault or Approval rules pushed from Settings; [segment] is a [TrustSegment] name. Back returns to Settings. */
+    @Serializable data class TrustPage(val segment: String) : NodRoute
+    /** Spending and activity pushed from Settings, rather than switching to the Activity tab. */
+    @Serializable data object Usage : NodRoute
+    @Serializable data object Notifications : NodRoute
+}
+
+internal fun trustSegment(name: String?): TrustSegment? = TrustSegment.entries.firstOrNull { it.name == name }
+
+/** Header title for a destination drawn with Settings chrome (back arrow, no pill nav). */
+internal fun settingsChromeTitle(apps: Boolean, trustPage: TrustSegment?, usage: Boolean, notifications: Boolean) = when {
+    apps -> "Apps and channels"
+    trustPage != null -> trustPage.title()
+    usage -> "Usage"
+    notifications -> "Notifications"
+    else -> "Settings"
 }
 
 internal enum class NodTab(val title: String, val route: NodRoute) {
@@ -70,6 +89,8 @@ internal enum class NodTab(val title: String, val route: NodRoute) {
     Activity("Activity", NodRoute.Activity),
     Trust("Trust", NodRoute.Trust),
 }
+
+private fun NavDestination.isTab() = NodTab.entries.any { hasRoute(it.route::class) }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -84,6 +105,8 @@ internal fun NodApp(
 ) {
     val home by repository.home.collectAsStateWithLifecycle()
     if (home.connection == Connection.Loading) return
+    val pairLink by repository.pairLink.collectAsStateWithLifecycle()
+    pairLink?.let { PairLinkPrompt(it, home, repository) }
     if (home.origin == null) {
         PairScreen(home, repository)
         return
@@ -95,11 +118,7 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.advanceSetup(home.phoneSetup) } }) }
-        return
-    }
-    if (home.phoneSetup in listOf(io.github.ichiro786.nodandroid.data.PhoneSetup.Apps, io.github.ichiro786.nodandroid.data.PhoneSetup.Alerts)) {
-        SetupScreens(home.phoneSetup, home.online, library, companion) { repository.advanceSetup(home.phoneSetup) }
+        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.finishSetup() } }) }
         return
     }
     val nav = rememberNavController()
@@ -111,7 +130,12 @@ internal fun NodApp(
     val inApps = entry?.destination?.hasRoute<NodRoute.Apps>() == true
     val inChannel = entry?.destination?.hasRoute<NodRoute.Channel>() == true
     val inArtifacts = entry?.destination?.hasRoute<NodRoute.Artifacts>() == true
-    val settingsChrome = settings || inApps
+    val trustPage = entry?.takeIf { it.destination.hasRoute<NodRoute.TrustPage>() }
+        ?.let { trustSegment(it.toRoute<NodRoute.TrustPage>().segment) ?: TrustSegment.Memory }
+    val inUsage = entry?.destination?.hasRoute<NodRoute.Usage>() == true
+    val inNotifications = entry?.destination?.hasRoute<NodRoute.Notifications>() == true
+    val settingsChrome = settings || inApps || trustPage != null || inUsage || inNotifications
+    val inVoice = entry?.destination?.hasRoute<NodRoute.Voice>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val working = home.state == NodState.Thinking || home.state == NodState.Working
@@ -137,6 +161,7 @@ internal fun NodApp(
             restoreState = true
         }
     }
+    var taskOrigin by remember { mutableStateOf<TransformOrigin?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(home.refreshCount, home.refreshing, home.botId) {
         io.github.ichiro786.nodandroid.data.PhoneAlerts(context.applicationContext).viewed(home)
@@ -158,6 +183,7 @@ internal fun NodApp(
         else {
             switchTab(NodTab.Tasks)
             if (runCatching { java.util.UUID.fromString(task) }.isSuccess) {
+                taskOrigin = null
                 nav.navigate(NodRoute.TaskDetail(task)) { launchSingleTop = true }
             }
         }
@@ -183,7 +209,7 @@ internal fun NodApp(
     val currentTrust by rememberUpdatedState(trust)
     val currentCompanion by rememberUpdatedState(companion)
     var feedback by remember { mutableStateOf(false) }
-    var trustRequest by remember { mutableStateOf<TrustSegment?>(null) }
+    val openUsage: () -> Unit = { nav.navigate(NodRoute.Usage) { launchSingleTop = true } }
     val openSkills: () -> Unit = { nav.navigate(NodRoute.Skills) { launchSingleTop = true } }
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
@@ -191,6 +217,10 @@ internal fun NodApp(
     var changeAddress by remember(work) { mutableStateOf(false) }
     var bannerHeight by remember { mutableStateOf(72.dp) }
     val density = LocalDensity.current
+    val slide = with(density) { 30.dp.roundToPx() } * if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+    val motion = MaterialTheme.motionScheme
+    val transitions = remember(slide, motion) { NavTransitions(slide, motion.defaultSpatialSpec()) }
+
     val chatKeyboard = selected == NodTab.Chat && WindowInsets.ime.getBottom(density) > 0
     val padding by rememberUpdatedState(
         PaddingValues(
@@ -240,12 +270,35 @@ internal fun NodApp(
                 Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                NavHost(navController = nav, startDestination = NodRoute.Chat) {
+                NavHost(
+                    navController = nav,
+                    startDestination = NodRoute.Chat,
+                    enterTransition = {
+                        val origin = taskOrigin.takeIf {
+                            initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                                targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        }
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = origin != null), origin ?: TransformOrigin.Center)
+                    },
+                    exitTransition = {
+                        val grows = taskOrigin != null && initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                            targetState.destination.hasRoute<NodRoute.TaskDetail>()
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
+                            pop = false, grows = grows))
+                    },
+                    popEnterTransition = {
+                        transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                    popExitTransition = {
+                        transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(), pop = true))
+                    },
+                ) {
                     composable<NodRoute.Chat> {
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" }, openArtifacts,
-                                requestedFile?.let { Attachment(it[0], it[1]) }, { requestedFile = null }) {
+                                requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null }) {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }
                         }
@@ -253,7 +306,10 @@ internal fun NodApp(
                     composable<NodRoute.Tasks> {
                         key(currentWork, home.botId) {
                             TasksScreen(home, repository, currentWork, padding,
-                                { nav.navigate(NodRoute.TaskDetail(it)) }, currentPrefill)
+                                { id, origin ->
+                                    taskOrigin = origin
+                                    nav.navigate(NodRoute.TaskDetail(id))
+                                }, currentPrefill)
                         }
                     }
                     composable<NodRoute.TaskDetail> { detail ->
@@ -267,7 +323,7 @@ internal fun NodApp(
                     }
                     composable<NodRoute.Trust> {
                         key(currentTrust) {
-                            TrustScreen(home, currentTrust, currentWork, padding, trustRequest, { trustRequest = null },
+                            TrustScreen(home, currentTrust, currentWork, padding, null, {},
                                 openSkills) { switchTab(NodTab.Activity) }
                         }
                     }
@@ -279,6 +335,7 @@ internal fun NodApp(
                             if (currentModelState.snapshot == null) currentModels.load()
                         }
                         SettingsScreen(home, repository, companion = currentCompanion,
+                            trust = currentTrust, work = currentWork, library = currentLibrary,
                             appearance = currentAppearance,
                             padding = padding,
                             onThemeModeChange = onThemeModeChange,
@@ -289,17 +346,30 @@ internal fun NodApp(
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
                             onOpenApps = openApps,
-                            onOpenAlerts = { nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true } },
+                            onOpenNotifications = { nav.navigate(NodRoute.Notifications) { launchSingleTop = true } },
                             onOpenVoice = { nav.navigate(NodRoute.Voice) { launchSingleTop = true } },
                             onFeedback = { feedback = true },
                             onOpenArtifacts = openArtifacts,
-                            onOpenSpending = { switchTab(NodTab.Activity) },
-                            onOpenTrust = { segment ->
-                                trustRequest = segment
-                                switchTab(NodTab.Trust)
-                            },
+                            onOpenSpending = openUsage,
+                            onOpenTrust = { nav.navigate(NodRoute.TrustPage(it.name)) { launchSingleTop = true } },
                             onOpenSkills = openSkills,
                         )
+                    }
+                    composable<NodRoute.TrustPage> { page ->
+                        val segment = trustSegment(page.toRoute<NodRoute.TrustPage>().segment) ?: TrustSegment.Memory
+                        key(currentTrust, currentWork) {
+                            TrustPageScreen(segment, home, currentTrust, currentWork, padding, openSkills, openUsage)
+                        }
+                    }
+                    composable<NodRoute.Usage> {
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
+                    }
+                    composable<NodRoute.Notifications> {
+                        key(currentCompanion) {
+                            NotificationsScreen(currentCompanion, home.online, padding) {
+                                nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true }
+                            }
+                        }
                     }
                     composable<NodRoute.Apps> { apps ->
                         key(currentLibrary) {
@@ -316,7 +386,7 @@ internal fun NodApp(
                     composable<NodRoute.Artifacts> {
                         key(currentLibrary) {
                             ArtifactsScreen(currentLibrary, padding, chatName) { file ->
-                                requestedFile = arrayListOf(file.id, file.name)
+                                requestedFile = arrayListOf(file.id, file.name, file.mimeType.orEmpty())
                                 switchTab(NodTab.Chat)
                             }
                         }
@@ -337,10 +407,10 @@ internal fun NodApp(
             }
 
             if (settingsChrome) {
-                SettingsHeader(haze, onBack = { nav.popBackStack() }, title = if (inApps) "Apps and channels" else "Settings")
+                SettingsHeader(haze, onBack = { nav.popBackStack() }, title = settingsChromeTitle(inApps, trustPage, inUsage, inNotifications))
             } else if (!inModels) {
                 FloatingHeader(haze, home.state, home.step, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
-                    onBack = if (inTask || inChannel || inArtifacts || inSkills) ({ nav.popBackStack() }) else null)
+                    onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null)
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
             chatPanel?.let { action ->

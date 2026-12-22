@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,8 +18,7 @@ import java.util.Locale
 import kotlinx.serialization.json.*
 
 @Composable
-internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean) {
-    val read = workRead(repository, online) { repository.preferences() }
+internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean, read: WorkRead<PhonePreferences>) {
     val action = rememberWorkAction()
     var editor by remember { mutableStateOf<String?>(null) }
     val saved = read.value
@@ -183,4 +183,54 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
             }
         }
     }
+}
+
+
+@Composable
+internal fun NotificationsScreen(repository: CompanionRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding) {
+        item { NotificationPreferences(repository, online, openAlerts) }
+    }
+}
+@Composable
+internal fun QuietHoursSheet(
+    repository: CompanionRepository, saved: PhonePreferences, online: Boolean,
+    updated: (PhonePreferences) -> Unit, close: () -> Unit,
+) {
+    val action = rememberWorkAction()
+    var enabled by remember { mutableStateOf(saved.quietHoursEnabled) }
+    var start by remember { mutableStateOf(saved.quietStart) }
+    var end by remember { mutableStateOf(saved.quietEnd) }
+    val times = quietHoursPatch(start, end)
+    // Turning quiet hours off never needs valid times; turning them on does.
+    val body = when {
+        times != null -> JsonObject(times + ("quietHoursEnabled" to JsonPrimitive(enabled)))
+        !enabled -> buildJsonObject { put("quietHoursEnabled", false) }
+        else -> null
+    }
+    WorkSheet("Quiet hours", { if (!action.busy) close() }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WorkError(action.error)
+            SwitchRow("Quiet hours", "Delay proactive check-ins during these hours.", enabled, { enabled = it }, !action.busy)
+            WorkField(start, { if (repository.safeInput(it)) start = it.take(5) }, "From (HH:mm)", enabled && !action.busy)
+            WorkField(end, { if (repository.safeInput(it)) end = it.take(5) }, "Until (HH:mm)", enabled && !action.busy)
+            if (enabled && times == null) Text("Enter two times in 24-hour format.")
+            if (enabled && times != null && start == end) Text("Matching times leave no quiet period.")
+            Text("Times are in ${saved.timeZone ?: "UTC"}. Change the time zone under General.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({
+                body?.let { patch ->
+                    action.perform("Couldn’t save quiet hours.") {
+                        updated(repository.updatePreferences(patch))
+                        close()
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = online && body != null && !action.busy) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.background, thickness = 2.dp)
 }
