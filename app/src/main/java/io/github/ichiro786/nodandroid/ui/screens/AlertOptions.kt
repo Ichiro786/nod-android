@@ -34,7 +34,6 @@ internal fun AlertOptions(prompt: Boolean = false) {
     }
     fun enable() {
         enabled = alerts.enable()
-        if (enabled) PushConfig.enable(context, true)
         failed = !enabled
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -70,7 +69,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
             }
         }
         if (enabled || prompt) FilledTonalButton({
-            if (enabled) { PushConfig.enable(context, false); alerts.clear() }
+            if (enabled) alerts.clear()
             enabled = false
             ongoing = false
             dismissed = true
