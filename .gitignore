@@ -13,3 +13,5 @@ captures/
 *.keystore
 .DS_Store
 .context/
+
+google-services.json

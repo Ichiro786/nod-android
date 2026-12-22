@@ -74,3 +74,12 @@ internal fun PhoneOffer.answer(choice: String): JsonObject? {
     if (choice != "not_now" && (choice !in channels || choice !in setOf("telegram", "whatsapp"))) return null
     return buildJsonObject { put("choice", choice) }
 }
+
+// Only inbox messages already synchronized to this chat. Never display raw schedule previews.
+internal fun Home.inbox(): List<Message> {
+    val deliveries = runs.mapNotNull { it.messageId }.toSet() + firstBriefIds
+    return messages.asReversed().filter {
+        it.botId == botId && it.role == "assistant" && it.id !in hidden && it.turnId !in verification &&
+            it.id !in answered && (it.pending || it.id in deliveries)
+    }.sortedByDescending { it.pending }
+}

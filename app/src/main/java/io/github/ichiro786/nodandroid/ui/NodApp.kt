@@ -320,7 +320,7 @@ internal fun NodApp(
                         }
                     }
                     composable<NodRoute.Activity> {
-                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) { switchTab(NodTab.Chat) } }
                     }
                     composable<NodRoute.Trust> {
                         key(currentTrust) {
@@ -363,7 +363,7 @@ internal fun NodApp(
                         }
                     }
                     composable<NodRoute.Usage> {
-                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) }
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) { switchTab(NodTab.Chat) } }
                     }
                     composable<NodRoute.Notifications> {
                         key(currentCompanion) {

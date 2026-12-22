@@ -49,3 +49,9 @@ The host omits action identifiers and can replace approval titles. Complete reci
 
 - Main-chat picks pin botId, name and UTF-16 offset in the strict messageInput schema. src/server/thread.ts resolves typed names with src/shared/bot-mentions.ts. Per-bot chats do not include these pins. An assistant’s valid pass presentation can be sent once to the named bot. There is no arbitrary cross-chat forwarding route. Remove bot uses DELETE /api/bots/:id after confirmation.
 - Phone offers use the host's advertised channels and POST /api/phone-offer. Shared notes follow src/web/components/meet-nods.tsx. Work notes and files remain bot-specific.
+
+## Phase 5 · Alerts
+
+Activity shows a chat-scoped inbox of pending decisions and delivered schedule messages. The list is built from synchronized messages and runs. Nod has no independent inbox or FCM device-registration route.
+
+The optional Android Firebase configuration is app/google-services.json for io.github.ichiro786.nodandroid. Keep it out of git. The service treats a data-only wake as an instruction to schedule an authenticated refresh. It ignores all supplied destinations, text and approval data. Use data-only delivery, since Firebase notification payloads may display directly. There is no sender or relay configured, so scheduled checks are the default. Device binding, delivery, wake latency and quiet hours need an end-to-end test with the registered project.

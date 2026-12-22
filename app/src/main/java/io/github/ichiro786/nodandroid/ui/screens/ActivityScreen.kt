@@ -49,7 +49,7 @@ import kotlinx.serialization.json.buildJsonObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues) {
+internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues, openChat: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.All) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var exportOptions by remember { mutableStateOf(false) }
@@ -134,6 +134,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                     }
                 }
             }
+            item(key = "inbox") { Inbox(home, repository, openChat) }
             if (view != null) item { SpendCard(view, home.online) { editing = true } }
             if (trust.error) item { WorkError("Couldn’t load spending and the trust statement.") { trust.retry++ } }
             if (vault.error && includeVault) item { WorkError("Couldn’t load sign-ins and card uses.") { vault.retry++ } }
