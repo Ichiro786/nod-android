@@ -27,3 +27,12 @@ internal fun fencedCode(text: String): List<String> = buildList {
 /** The next message after [latest], in a newest-first timeline. A missing anchor means a fresh page. */
 internal fun firstUnseen(messages: List<String>, latest: String?): String? =
     latest?.let { messages.getOrNull(messages.indexOf(it) - 1) }
+
+internal fun emojiGroups(lines: Sequence<String>) =
+    lines.filterNot { it == "#" || it.startsWith("# ") }.groupBy(
+        { line ->
+            val name = line.substringAfter(' ')
+            if ("skin tone" in name) name.substringBefore(": ") else name
+        },
+        { it.substringBefore(' ') },
+    )

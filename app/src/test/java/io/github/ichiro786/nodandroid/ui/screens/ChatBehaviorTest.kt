@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatBehaviorTest {
+    @Test fun emojiSearchGroupsOnlyToneVariantsAndFindsByName() {
+        val data = sequenceOf("👍 thumbs up", "👍🏼 thumbs up: medium-light skin tone", "🎵 musical note", "🇮🇳 flag: India")
+        val groups = emojiGroups(data)
+        assertEquals(listOf("👍", "👍🏼"), groups["thumbs up"])
+        assertEquals(listOf("🇮🇳"), groups["flag: India"])
+        assertEquals(3, groups.size)
+    }
+
     @Test fun historyAndRefreshAreNotNewMessages() {
         val messages = listOf("newest", "new", "seen", "old")
         assertEquals("new", firstUnseen(messages, "seen"))
