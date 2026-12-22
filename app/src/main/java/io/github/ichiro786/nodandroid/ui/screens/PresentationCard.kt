@@ -2,7 +2,6 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import kotlin.math.max
@@ -57,21 +54,22 @@ internal fun Presentation(card: ChatCard, repository: NodRepository, links: UriH
             .onFailure { runCatching { links.openUri(place.webUrl()) } }
     }
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (card.title.isNotBlank()) Text(card.title, style = MaterialTheme.typography.headlineSmall)
             card.caption?.let { Text(it) }
             card.status?.let { CardChip(it, highlight = true) }
             card.chart?.let { ChartPanel(it) }
-            if (card.fields.isNotEmpty()) FieldPanel(card.fields, twoUp = card.type in passTypes)
+            if (card.fields.isNotEmpty()) FieldPanel(card.fields)
             card.code?.let { CodePanel(it) }
-            card.body?.let { BodyPanel(it, card.bodyMono) }
+            card.body?.let { BodyPanel(it) }
             if (card.seats.isNotEmpty()) SeatPanel(card.seats)
-            card.columns.forEach { row ->
-                if (row.heading) Text(row.label, Modifier.padding(top = 4.dp), color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge)
-                else CardRowPanel(row, repository, links, openPlace)
+            var expanded by rememberSaveable(card.type, card.title) { mutableStateOf(false) }
+            val preview = 4
+            val rows = if (expanded) card.columns else card.columns.take(preview)
+            rows.forEach { row -> CardRowPanel(row, repository, links, openPlace) }
+            if (card.columns.size > preview) TextButton({ expanded = !expanded }) {
+                Text(if (expanded) "Show less" else "View all (${card.columns.size})")
             }
-            card.place?.let { place -> MapsButton { openPlace(place) } }
             if (card.links.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 card.links.forEach { link -> FilledTonalButton({ links.openUri(link.url) }) { Text(link.label) } }
@@ -80,8 +78,6 @@ internal fun Presentation(card: ChatCard, repository: NodRepository, links: UriH
         }
     }
 }
-
-private val passTypes = setOf("pass", "boarding-pass", "ticket")
 
 @Composable
 private fun CardChip(text: String, highlight: Boolean) {
@@ -95,8 +91,8 @@ private fun CardChip(text: String, highlight: Boolean) {
 @Composable
 private fun MapsButton(open: () -> Unit) {
     TextButton(open, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Icon(Icons.Default.LocationOn, null, Modifier.size(18.dp))
-        Text("Open in Maps", Modifier.padding(start = 6.dp))
+        Icon(Icons.Default.LocationOn, null, Modifier.size(20.dp))
+        Text("Open in Maps", Modifier.padding(start = 8.dp))
     }
 }
 
@@ -119,9 +115,14 @@ private fun CardRowPanel(row: CardRow, repository: NodRepository, links: UriHand
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             row.picture?.let { CardPicture(it, repository) }
-            if (row.label.isNotBlank()) Text(row.label, style = MaterialTheme.typography.titleMedium)
+            row.photos.forEach { CardPicture(it, repository) }
+            if (row.label.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.service?.let { AppMark(it, row.label) }
+                Text(row.label, style = MaterialTheme.typography.titleMedium)
+            }
             if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodyMedium)
-            if (row.value.isNotBlank()) CardChip(row.value, row.highlight)
+            if (row.value.isNotBlank()) SelectionContainer { CardChip(row.value, row.highlight) }
             if (row.place != null || row.link != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.place?.let { place -> MapsButton { openPlace(place) } }
                 row.link?.let { link -> TextButton({ links.openUri(link) }) { Text("Open") } }
@@ -130,22 +131,12 @@ private fun CardRowPanel(row: CardRow, repository: NodRepository, links: UriHand
     }
 }
 
-/** The card's own fields: label and value side by side, or a pass's two-up grid of label over value. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FieldPanel(fields: List<CardRow>, twoUp: Boolean) {
+private fun FieldPanel(fields: List<CardRow>) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLowest) {
-        if (twoUp) FlowRow(Modifier.fillMaxWidth().padding(12.dp), maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            fields.forEach { field ->
-                Column(Modifier.weight(1f)) {
-                    Text(field.label, color = colors.onSurfaceVariant, style = type.labelMedium)
-                    Text(field.value.ifBlank { field.detail }, style = type.titleMedium)
-                }
-            }
-        } else Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             fields.forEach { field ->
                 if (field.value.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(field.label, Modifier.weight(.4f), color = colors.onSurfaceVariant, style = type.bodyMedium)
@@ -166,42 +157,51 @@ private fun CodePanel(code: CardRow) {
         contentColor = colors.onPrimaryContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(code.label, style = MaterialTheme.typography.labelMedium)
-            SelectionContainer { Text(code.value, style = NodMono, fontSize = 22.sp) }
+            SelectionContainer { Text(code.value, style = NodMono.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize)) }
         }
     }
 }
 
 @Composable
-private fun BodyPanel(body: String, mono: Boolean) {
+private fun BodyPanel(body: String) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         SelectionContainer {
-            Text(body, Modifier.padding(12.dp), style = if (mono) NodMono else MaterialTheme.typography.bodyMedium)
+            Text(body, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
-/**
- * A seat map: one line per row when labels carry a row number. State is never color alone: your seat has a
- * check, taken seats are struck through, and each seat reads its state aloud.
- */
+/** A recommendation does not reserve a seat or change its availability. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SeatPanel(seats: List<Seat>) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLowest) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            seatRows(seats).forEach { (row, list) ->
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val rows = remember(seats) { seatRows(seats) }
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            val shown = if (expanded) rows else rows.take(5)
+            shown.forEachIndexed { index, (row, list) ->
+                val section = list.first().section
+                if (index == 0 || shown[index - 1].second.first().section != section)
+                    Text(section, style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (row.isNotEmpty()) Text(row, Modifier.width(28.dp), color = colors.onSurfaceVariant,
+                    if (row.isNotEmpty()) Text(row, Modifier.width(32.dp), color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium)
-                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         list.forEach { seat -> SeatChip(seat, seat.label.removePrefix(row).ifEmpty { seat.label }) }
                     }
                 }
             }
+            if (rows.size > 5) TextButton({ expanded = !expanded }) {
+                Text(if (expanded) "Show fewer rows" else "View all ${rows.size} rows")
+            }
+            seats.filter { it.recommended }.forEach { seat ->
+                Text("Recommended · ${seat.section} · ${seat.label}", color = colors.primary, style = MaterialTheme.typography.titleSmall)
+            }
             FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SeatState.entries.forEach { state ->
                     val count = seats.count { it.state == state }
                     if (count > 0) Text("${seatWord(state)} · $count", color = colors.onSurfaceVariant,
@@ -213,39 +213,66 @@ private fun SeatPanel(seats: List<Seat>) {
 }
 
 private fun seatWord(state: SeatState) = when (state) {
-    SeatState.Picked -> "Yours"
+    SeatState.Unknown -> "Unknown"
     SeatState.Open -> "Open"
-    SeatState.Taken -> "Taken"
+    SeatState.Taken -> "Unavailable"
 }
 
 @Composable
 private fun SeatChip(seat: Seat, shown: String) {
     val colors = MaterialTheme.colorScheme
     val (fill, ink) = when (seat.state) {
-        SeatState.Picked -> colors.primary to colors.onPrimary
+        SeatState.Unknown -> colors.surfaceContainer to colors.onSurface
         SeatState.Open -> colors.secondaryContainer to colors.onSecondaryContainer
         SeatState.Taken -> colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
-    val spoken = listOf("Seat ${seat.label}", seatWord(seat.state).lowercase(), seat.detail).filter { it.isNotBlank() }.joinToString(", ")
+    val spoken = listOf("Seat ${seat.label}", seatWord(seat.state).lowercase(), seat.detail,
+        if (seat.recommended) "Recommended" else "").filter { it.isNotBlank() }.joinToString(", ")
     Surface(Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }, shape = MaterialTheme.shapes.small,
         color = fill, contentColor = ink) {
-        Row(Modifier.heightIn(min = 36.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (seat.state == SeatState.Picked) Icon(Icons.Default.Check, null, Modifier.size(14.dp).padding(end = 2.dp))
-            Text(shown, style = MaterialTheme.typography.labelLarge,
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            val mark = if (seat.recommended) "★ " else ""
+            Text(mark + shown + if (seat.state == SeatState.Unknown) " ?" else "", style = MaterialTheme.typography.labelLarge,
                 textDecoration = if (seat.state == SeatState.Taken) TextDecoration.LineThrough else null)
+            if (seat.detail.isNotBlank()) Text(seat.detail, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
-/**
- * A bar or line chart. Series take theme colors in a fixed order and never cycle: a fifth series and beyond
- * appear only in the values table. Bars start at zero with 4 dp rounded data ends and a 2 dp gap; lines are
- * 2 dp with 8 dp markers ringed in the surface color. The grid is two hairlines. "Show values" is the table view,
- * and the canvas reads its values to TalkBack.
- */
+@Composable
+private fun SliceChart(chart: Chart) {
+    val c = MaterialTheme.colorScheme
+    val palette = listOf(c.primary, c.tertiary, c.secondary, c.primaryContainer, c.tertiaryContainer, c.secondaryContainer,
+        c.inversePrimary, c.onPrimaryContainer, c.onTertiaryContainer, c.onSecondaryContainer, c.outline, c.outlineVariant)
+    val values = chart.series.single().values.filterNotNull()
+    val total = values.sum()
+    val summary = remember(chart) { chart.summary() }
+    Surface(shape = MaterialTheme.shapes.medium, color = c.surfaceContainerLowest) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Canvas(Modifier.size(160.dp).align(Alignment.CenterHorizontally).semantics { contentDescription = summary }) {
+                var start = -90f
+                values.forEachIndexed { index, value ->
+                    val sweep = (360 * value / total).toFloat()
+                    drawArc(palette[index], start, sweep, useCenter = true)
+                    start += sweep
+                }
+                if (chart.kind == "donut") drawCircle(c.surfaceContainerLowest, size.minDimension * .28f)
+            }
+            chart.table().forEachIndexed { index, row ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(12.dp).background(palette[index], CircleShape))
+                    Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(row.value, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChartPanel(chart: Chart) {
+    if (chart.kind == "pie" || chart.kind == "donut") return SliceChart(chart)
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val palette = listOf(colors.primary, colors.tertiary, colors.secondary, colors.outline)
@@ -260,19 +287,19 @@ private fun ChartPanel(chart: Chart) {
     val ring = colors.surfaceContainerLowest
     var table by rememberSaveable { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLowest) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 shown.forEachIndexed { i, series ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).background(palette[i], CircleShape))
-                        Text(series.name, Modifier.padding(start = 6.dp), style = type.labelMedium)
+                        Box(Modifier.size(12.dp).background(palette[i], CircleShape))
+                        Text(series.name, Modifier.padding(start = 8.dp), style = type.labelMedium)
                     }
                 }
             }
             Text(chart.label(top), color = colors.onSurfaceVariant, style = type.labelSmall)
             val summary = remember(chart) { chart.summary() }
             Canvas(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = summary }) {
-                val pad = 6.dp.toPx()
+                val pad = 8.dp.toPx()
                 val height = size.height - pad * 2
                 fun y(value: Double) = pad + (height * (1 - (value - bottom) / span)).toFloat()
                 val hair = 1.dp.toPx()
@@ -303,7 +330,7 @@ private fun ChartPanel(chart: Chart) {
                     }
                 } else {
                     val slot = size.width / count
-                    val gap = 2.dp.toPx()
+                    val gap = min(2.dp.toPx(), slot * .12f)
                     val bar = ((slot * .72f) - gap * (shown.size - 1)) / shown.size
                     val zero = y(0.0)
                     shown.forEachIndexed { s, series ->

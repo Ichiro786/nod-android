@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatBehaviorTest {
+    @Test fun activityExcludesPayloadsAndReasoning() {
+        assertEquals("Read calendar", activityLabel("Read calendar"))
+        assertEquals(null, activityLabel("  {\"tool\":42}"))
+        assertEquals(null, activityLabel("<thought>private</thought>"))
+        assertEquals(null, activityLabel("step\nprivate"))
+    }
+
+    @Test fun mediaProgressHandlesUnknownDurationAndBounds() {
+        assertEquals(null, playbackProgress(0, -1))
+        assertEquals(null, playbackProgress(0, 0))
+        assertEquals(0f, playbackProgress(-1, 100))
+        assertEquals(.5f, playbackProgress(50, 100))
+        assertEquals(1f, playbackProgress(101, 100))
+    }
+
     @Test fun emojiSearchGroupsOnlyToneVariantsAndFindsByName() {
         val data = sequenceOf("👍 thumbs up", "👍🏼 thumbs up: medium-light skin tone", "🎵 musical note", "🇮🇳 flag: India")
         val groups = emojiGroups(data)

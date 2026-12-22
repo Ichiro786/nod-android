@@ -1,0 +1,27 @@
+[
+  {"version":1,"title":"Photo","sources":[],"type":"image","artifactId":"efb9bb41-5bf8-4583-b521-b814ea77394d","alt":"Harbour"},
+  {"version":1,"title":"Weather","sources":[{"label":"Station","url":"https://example.com/weather"}],"type":"items","asOf":"Noon",
+    "items":[{"title":"Marina","value":"12°C","tags":["Rain"],"warning":"Wind","location":{"latitude":37.756,"longitude":-122.421},"url":"https://example.com/marina"}]},
+  {"version":1,"title":"Today","sources":[],"type":"schedule","items":[{"start":"10","title":"Review","clash":true}]},
+  {"version":1,"title":"Scores","sources":[],"type":"facts","stats":[{"label":"Final","value":"2–1"}],"action":{"label":"Details","url":"/tasks"}},
+  {"version":1,"title":"Plans","sources":[],"type":"compare","winner":1,"columns":["Basic",{"label":"Flex","sub":"Refundable"}],"rows":[{"label":"Days","values":["1","2"]}]},
+  {"version":1,"title":"Cafe","sources":[],"type":"map","places":[{"id":"p","name":"Ritual","latitude":37.756,"longitude":-122.421,"description":"Open late"}]},
+  {"version":1,"title":"Airfare","sources":[],"type":"flights","options":[{"id":"a","label":"Direct","price":"£20","status":"booked","bookingReference":"ABC123",
+    "journeys":[{"id":"j","label":"Outbound","segments":[{"airline":"Air","flightNumber":"A7","departure":{"airport":"CDG","time":"12:00"},"arrival":{"airport":"LHR","time":"12:10"}}]}]}]},
+  {"version":1,"title":"Seats","sources":[],"type":"seats","recommended":{"sectionId":"b","seatLabel":"1A"},
+    "sections":[{"id":"a","name":"Main","rows":[{"label":"1","groups":[[{"label":"1A","status":"unavailable"},null],[{"label":"1C","status":"unknown"}]]}]},
+      {"id":"b","name":"Upper","rows":[{"label":"1","groups":[[{"label":"1A","status":"available","note":"Window","price":"£20"}]]}]}]},
+  {"version":1,"title":"Stay","sources":[],"type":"booking","status":"confirmed","name":"Harbour","facts":[{"label":"Room","value":"42"}],
+    "alternatives":[{"name":"City","status":"option","facts":[{"label":"Room","value":"8"}],"url":"https://example.com/city"}]},
+  {"version":1,"title":"Sales","sources":[],"type":"chart","chart":"bar","unit":"£","series":[
+    {"id":"a","label":"North","points":[{"label":"Jan","value":9},{"label":"Feb","value":5}]},
+    {"id":"b","label":"South","points":[{"label":"Feb","value":2},{"label":"Mar","value":4}]}]},
+  {"version":1,"title":"Connect","sources":[],"type":"apps","services":["gmail","slack"]},
+  {"version":1,"title":"Flow","sources":[],"type":"diagram","nodes":[{"id":"a","label":"Ask"},{"id":"b","label":"Archive"},{"id":"c","label":"Pause"}],"edges":[{"from":"a","to":"b","label":"Done"}]},
+  {"version":1,"title":"Reply","sources":[],"type":"draft","status":"draft","to":["one@example.com","two@example.com"],"cc":["team@example.com"],
+    "body":"Hi\nSee you!","open":"https://example.com/mail"},
+  {"version":1,"title":"Forward","sources":[],"type":"pass","botId":"efb9bb41-5bf8-4583-b521-b814ea77394d","body":"Check the dates"},
+  {"version":1,"title":"Issue","sources":[],"type":"bug-report","draftId":"efb9bb41-5bf8-4583-b521-b814ea77394d","summary":"Keyboard covers chat"},
+  {"version":1,"title":"Brief","sources":[],"type":"schedule-run","scheduleId":"efb9bb41-5bf8-4583-b521-b814ea77394d","revision":4,"outcome":"failed",
+    "dueAt":"2026-12-16T08:00:00Z","startedAt":"2026-12-16T08:00:05Z","skipped":[{"at":"2026-12-15T08:00:00Z","reason":"paused"}],"reason":"Model unavailable","timeZone":"UTC"}
+]

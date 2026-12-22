@@ -1,5 +1,8 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,14 +35,21 @@ internal fun ChatAttachments(
     if (attachments.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         attachments.forEach { attachment ->
+            key(attachment.id) {
             when (attachment.kind()) {
                 AttachmentKind.Image -> AttachmentImage(attachment, repository) { open(attachment) }
-                AttachmentKind.Audio -> AttachmentAudio(attachment, repository, audio)
-                AttachmentKind.File -> AssistChip(
+                AttachmentKind.Audio -> AttachmentMedia(attachment, repository, audio, video = false)
+                AttachmentKind.File -> {
+                    if (attachment.openable && attachment.mimeType?.startsWith("video/", true) == true) {
+                        AttachmentMedia(attachment, repository, audio, video = true)
+                    }
+                    AssistChip(
                     onClick = { open(attachment) }, enabled = attachment.openable,
                     label = { Text(attachment.name.ifBlank { "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     shape = MaterialTheme.shapes.extraLarge,
-                )
+                    )
+                }
+            }
             }
         }
     }
@@ -47,13 +57,17 @@ internal fun ChatAttachments(
 
 @Composable
 private fun AttachmentImage(attachment: Attachment, repository: NodRepository, open: () -> Unit) {
+    var loading by remember(repository.library, attachment.id) { mutableStateOf(true) }
     val bitmap by produceState<android.graphics.Bitmap?>(null, repository.library, attachment.id) {
         try {
             value = repository.picture(attachment.id)
         } catch (_: Exception) {
             coroutineContext.ensureActive()
+        } finally {
+            loading = false
         }
     }
+    if (loading) LinearProgressIndicator(Modifier.widthIn(max = 240.dp))
     val shape = MaterialTheme.shapes.large
     bitmap?.let {
         Image(it.asImageBitmap(), attachment.name.ifBlank { "Image" },
@@ -65,18 +79,34 @@ private fun AttachmentImage(attachment: Attachment, repository: NodRepository, o
 }
 
 @Composable
-private fun AttachmentAudio(attachment: Attachment, repository: NodRepository, audio: NodAudio) {
+private fun AttachmentMedia(attachment: Attachment, repository: NodRepository, audio: NodAudio, video: Boolean) {
     val playing = audio.active == attachment.id
+    if (playing && video) {
+        AndroidView(factory = { context ->
+            SurfaceView(context).apply {
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = audio.attachVideo(attachment.id, holder)
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = audio.detachVideo(holder)
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                })
+            }
+        }, modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 280.dp).aspectRatio(audio.aspect))
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         FilledTonalIconButton({ audio.toggle(attachment.id) { checkNotNull(repository.library).artifactPreview(attachment.file(), range = false) } }) {
             Icon(if (playing) Icons.Default.Close else Icons.Default.PlayArrow,
                 if (playing) "Stop ${attachment.name}" else "Play ${attachment.name}")
         }
-        Text(attachment.name.ifBlank { "Voice message" }, Modifier.weight(1f, fill = false),
+        Text(attachment.name.ifBlank { if (video) "Video" else "Voice message" }, Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+    if (playing) {
+        val progress = audio.progress
+        if (progress == null) LinearProgressIndicator(Modifier.widthIn(max = 240.dp))
+        else LinearProgressIndicator(progress = { progress }, modifier = Modifier.widthIn(max = 240.dp))
+    }
     if (audio.errorFor == attachment.id) {
-        Text("Couldn’t play this audio.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text("Couldn’t play this file inline.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }
 
