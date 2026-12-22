@@ -3,6 +3,9 @@ package io.github.ichiro786.nodandroid.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.selection.toggleable
@@ -73,7 +76,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
                 val target = if (origin == null) uri
                     else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
-                if (target != null) runCatching { systemLinks.openUri(target) }
+                if (target != null && runCatching { java.net.URI(target).scheme?.lowercase() }.getOrNull() in
+                    setOf("http", "https", "mailto", "tel")) runCatching { systemLinks.openUri(target) }
             }
         }
     }
@@ -122,6 +126,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     var mediaBusy by remember { mutableStateOf(false) }
     val textEnabled = home.canSend && !mediaBusy
+    fun startReply(message: Message) {
+        reply = message.id
+        focus.requestFocus()
+        keyboard?.show()
+    }
     fun suggest(value: String) {
         if (!repository.safeInput(value)) return
         draft = TextFieldValue(value, TextRange(value.length))
@@ -193,8 +202,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             ChatRow.User -> {
                                 val text = message.displayText ?: message.text
                                 if (text.isNotBlank() || message.attachments.isEmpty()) {
-                                    Bubble(available, older, newer, mine = true) {
-                                        Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                    ReplySwipe(textEnabled && message.id !in home.failedSends && message.turnId !in home.verification,
+                                        { startReply(message) }) {
+                                        Bubble(available, older, newer, mine = true) {
+                                            Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                        }
                                     }
                                 }
                                 ChatAttachments(message.attachments, repository, audio, openFile, Modifier.align(Alignment.End))
@@ -207,12 +219,18 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                             ChatRow.Reply -> {
+                                val canReply = message.answerChoices == null && !message.pending && message.turnId !in home.verification
+                                if (!older) message.speakerName?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, Modifier.padding(start = 36.dp), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                }
                                 val card = remember(message) { message.card() }
                                 val content: @Composable () -> Unit = {
                                     val text = message.replyText
                                     if (text.isNotBlank()) {
                                         if (message.id in deliveries) ReplyText(text, links)
-                                        else Bubble(available, older, newer) { ReplyText(text, links) }
+                                        else ReplySwipe(textEnabled && canReply, { startReply(message) }) {
+                                            Bubble(available, older, newer) { ReplyText(text, links) }
+                                        }
                                     }
                                     if (card != null) Presentation(card, repository, links)
                                     ChatAttachments(message.attachments, repository, audio, openFile)
@@ -227,7 +245,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
                                 }
                                 var actions by remember(message.id) { mutableStateOf(false) }
-                                val canReply = message.answerChoices == null && !message.pending
                                 Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
                                     if (message.id in deliveries) Brief(message.createdAt) { content() }
                                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
@@ -350,10 +367,17 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
-        if (reply != null) {
+        AnimatedVisibility(reply != null) {
+            val target = messages.find { it.id == reply }
+            val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
             Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
                 Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Replying to ${home.bot?.name ?: "Nod"}", Modifier.weight(1f), color = colors.onSecondaryContainer)
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text("Replying to $author", style = MaterialTheme.typography.labelLarge)
+                        (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                     TextButton({ reply = null }) { Text("Cancel") }
                 }
             }
@@ -412,20 +436,29 @@ private fun ReplyText(text: String, links: UriHandler) {
             val type = MaterialTheme.typography
             val body = type.bodyLarge.copy(color = ink)
             val code = NodMono.copy(color = c.onSurface)
-            Markdown(
-                content = text,
-                colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
-                    inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
-                    tableBackground = c.surfaceContainer),
-                typography = markdownTypography(
-                    h1 = type.headlineSmall.copy(color = ink), h2 = type.titleLarge.copy(color = ink),
-                    h3 = type.titleMedium.copy(color = ink), h4 = type.titleMedium.copy(color = ink),
-                    h5 = type.titleSmall.copy(color = ink), h6 = type.titleSmall.copy(color = ink),
-                    text = body, paragraph = body, quote = body, list = body, bullet = body, ordered = body,
-                    table = body.copy(color = c.onSurface), code = code, inlineCode = code,
-                    link = body.copy(color = c.primary, textDecoration = TextDecoration.Underline),
-                ),
-            )
+            val clipboard = LocalClipboardManager.current
+            val blocks = remember(text) { if ("```" in text || "~~~" in text) fencedCode(text) else emptyList() }
+            Column {
+                Markdown(
+                    content = text,
+                    colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
+                        inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
+                        tableBackground = c.surfaceContainer),
+                    typography = markdownTypography(
+                        h1 = type.headlineSmall.copy(color = ink), h2 = type.titleLarge.copy(color = ink),
+                        h3 = type.titleMedium.copy(color = ink), h4 = type.titleMedium.copy(color = ink),
+                        h5 = type.titleSmall.copy(color = ink), h6 = type.titleSmall.copy(color = ink),
+                        text = body, paragraph = body, quote = body, list = body, bullet = body, ordered = body,
+                        table = body.copy(color = c.onSurface), code = code, inlineCode = code,
+                        link = body.copy(color = c.primary, textDecoration = TextDecoration.Underline),
+                    ),
+                )
+                blocks.forEachIndexed { index, block ->
+                    TextButton({ clipboard.setText(AnnotatedString(block)) }) {
+                        Text(if (blocks.size == 1) "Copy code" else "Copy code block ${index + 1}")
+                    }
+                }
+            }
         }
     }
 }

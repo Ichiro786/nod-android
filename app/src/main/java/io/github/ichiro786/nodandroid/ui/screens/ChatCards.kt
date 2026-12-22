@@ -186,10 +186,10 @@ private fun ApprovalPrompt(message: Message, approval: Approval, home: Home, rep
 
 internal fun Message.plainBubble() = !computerOnly && !unsupported && !pending && approval == null &&
     answerChoices == null && suggestions == null && presentation == null && attachments.isEmpty() &&
-    replyTo == null && replyToMessageId == null && reaction == null && text.isNotBlank()
+    replyTo == null && replyToMessageId == null && reaction == null && reactions.isEmpty() && text.isNotBlank()
 
 internal fun Message.joinsBubble(older: Message): Boolean {
-    if (role != older.role || botId != older.botId) return false
+    if (role != older.role || botId != older.botId || speakerBotId != older.speakerBotId || speakerName != older.speakerName) return false
     val start = localTime(older.createdAt) ?: return false
     val end = localTime(createdAt) ?: return false
     return start.toLocalDate() == end.toLocalDate() && !end.isBefore(start) && !end.isAfter(start.plusSeconds(120))

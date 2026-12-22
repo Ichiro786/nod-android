@@ -23,6 +23,7 @@ class BubbleTest {
     @Test fun breaksAtSenderAndMidnight() {
         assertFalse(after(10).copy(role = "user").joinsBubble(first))
         assertFalse(after(10).copy(botId = "second").joinsBubble(first))
+        assertFalse(after(10).copy(speakerBotId = "helper").joinsBubble(first))
         val midnight = noon.plusDays(1).toLocalDate().atStartOfDay(ZoneId.systemDefault())
         assertFalse(first.copy(createdAt = midnight.toInstant().toString())
             .joinsBubble(first.copy(createdAt = midnight.minusSeconds(1).toInstant().toString())))

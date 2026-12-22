@@ -1,0 +1,22 @@
+package io.github.ichiro786.nodandroid.ui.screens
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ChatBehaviorTest {
+    @Test fun replyGestureIsReversibleAndBounded() {
+        assertEquals(0f, replyDrag(0f, 10f, 64f))
+        assertEquals(63f, replyDrag(0f, -63f, 64f))
+        assertEquals(64f, replyDrag(63f, -1f, 64f))
+        assertEquals(96f, replyDrag(64f, -200f, 64f))
+        assertEquals(46f, replyDrag(96f, 50f, 64f))
+    }
+
+    @Test fun copiesOnlyClosedFencesAndPreservesIndentedContent() {
+        assertEquals(listOf("    println(1)", "a\n```\nb"), fencedCode(
+            "Start\n```kotlin\n    println(1)\n```\n~~~~\na\n```\nb\n~~~~\n```\nstill streaming"
+        ))
+        assertEquals(listOf("a\n```\nb"), fencedCode("````\na\n```\nb\n````"))
+        assertTrue(fencedCode("plain ```inline```").isEmpty())
+    }
+}
