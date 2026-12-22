@@ -24,4 +24,50 @@ class ArtifactTest {
         assertTrue(file.copy(name = "notes", mimeType = "text/markdown; charset=utf-8").markdown)
         assertFalse(file.copy(name = "notes.bin").markdown)
     }
+
+    @Test fun editingOneCellPreservesEveryOtherByteAndEscapesQuotes() {
+        val source = "\uFEFFkey;value;extra\r\n\"é\";\"a\n\"\"b\";\r\nlast;c"
+        val sheet = csvSheet(source.toByteArray(), false)
+        assertEquals("a\n\"b", sheet.rows[1][1].value)
+        assertEquals("", sheet.rows[1][2].value)
+        assertEquals("\uFEFFkey;value;extra\r\n\"é\";\"1;\"\"2\";\r\nlast;c",
+            sheet.rows[1][1].edit!!("1;\"2").decodeToString())
+    }
+
+    @Test fun rejectsInvalidEncodingBrokenQuotesAndExcessiveColumns() {
+        for (bad in listOf(byteArrayOf(-1), "\"no end".toByteArray(), "\"bad\"suffix".toByteArray(),
+            ",".repeat(5000).toByteArray(), byteArrayOf(0))) {
+            assertTrue(runCatching { csvSheet(bad, false) }.isFailure)
+        }
+    }
+
+    @Test fun tsvDoesNotSplitCommasOrLoseTrailingEmptyCells() {
+        val sheet = csvSheet("a,b\t".toByteArray(), true)
+        assertEquals(listOf("a,b", ""), sheet.rows.single().map { it.value })
+        assertEquals("a,b\t\"x\ty\"", sheet.rows.single().last().edit!!("x\ty").decodeToString())
+    }
+
+    @Test fun xlsxEditsOnlyOneCellAndKeepsUntouchedParts() {
+        val sheet = workbookSheet(book("<c r=\"A1\"><v>42</v></c><c r=\"C1\" t=\"inlineStr\"><is><t>Test</t></is></c>"))
+        assertEquals(listOf("42", "", "Test"), sheet.rows.single().map { it.value })
+        val updated = sheet.rows.single().last().edit!!("X & <Y>")
+        assertEquals(listOf("42", "", "X & <Y>"), workbookSheet(updated).rows.single().map { it.value })
+        assertEquals("17", workbookSheet(sheet.rows.single().first().edit!!("17")).rows.single().first().value)
+    }
+
+    @Test fun unsupportedWorkbookDoesNotOfferEdits() {
+        val sheet = workbookSheet(book("<c r=\"A1\"><f>1+1</f><v>2</v></c><c r=\"B1\"><v>3</v></c>"))
+        assertTrue(sheet.rows.single().all { it.edit == null })
+        assertTrue(runCatching { workbookSheet(book("<!DOCTYPE a>")) }.isFailure)
+    }
+
+    private fun book(cells: String): ByteArray {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("xl/worksheets/sheet1.xml"))
+            zip.write("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">$cells</row></sheetData></worksheet>""".toByteArray())
+            zip.closeEntry()
+        }
+        return bytes.toByteArray()
+    }
 }

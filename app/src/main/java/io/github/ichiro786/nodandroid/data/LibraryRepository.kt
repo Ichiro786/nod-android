@@ -1,6 +1,11 @@
 package io.github.ichiro786.nodandroid.data
 
 import java.io.OutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -145,6 +150,17 @@ internal class LibraryRepository(
         return read<ArtifactFile>("artifacts/$id/metadata").also {
             require(it.id.equals(id, ignoreCase = true) && it.size >= 0)
         }
+    }
+
+    suspend fun editArtifact(file: ArtifactFile, edit: (String) -> ByteArray, value: String) = withContext(Dispatchers.IO) {
+        require(wireUuid.matches(file.id) && safeInput(value) && safeInput(file.name))
+        val bytes = edit(value)
+        require(bytes.isNotEmpty())
+        val form = MultipartBody.Builder().addFormDataPart("file", file.name, bytes.toRequestBody(file.mime.toMediaTypeOrNull()))
+        val saved = wire.decodeFromString<ArtifactFile>(api.multipart("artifacts/${file.id}", form, "PUT"))
+        require(wireUuid.matches(saved.id) && saved.size == bytes.size.toLong())
+        if (file.version != null) require(saved.version?.id == file.version.id)
+        saved
     }
 
     suspend fun versions(id: String): List<ArtifactVersion> =

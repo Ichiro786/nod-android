@@ -328,9 +328,9 @@ internal class NodApi(val pair: Pairing) {
         }
     }
 
-    private fun multipart(path: String, form: MultipartBody.Builder): String {
+    internal fun multipart(path: String, form: MultipartBody.Builder, method: String = "POST"): String {
         val request = Request.Builder().url(pair.origin + "/api/" + path)
-            .post(form.setType(MultipartBody.FORM).build()).build()
+            .method(method, form.setType(MultipartBody.FORM).build()).build()
         return client.newBuilder().readTimeout(130, TimeUnit.SECONDS).build()
             .newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
