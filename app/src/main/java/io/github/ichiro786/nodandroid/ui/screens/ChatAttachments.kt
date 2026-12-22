@@ -80,7 +80,7 @@ private fun AttachmentAudio(attachment: Attachment, repository: NodRepository, a
     }
 }
 
-/** The message a user reply answers, quoted above the bubble. */
+/** The message a user reply answers, quoted inside the bubble. */
 @Composable
 internal fun ReplyQuoteRow(quote: ReplyQuote, modifier: Modifier, missing: Boolean, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme

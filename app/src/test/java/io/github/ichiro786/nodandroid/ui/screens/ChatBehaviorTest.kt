@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatBehaviorTest {
+    @Test fun historyAndRefreshAreNotNewMessages() {
+        val messages = listOf("newest", "new", "seen", "old")
+        assertEquals("new", firstUnseen(messages, "seen"))
+        assertEquals(null, firstUnseen(messages, "newest"))
+        assertEquals(null, firstUnseen(messages, "cleared"))
+        assertEquals(null, firstUnseen(messages, null))
+    }
+
     @Test fun replyGestureIsReversibleAndBounded() {
         assertEquals(0f, replyDrag(0f, 10f, 64f))
         assertEquals(63f, replyDrag(0f, -63f, 64f))

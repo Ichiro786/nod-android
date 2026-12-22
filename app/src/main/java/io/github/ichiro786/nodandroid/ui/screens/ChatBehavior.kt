@@ -23,3 +23,7 @@ internal fun fencedCode(text: String): List<String> = buildList {
         } else lines += line
     }
 }
+
+/** The next message after [latest], in a newest-first timeline. A missing anchor means a fresh page. */
+internal fun firstUnseen(messages: List<String>, latest: String?): String? =
+    latest?.let { messages.getOrNull(messages.indexOf(it) - 1) }

@@ -15,7 +15,10 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,20 +103,38 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             consumed()
         }
     }
-    LaunchedEffect(home.messages.lastOrNull()?.id, home.outgoing.size, home.streams.active.size) {
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 && !list.isScrollInProgress) {
-            list.scrollToItem(0)
-        }
-    }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val messages = remember(home.messages, home.outgoing) {
         (home.messages + home.outgoing).distinctBy { it.id }.asReversed()
     }
+    val structure = home.streams.withoutText()
+    val entries = remember(messages, structure) { chatEntries(messages, structure) }
+    val offset = (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
+    var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
+    var highlight by remember { mutableStateOf<String?>(null) }
+    val unreadIndex = remember(entries, unread) { entries.indexOfFirst { it.message.id == unread } }
+    LaunchedEffect(messages.firstOrNull()?.id, atBottom) {
+        val newest = messages.firstOrNull()?.id
+        if (!atBottom && unread == null && newest != latest) unread = firstUnseen(messages.map { it.id }, latest)
+        if (atBottom && !list.isScrollInProgress) unread = null
+        latest = newest
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { atBottom && !list.isScrollInProgress }.collect { if (it) unread = null }
+    }
+    LaunchedEffect(highlight) {
+        if (highlight != null) { delay(1600); highlight = null }
+    }
     LaunchedEffect(home.jump) {
         val target = home.jump ?: return@LaunchedEffect
-        val index = messages.indexOfFirst { it.id == target }
-        if (index >= 0) list.scrollToItem(home.streams.active.size + index + (if (home.failedTurn == null) 0 else 1) + (if (home.verification.isEmpty()) 0 else 1))
+        val index = entries.indexOfFirst { it.message.id == target }
+        if (index >= 0) {
+            list.scrollToItem(offset + index)
+            highlight = target
+        }
         repository.consumedJump()
     }
     val brief = home.briefSchedules().firstOrNull()
@@ -158,32 +179,48 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text))
                     }
                 }
-                items(home.streams.active.entries.toList().asReversed(), key = { "live:${it.key}" }) { (_, stream) ->
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Bubble(available, streaming = true) {
-                            val latest by rememberUpdatedState(stream.text)
-                            val rendered by produceState(stream.text) {
-                                snapshotFlow { latest }.throttleLatest(StreamRenderMs).collect { value = it }
+                itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                    val message = entry.message
+                    val older = unread != message.id && joins(message, entries.getOrNull(index + 1)?.message)
+                    val previous = entries.getOrNull(index - 1)?.message
+                    val newer = unread != previous?.id && joins(previous, message)
+                    val tint by animateColorAsState(if (highlight == message.id) colors.primaryContainer
+                        else androidx.compose.ui.graphics.Color.Transparent, label = "Original message")
+                    Column(Modifier.fillMaxWidth().animateItem().padding(top = if (older) 4.dp else 12.dp)
+                        .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
+                        if (entry.streaming) {
+                            Bubble(available, streaming = true) {
+                                val latestText by rememberUpdatedState(home.streams.active[message.streamId.orEmpty()]?.text.orEmpty())
+                                val rendered by produceState(latestText) {
+                                    snapshotFlow { latestText }.throttleLatest(StreamRenderMs).collect { value = it }
+                                }
+                                if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
                             }
-                            if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
+                            return@row
                         }
-                    }
-                }
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    val older = joins(message, messages.getOrNull(index + 1))
-                    val newer = joins(messages.getOrNull(index - 1), message)
-                    Column(Modifier.fillMaxWidth().animateItem().padding(top = if (older) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (message.id == unread) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(Modifier.weight(1f), color = colors.primary)
+                                Text("NEW", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                HorizontalDivider(Modifier.weight(1f), color = colors.primary)
+                            }
+                        }
                         val date = message.dateLabel()
-                        if (date != null && date != messages.getOrNull(index + 1)?.dateLabel()) {
+                        if (date != null && date != entries.getOrNull(index + 1)?.message?.dateLabel()) {
                             Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainer) {
                                 Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        if (!message.computerOnly && !message.unsupported && message.turnId !in home.verification) {
-                            message.replyQuote(messages, home.bot?.name ?: "Nod")?.let { quote ->
+                        val quote = remember(message, messages, home.bot?.name) {
+                            if (message.computerOnly || message.unsupported) null
+                            else message.replyQuote(messages, home.bot?.name ?: "Nod")
+                        }
+                        val quoteBlock: @Composable () -> Unit = {
+                            if (quote != null && message.turnId !in home.verification) {
                                 var missing by remember(quote.id) { mutableStateOf(false) }
-                                ReplyQuoteRow(quote, if (message.role == "user") Modifier.align(Alignment.End) else Modifier, missing) {
+                                ReplyQuoteRow(quote, Modifier, missing) {
                                     scope.launch {
                                         try { repository.jumpTo(quote.id) }
                                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -192,6 +229,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                         }
+                        if (message.row == ChatRow.Approval) quoteBlock()
                         when (message.row) {
                             ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
@@ -201,11 +239,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
                                 val text = message.displayText ?: message.text
-                                if (text.isNotBlank() || message.attachments.isEmpty()) {
+                                if (text.isNotBlank() || message.attachments.isEmpty() || quote != null) {
                                     ReplySwipe(textEnabled && message.id !in home.failedSends && message.turnId !in home.verification,
                                         { startReply(message) }) {
                                         Bubble(available, older, newer, mine = true) {
-                                            Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                            quoteBlock()
+                                            if (text.isNotBlank() || message.attachments.isEmpty())
+                                                Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
                                         }
                                     }
                                 }
@@ -226,10 +266,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 val card = remember(message) { message.card() }
                                 val content: @Composable () -> Unit = {
                                     val text = message.replyText
+                                    if (text.isBlank() || message.id in deliveries) quoteBlock()
                                     if (text.isNotBlank()) {
                                         if (message.id in deliveries) ReplyText(text, links)
                                         else ReplySwipe(textEnabled && canReply, { startReply(message) }) {
-                                            Bubble(available, older, newer) { ReplyText(text, links) }
+                                            Bubble(available, older, newer) { quoteBlock(); ReplyText(text, links) }
                                         }
                                     }
                                     if (card != null) Presentation(card, repository, links)
@@ -286,7 +327,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             message.id !in deliveries && message.id !in home.failedSends && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
-                                Text(time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
+                                Text(if (mine && home.outgoing.none { it.id == message.id }) "$time · Sent" else time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
                                     .padding(start = if (mine) 0.dp else 36.dp),
                                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
@@ -324,6 +365,21 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
+            if (!atBottom || unreadIndex >= 0) {
+                Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (unreadIndex >= 0) {
+                        FilledTonalButton({
+                            scope.launch { list.animateScrollToItem(offset + unreadIndex) }
+                        }) { Text("Jump to new") }
+                    }
+                    FloatingActionButton({ scope.launch { list.animateScrollToItem(0); unread = null } }) {
+                        BadgedBox(badge = {
+                            if (unreadIndex >= 0) Badge { Text((unreadIndex + 1).toString()) }
+                        }) { Icon(Icons.Default.KeyboardArrowDown, "Latest messages") }
+                    }
+                }
+            }
         }
         home.bot?.let { bot ->
             TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
@@ -340,7 +396,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
-        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered && it.id !in home.hidden }
+        val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
         val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
         val waitingTasks = home.tasks.count { it.status == "needs_you" }
         if (home.working || waiting + waitingTasks > 0) {
@@ -358,7 +414,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         contentPadding = PaddingValues(4.dp)) { Text("Stop", color = colors.error) }
                     if (needs > 0) Button({
                         if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(home.streams.active.size + pending + (if (home.failedTurn == null) 0 else 1)) }
+                        else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
                         else tasks()
                     }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -389,6 +445,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             openArtifacts = openArtifacts) {
             draft = TextFieldValue()
             reply = null
+            scope.launch { list.scrollToItem(0) }
         }
     }
     openedFile?.let { parts ->
@@ -527,10 +584,10 @@ private fun Bubble(
     mine: Boolean = false, streaming: Boolean = false, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val top by animateDpAsState(if (older) 6.dp else 22.dp, spring(.8f, 380f), label = "Older corner")
-    val bottom by animateDpAsState(if (newer) 6.dp else 12.dp, spring(.8f, 380f), label = "Newer corner")
-    val shape = if (mine) RoundedCornerShape(22.dp, top, bottom, 22.dp)
-        else RoundedCornerShape(top, 22.dp, 22.dp, bottom)
+    val top by animateDpAsState(if (older) 4.dp else 24.dp, spring(.8f, 380f), label = "Older corner")
+    val bottom by animateDpAsState(if (newer) 4.dp else 8.dp, spring(.8f, 380f), label = "Newer corner")
+    val shape = if (mine) RoundedCornerShape(24.dp, top, bottom, 24.dp)
+        else RoundedCornerShape(top, 24.dp, 24.dp, bottom)
     val cap = if (mine) minOf(320.dp, available * .8f) else minOf(520.dp, available - 36.dp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
@@ -542,7 +599,7 @@ private fun Bubble(
             contentColor = if (mine) colors.onPrimary else colors.onSurface,
             border = if (!mine && colors.background == androidx.compose.ui.graphics.Color.Black)
                 androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null) {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) { body() }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
         }
     }
 }
