@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import android.Manifest
+import androidx.compose.animation.AnimatedContent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
@@ -28,7 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.ui.morphThrough
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.*
@@ -171,14 +174,14 @@ internal fun ChatComposer(
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        error?.let { message ->
+        ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodySmall)
                 IconButton({ error = null }) { Icon(Icons.Default.Close, "Dismiss error") }
             }
         }
-        progress?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
-        attachment?.let { file ->
+        ComposerLine(progress, "Composer progress") { Text(it, style = MaterialTheme.typography.labelLarge) }
+        ComposerLine(attachment, "Composer attachment") { file ->
             Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -239,6 +242,21 @@ internal fun ChatComposer(
                 ComposerIcon(!showMic)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun <T : Any> ComposerLine(value: T?, label: String, content: @Composable (T) -> Unit) {
+    val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    AnimatedContent(
+        targetState = value,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = { morphThrough(size) },
+        contentKey = { it != null },
+        label = label,
+    ) { shown ->
+        if (shown != null) content(shown)
     }
 }
 
