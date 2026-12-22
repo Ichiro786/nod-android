@@ -61,16 +61,19 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         }
     }
     val systemLinks = LocalUriHandler.current
-    val links = object : UriHandler {
-        override fun openUri(uri: String) {
-            val origin = home.origin
-            val id = origin?.let { discoveryId(uri, it) }
-            // Server links such as /settings/models are relative; resolve them against the paired server.
-            val target = if (origin != null) runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull() else uri
-            if (id != null) openDiscovery(id) else if (target != null) try {
-                systemLinks.openUri(target)
-            } catch (_: Exception) {
-                // No app can open this link; ignore rather than crash the chat.
+    val openProposal by rememberUpdatedState(openDiscovery)
+    val origin = home.origin
+    val links = remember(systemLinks, origin) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val id = origin?.let { discoveryId(uri, it) }
+                if (id != null) {
+                    openProposal(id)
+                    return
+                }
+                val target = if (origin == null) uri
+                    else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
+                if (target != null) runCatching { systemLinks.openUri(target) }
             }
         }
     }

@@ -178,7 +178,8 @@ internal class NodRepository(private val store: PairingStore) {
     fun offerPairLink(link: String) {
         scope.launch {
             // A cold start from the link: wait for the saved pairing so a paired phone is asked before replacing it.
-            mutable.first { it.connection != Connection.Loading }
+            mutable.first { it.connection != Connection.Loading && !it.pairing }
+            clearPairErrors()
             pairLinkState.value = pairLinkOffer(link, api?.pair)
         }
     }
@@ -226,8 +227,9 @@ internal class NodRepository(private val store: PairingStore) {
     suspend fun finishSetup() {
         if (data.phoneSetup != PhoneSetup.Model) return
         val owner = checkNotNull(companion)
+        check(!data.pairing)
         owner.completeModelSetup()
-        if (owner !== companion || data.pairing) return
+        check(owner === companion && !data.pairing)
         store.saveSetup(PhoneSetup.Done)
         if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
     }
