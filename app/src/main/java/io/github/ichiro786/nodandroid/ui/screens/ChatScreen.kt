@@ -175,7 +175,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = PaddingValues(start = gutter, end = gutter, top = padding.calculateTopPadding(), bottom = 12.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                if (home.verification.isNotEmpty()) item { Column(Modifier.padding(top = 12.dp)) { ChatNotice(paymentNotice) } }
+                if (home.verification.isNotEmpty()) item(key = "payment-status") {
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val api = repository.remote
+                        if (home.paymentRequests.isEmpty() || api == null) ChatNotice(paymentNotice)
+                        else home.paymentRequests.forEach { request ->
+                            key(request.id) { PaymentCard(request, api, home.refreshCount) }
+                        }
+                    }
+                }
                 home.failedTurn?.let { turn ->
                     item(key = "failed:${turn.id}") {
                         val retry = retryMessage(turn, home.messages)

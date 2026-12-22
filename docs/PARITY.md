@@ -29,3 +29,14 @@ Both releases have phone-offer, bot deletion, browser handoff, vault and payment
 - Model favourites are local to the phone. The lightning control selects the lowest advertised reasoning effort. The strict modelSelectionInput schema has no fast-mode flag. Compatible endpoints support the four-rate pricingInput, explicit free option and reset.
 - ChatGPT and OpenRouter sign-in attempts are Keystore-encrypted for ten minutes. The pasted callback is intentionally memory-only. models.ts begin and complete reject Claude plan sign-in outside desktop Claude Code. Anthropic keys and workspaces remain available.
 - MCP grants per bot have no host route or editable bot field. OAuth return, provider-side revocation and account switching still need live account verification.
+
+## Phase 2 · Browser and computer
+
+- The chat action requires an active turn and its exact handoffMessageId. The secure viewer decodes the big-endian image stream, ignores zero nudges, bounds dimensions and bytes, acknowledges each frame, and forwards taps, wheel scroll, keys, masked HTTPS text, Back and Reload. Closing the view cancels the stream. Hand back resumes the turn. A separate biometric action sends only turnId if the server offers a login save.
+- See src/server/app.ts browser-handoff handlers, src/server/thread.ts activeHandoffSql and src/shared/browser-handoff.ts. Live input latency and credential capture need a paired browser. The host rechecks turn identity but provides no origin precondition for text input. Verify the displayed site before typing. Dragging page elements and remote clipboard transfer are unavailable in this client.
+
+## Phase 3 · Cards and vault
+
+- [Card contracts and fixtures](CARDS.md) document the presentation union and interaction routes. No general password or arbitrary form schema exists. Use the explicit vault action from the attachment menu or Trust. Assistant content cannot prefill credentials.
+- Strong biometrics gate direct writes to vault and vault/import. Import accepts the strict JSON object with a logins array containing label, origin, username and password per item. Only full HTTPS origins are accepted. Use the computer for password manager CSV, authenticator keys, card entry, or secret reveal. Metadata and activity stay separate from write forms.
+- src/server/payments.ts accepts only a security code for submission. Android reads status and pending details, never submits a code. Completion is on the computer. Account, biometric cancellation and backgrounding require a device check.

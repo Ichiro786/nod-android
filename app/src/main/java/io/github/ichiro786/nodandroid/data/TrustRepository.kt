@@ -8,6 +8,16 @@ internal class SkillAlreadyCurrent : IOException()
 
 internal class TrustRepository(private val api: NodApi) {
     suspend fun memory() = api.get<MemoryView>("memory")
+    suspend fun saveLogin(body: JsonObject) {
+        require(body.safeValues() && "password" in body)
+        api.request("vault", body)
+    }
+
+    suspend fun importLogins(body: JsonObject): VaultImportResult {
+        require(body.safeValues() && "logins" in body)
+        return wire.decodeFromString(api.request("vault/import", body))
+    }
+
     suspend fun vault() = api.get<List<VaultStatus>>("vault").filter { it.kind == "login" || it.kind == "card" }
     suspend fun preferences() = api.get<TrustPreferences>("preferences")
     suspend fun saveRules(rules: String) = send<TrustPreferences>("preferences", rulesPatch(rules), "PATCH")

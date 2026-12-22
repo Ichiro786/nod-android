@@ -210,6 +210,9 @@ internal fun ChatComposer(
                                     error = "No file picker available."
                                 }
                             })
+                            repository.trust?.let { trust ->
+                                VaultActions(trust, home.online, chat = true) { attachMenu = false; repository.refresh() }
+                            }
                             DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
                                 attachMenu = false
                                 openArtifacts()

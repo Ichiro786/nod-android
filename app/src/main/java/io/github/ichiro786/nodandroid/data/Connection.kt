@@ -307,7 +307,8 @@ internal class NodApi(val pair: Pairing) {
             // Any 2xx is success: 201 Created and 204 No Content included.
             if (!response.isSuccessful) {
                 // Peek (bounded) so the special cases below can still read the body.
-                val errorBody = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
+                val privateWrite = path == "vault" || path == "vault/import" || path == "browser-handoff"
+                val errorBody = if (!privateWrite && json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
                 if (path == "models/keys" && response.code == 400 && json != null &&
                     body?.get("provider") == JsonPrimitive("anthropic")
                 ) {
