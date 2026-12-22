@@ -298,7 +298,8 @@ internal fun NodApp(
                         key(currentModels, home.botId, home.thread) {
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" }, openArtifacts,
-                                requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null }) {
+                                requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null },
+                                { nav.navigate(NodRoute.Channel(it)) { launchSingleTop = true } }) {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }
                         }

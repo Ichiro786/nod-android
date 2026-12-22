@@ -53,3 +53,24 @@ internal fun Home.briefMessages(): Set<String> {
 }
 
 // Presentation cards (Message.card, ChatCard, CardRow, Picture, artifactId) live in PresentationCards.kt.
+
+// src/web/components/bot-mentions.tsx and src/shared/bot-mentions.ts.
+// Explicit picks pin an identity. Nod resolves ordinary typed mentions and Markdown itself.
+private val picker = Regex("""(?:^|\s|\()@([^@\n]{0,40})$""")
+internal fun mentionStart(text: String, cursor: Int): Int? {
+    if (cursor !in 1..text.length) return null
+    val before = text.substring(0, cursor)
+    if (before.count { it == '`' } % 2 != 0 || before.split("~~~").size % 2 == 0) return null
+    return picker.find(before)?.let { cursor - it.groupValues[1].length - 1 }
+}
+
+internal fun validMentions(text: String, pins: List<BotMention>, bots: List<Bot>) = pins.filter { pin ->
+    val after = pin.offset + 1 + pin.name.length
+    text.startsWith("@${pin.name}", pin.offset) && text.getOrNull(after)?.let { it == '_' || it.isLetterOrDigit() } != true &&
+        bots.any { it.id == pin.botId && it.name == pin.name }
+}.distinctBy { it.offset }.take(100)
+
+internal fun PhoneOffer.answer(choice: String): JsonObject? {
+    if (choice != "not_now" && (choice !in channels || choice !in setOf("telegram", "whatsapp"))) return null
+    return buildJsonObject { put("choice", choice) }
+}

@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.11.2"
+        versionCode = 15
+        versionName = "0.11.3"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")

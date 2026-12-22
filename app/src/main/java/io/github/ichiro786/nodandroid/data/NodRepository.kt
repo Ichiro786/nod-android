@@ -633,12 +633,17 @@ internal class NodRepository(private val store: PairingStore) {
 
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
-    fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList()): Boolean {
+    fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList(),
+        mentions: List<BotMention> = emptyList()): Boolean {
         if (!data.canSend || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
-        val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files)
+        val pins = if (data.botId == null) validMentions(text, mentions, data.bots) else emptyList()
+        if (pins.size != mentions.size) return false
+        val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files, mentions = pins)
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
-        post(id, "messages", data.payload(text, id, reply, files))
+        post(id, "messages", data.payload(text, id, reply, files) {
+            if (pins.isNotEmpty()) put("mentions", wire.encodeToJsonElement(pins))
+        })
         return true
     }
 
@@ -646,7 +651,7 @@ internal class NodRepository(private val store: PairingStore) {
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&
-            send(message.text, message.replyToMessageId, files = message.attachments)
+            send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
 
     fun approve(id: String, approved: Boolean) {
         val message = actionable(id) ?: return

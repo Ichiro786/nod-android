@@ -52,6 +52,7 @@ internal fun ChatComposer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pins by remember { mutableStateOf(emptyList<BotMention>()) }
     var attachMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
@@ -174,6 +175,14 @@ internal fun ChatComposer(
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (home.botId == null && available && recorder == null) {
+            MentionPicker(home.bots, draft) { pin, next ->
+                if (repository.safeInput(next.text)) {
+                    pins = validMentions(next.text, listOf(pin) + pins, home.bots)
+                    change(next)
+                }
+            }
+        }
         ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodySmall)
@@ -236,7 +245,9 @@ internal fun ChatComposer(
                 if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
                 else if (home.refusesCode(draft.text)) error = codeRefusal
-                else if (repository.send(draft.text, reply, files = listOfNotNull(attachment))) {
+                else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
+                        mentions = validMentions(draft.text, pins, home.bots))) {
+                    pins = emptyList()
                     changeAttachment(null)
                     error = null
                     clear()

@@ -58,7 +58,7 @@ internal fun MemoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Tell it once.", style = MaterialTheme.typography.headlineMedium)
-                    Text("Nod learns from what you tell it. Edit or forget any note.", color = colors.onSurfaceVariant)
+                    Text("Your Nods share these notes. Each keeps its own work notes and files. Edit or forget a shared note here.", color = colors.onSurfaceVariant)
                 }
                 Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()))
             }

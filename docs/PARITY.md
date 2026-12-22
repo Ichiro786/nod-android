@@ -40,3 +40,12 @@ Both releases have phone-offer, bot deletion, browser handoff, vault and payment
 - [Card contracts and fixtures](CARDS.md) document the presentation union and interaction routes. No general password or arbitrary form schema exists. Use the explicit vault action from the attachment menu or Trust. Assistant content cannot prefill credentials.
 - Strong biometrics gate direct writes to vault and vault/import. Import accepts the strict JSON object with a logins array containing label, origin, username and password per item. Only full HTTPS origins are accepted. Use the computer for password manager CSV, authenticator keys, card entry, or secret reveal. Metadata and activity stay separate from write forms.
 - src/server/payments.ts accepts only a security code for submission. Android reads status and pending details, never submits a code. Completion is on the computer. Account, biometric cancellation and backgrounding require a device check.
+
+The computer settings panel uses src/server/computer-use.ts and chrome-browser.ts. After granting a Mac permission or installing the Chrome extension, refresh status. Only removal is exposed for existing app keep-out rules. Create new exclusions through Nod. Local file rules are a separate permission system.
+
+The host omits action identifiers and can replace approval titles. Complete recipient and body previews are required for supported mail and Slack operations. Outlook uses the shared mail projection and still needs a live fixture. Missing targets, calendar changes, deletion, unknown apps and sensitive requests stay on the computer. See src/server/action-presentation.ts and app.ts.
+
+## Phase 4 · Teams
+
+- Main-chat picks pin botId, name and UTF-16 offset in the strict messageInput schema. src/server/thread.ts resolves typed names with src/shared/bot-mentions.ts. Per-bot chats do not include these pins. An assistant’s valid pass presentation can be sent once to the named bot. There is no arbitrary cross-chat forwarding route. Remove bot uses DELETE /api/bots/:id after confirmation.
+- Phone offers use the host's advertised channels and POST /api/phone-offer. Shared notes follow src/web/components/meet-nods.tsx. Work notes and files remain bot-specific.

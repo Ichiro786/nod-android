@@ -49,7 +49,7 @@ import io.github.ichiro786.nodandroid.data.*
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
-    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openDiscovery: (String) -> Unit,
+    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -113,7 +113,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val structure = home.streams.withoutText()
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
-    val offset = (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    val offset = (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
     var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
@@ -193,6 +193,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             },
                             actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text))
                     }
+                }
+                home.phoneOffer?.let { offer ->
+                    item(key = "phone-offer") { PhoneOfferCard(offer, repository, openChannel) }
                 }
                 itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
                     val message = entry.message
@@ -277,7 +280,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
                                 if (message.text.isNotBlank()) ReplyText(message.text, links)
-                                ChatNotice(approvalNotice(message.approval?.title.orEmpty()))
+                                ChatNotice(approvalNotice(message.approval?.title?.takeIf(::safeApprovalText).orEmpty()))
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
@@ -298,7 +301,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                    FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments) },
+                                    FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty()) },
                                         enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
@@ -344,7 +347,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     val recipient = home.bots.find { it.id == bot }
                                     if (recipient != null) {
                                         TextButton({ repository.pass(message.id) }, enabled = home.online && message.id !in home.submitting) {
-                                            Text("Pass to ${recipient.name}")
+                                            Text("Send to ${recipient.name}")
                                         }
                                         home.failures[message.id]?.let {
                                             Text(it)
@@ -413,6 +416,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
+        ChatTimeline(home)
         speaking?.let { text -> key(text) { ChatSpeech(text) { speaking = null } } }
         pinned?.let { id ->
             val index = entries.indexOfFirst { it.message.id == id }
