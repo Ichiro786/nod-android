@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,13 +25,9 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
 @Composable
-internal fun HandoffButton(turn: String, repository: NodRepository) {
+internal fun HandoffViewer(turn: String, repository: NodRepository, close: () -> Unit) {
     val api = repository.remote ?: return
     if (!wireUuid.matches(turn)) return
-    var open by remember(api, turn) { mutableStateOf(false) }
-    Button({ open = true }) { Text("Take control") }
-    if (!open) return
-    val close = { open = false }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize()) {
@@ -87,6 +84,7 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
                         val origin = wire.decodeFromString<JsonObject>(ack).text("origin")
                         withContext(Dispatchers.Main) {
                             frame = bitmap
+                            if (site != origin) typed = ""
                             site = origin
                             withFrameNanos { }
                         }
@@ -121,6 +119,14 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
             else if (image == null) WorkLoading()
             else Image(image.asImageBitmap(), "Remote browser", Modifier
                 .aspectRatio(image.width.toFloat() / image.height)
+                .pointerInput(ready) {
+                    var delta = 0f
+                    detectVerticalDragGestures(onDragStart = { delta = 0f }, onDragEnd = {
+                        if (ready && delta.toInt() != 0) send(buildJsonArray {
+                            addJsonObject { put("type", "wheel"); put("deltaX", 0); put("deltaY", -delta.toInt()) }
+                        })
+                    }) { _, dy -> delta += dy }
+                }
                 .pointerInput(ready) {
                     detectTapGestures { point ->
                         if (ready) send(browserTap((point.x / size.width).coerceIn(0f, 1f), (point.y / size.height).coerceIn(0f, 1f)))

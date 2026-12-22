@@ -121,6 +121,7 @@ internal class NodRepository(private val store: PairingStore) {
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
+    val remote get() = api
     private val pairLinkState = MutableStateFlow<PairLinkOffer?>(null)
     val pairLink = pairLinkState.asStateFlow()
     var companion: CompanionRepository? = null

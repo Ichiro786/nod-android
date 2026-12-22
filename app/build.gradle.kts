@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.11.0"
+        versionCode = 13
+        versionName = "0.11.1"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
@@ -47,6 +47,7 @@ android {
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation(libs.browser)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation.compose)

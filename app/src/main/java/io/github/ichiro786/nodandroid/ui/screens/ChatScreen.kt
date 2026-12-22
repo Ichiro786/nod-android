@@ -51,6 +51,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openDiscovery: (String) -> Unit,
 ) {
+    var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
+    handoff?.let { HandoffViewer(it, repository) { handoff = null } }
     val list = rememberLazyListState()
     val haze = rememberHazeState()
     val audio = rememberNodAudio()
@@ -309,8 +311,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         }
                                     }
                                     if (card != null) Presentation(card, repository, links)
+                                    home.handoffs[message.id]?.takeIf { it == message.turnId && wireUuid.matches(it) }?.let { turn ->
+                                        Button({ handoff = turn }, enabled = home.online) { Text("Take control") }
+                                    }
                                     ChatAttachments(message.attachments, repository, audio, openFile)
-                                    if (text.isBlank() && card == null && message.answerChoices == null &&
+                                    if (text.isBlank() && card == null && message.id !in home.handoffs && message.answerChoices == null &&
                                         message.suggestions == null && message.attachments.isEmpty()) ChatNotice(unsupportedNotice)
                                     if (message.answerChoices != null) ChoicesCard(message, home, repository)
                                     val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
