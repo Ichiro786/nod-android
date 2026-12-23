@@ -119,10 +119,11 @@ internal fun workbookSheet(bytes: ByteArray): ArtifactSheet {
     }
     val path = parts.keys.single { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
     val root = xmlRoot(parts.getValue(path))
-    require(root.tagName == "worksheet")
+    require(root.localName == "worksheet" && root.namespaceURI in setOf(null,
+        "http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main"))
     val shared = parts["xl/sharedStrings.xml"]?.let { xmlRoot(it).elements("si") }.orEmpty()
     // Many cells can reference one large string. Decode it only once per workbook.
-    val strings = mutableMapOf<Int, String>()
+    val strings = mutableMapOf<Int, Pair<String, Boolean>>()
     val editable = parts.keys.all { it in setOf(path, "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
         "xl/styles.xml", "xl/sharedStrings.xml", "xl/_rels/workbook.xml.rels") ||
         it.startsWith("docProps/") || it.startsWith("xl/theme/") } &&
@@ -144,17 +145,14 @@ internal fun workbookSheet(bytes: ByteArray): ArtifactSheet {
         while (row.size < col - 1) row.add(SheetCell(""))
         val type = cell.getAttribute("t")
         val raw = cell.elements("v").singleOrNull()?.textContent.orEmpty()
-        val sharedIndex = if (type == "s") raw.toInt() else null
-        val source = sharedIndex?.let { shared[it] } ?: cell
-        fun text() = source.elements("t").joinToString("") { it.textContent }
-        val value = when {
-            sharedIndex != null -> strings.getOrPut(sharedIndex) { text() }
-            type == "inlineStr" -> text()
-            else -> raw
+        fun Element.stringValue() = elements("t").joinToString("") { it.textContent } to elements("r").isEmpty()
+        val (value, plain) = when (type) {
+            "s" -> raw.toInt().let { i -> strings.getOrPut(i) { shared[i].stringValue() } }
+            "inlineStr" -> cell.stringValue()
+            else -> raw to false
         }
         require(value.length <= 32767)
         val numeric = type in listOf("", "n") && raw.toDoubleOrNull()?.isFinite() == true
-        val plain = type in listOf("s", "inlineStr") && source.elements("r").isEmpty()
         row.add(if (!editable || (!plain && !numeric)) SheetCell(value) else SheetCell(value) { input ->
             require(input.length <= 32767 && input.none { it < ' ' && it !in "\t\n\r" })
             val replacement = cell.cloneNode(false) as Element
