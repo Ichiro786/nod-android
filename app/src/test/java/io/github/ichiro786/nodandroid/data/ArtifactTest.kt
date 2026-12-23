@@ -61,6 +61,17 @@ class ArtifactTest {
         assertTrue(runCatching { workbookSheet(book("<!DOCTYPE a>")) }.isFailure)
     }
 
+    @Test fun namespacedFormulasAreReadOnly() {
+        val sheet = workbookSheet(book("""<c r="A1"><x:f xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">1+1</x:f><v>2</v></c>"""))
+        assertNull(sheet.rows.single().single().edit)
+    }
+
+    @Test fun oversizedCellCannotExhaustPreviewMemory() {
+        val huge = "a".repeat(32768)
+        val bytes = book("""<c r="A1" t="inlineStr"><is><t>$huge</t></is></c>""")
+        assertTrue(runCatching { workbookSheet(bytes) }.isFailure)
+    }
+
     private fun book(cells: String): ByteArray {
         val bytes = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(bytes).use { zip ->

@@ -68,7 +68,7 @@ internal fun csvSheet(bytes: ByteArray, tabSeparated: Boolean): ArtifactSheet {
 }
 
 private fun Element.elements(tag: String): List<Element> {
-    val nodes = getElementsByTagName(tag)
+    val nodes = getElementsByTagNameNS("*", tag)
     return List(nodes.length) { nodes.item(it) as Element }
 }
 
@@ -121,11 +121,13 @@ internal fun workbookSheet(bytes: ByteArray): ArtifactSheet {
     val root = xmlRoot(parts.getValue(path))
     require(root.tagName == "worksheet")
     val shared = parts["xl/sharedStrings.xml"]?.let { xmlRoot(it).elements("si") }.orEmpty()
+    // Many cells can reference one large string. Decode it only once per workbook.
+    val strings = mutableMapOf<Int, String>()
     val editable = parts.keys.all { it in setOf(path, "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
         "xl/styles.xml", "xl/sharedStrings.xml", "xl/_rels/workbook.xml.rels") ||
         it.startsWith("docProps/") || it.startsWith("xl/theme/") } &&
         listOf("f", "conditionalFormatting", "dataValidations", "sheetProtection", "extLst", "mergeCells")
-            .none { root.getElementsByTagName(it).length > 0 }
+            .none { root.getElementsByTagNameNS("*", it).length > 0 }
     val rows = mutableListOf<MutableList<SheetCell>>()
     val address = Regex("([A-Z]{1,2})([1-9][0-9]{0,3})")
     var count = 0
@@ -142,11 +144,15 @@ internal fun workbookSheet(bytes: ByteArray): ArtifactSheet {
         while (row.size < col - 1) row.add(SheetCell(""))
         val type = cell.getAttribute("t")
         val raw = cell.elements("v").singleOrNull()?.textContent.orEmpty()
-        val source = if (type == "s") shared[raw.toInt()] else cell
-        val value = when (type) {
-            "s", "inlineStr" -> source.elements("t").joinToString("") { it.textContent }
+        val sharedIndex = if (type == "s") raw.toInt() else null
+        val source = sharedIndex?.let { shared[it] } ?: cell
+        fun text() = source.elements("t").joinToString("") { it.textContent }
+        val value = when {
+            sharedIndex != null -> strings.getOrPut(sharedIndex) { text() }
+            type == "inlineStr" -> text()
             else -> raw
         }
+        require(value.length <= 32767)
         val numeric = type in listOf("", "n") && raw.toDoubleOrNull()?.isFinite() == true
         val plain = type in listOf("s", "inlineStr") && source.elements("r").isEmpty()
         row.add(if (!editable || (!plain && !numeric)) SheetCell(value) else SheetCell(value) { input ->
