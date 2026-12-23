@@ -127,6 +127,7 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val attachments: List<Attachment> = emptyList(),
     val reaction: String? = null,
     val passed: Boolean = false,
+    val retryable: Boolean = false,
     val replyTo: ReplyReference? = null,
     val snippet: String? = null,
     val speakerBotId: String? = null,
@@ -228,6 +229,10 @@ private val channelTarget = Regex("""[#@]?[\w.-]+""")
     val caption get() = description?.trim()?.takeIf { it.isNotEmpty() && !it.equals(label.trim(), true) }
         ?.let { "${label.trim()}: $it" } ?: label.trim()
 }
+// src/shared/message-limits.ts and the command branch in src/server/app.ts.
+internal const val MessageTextLimit = 100_000
+internal fun String.clearsChat() = trim { it.isWhitespace() || it == '\uFEFF' }.equals("/clear", ignoreCase = true)
+
 internal data class Answer(val ids: List<String>, val text: String, val custom: Boolean)
 @Serializable internal data class Choices(val options: List<Option>, val multiple: Boolean) {
     fun answer(ids: List<String>, written: String): Answer? {
@@ -236,7 +241,9 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
         if (selected.size != ids.size || ids.size > 6 || (ids.isEmpty() && !custom)) return null
         if (!multiple && (ids.size > 1 || (custom && ids.isNotEmpty()))) return null
         val lines = selected.map { it.caption } + listOfNotNull(written.trim().takeIf { custom })
-        return Answer(selected.map { it.id }, lines.joinToString("\n"), custom)
+        val text = lines.joinToString("\n")
+        if (text.length > MessageTextLimit || (custom && text.clearsChat())) return null
+        return Answer(selected.map { it.id }, text, custom)
     }
 }
 
@@ -249,7 +256,7 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
-    val foreground get() = !background && taskId == null && runId == null
+    val foreground get() = !background && taskId == null && runId == null && scheduleId == null
 }
 
 // Turns this chat must not treat as its own: background, task and schedule-run activity, and non-owner sources.
@@ -304,13 +311,24 @@ internal data class Streams(
     fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
+@Serializable internal data class Delegation(val messageId: String, val name: String)
 @Serializable internal data class Task(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
     val steps: List<String> = emptyList(), val stepIndex: Int = 0, val botId: String? = null,
     val model: ModelSelection? = null, val scheduleModel: ModelSelection? = null, val work: String? = null,
     val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
+    val messageId: String? = null, val questionMessageId: String? = null, val finishMessageId: String? = null,
+    val delegation: Delegation? = null, val browserHandoff: Boolean = false,
 ) {
+    fun visibleIn(chat: String?) = botId == chat || (chat == null && delegation != null)
+
+    // src/web/pages/tasks.tsx routes only the original delegation message to main.
+    fun chatTarget(): Pair<String?, String>? {
+        val target = (if (status == "done") finishMessageId else questionMessageId) ?: messageId ?: return null
+        return (if (target == delegation?.messageId) null else botId) to target
+    }
+
     fun showsToday(day: LocalDate, zone: ZoneId): Boolean =
         status in setOf("needs_you", "working", "queued") || runCatching {
             Instant.parse(updatedAt).atZone(zone).toLocalDate() == day

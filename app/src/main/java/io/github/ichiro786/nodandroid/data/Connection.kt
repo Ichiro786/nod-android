@@ -244,7 +244,8 @@ internal class NodApi(val pair: Pairing) {
             chain.proceed(request)
         }.build()
 
-    private val events = EventSources.createFactory(client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build())
+    // app.ts sends keepalives every 15 seconds. Reconnect if a half-open socket goes silent.
+    private val events = EventSources.createFactory(client)
 
     private fun artifactRequest(id: String): Request.Builder {
         require(wireUuid.matches(id))

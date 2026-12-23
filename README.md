@@ -8,13 +8,18 @@ needs to stay online. This client targets Nod **v0.11.2** and Android 8.0 or new
 
 ## Features
 
-- Main chat with Markdown, live replies, history, reply, retry and Stop.
-- Approve or decline supported actions and answer single or multiple choice questions.
-  Payments, saved sign-ins, vault requests and ambiguous approvals stay on your computer.
-- Read-only tasks with details, schedules with last results and live activity.
-  Tap **Tasks → Scheduled → +** to start a scheduling request in Chat.
-- A six-pose avatar, a Tasks badge for pending requests and an offline retry banner.
-- System, light and dark themes, AMOLED black and Material You on Android 12+.
+- Main and bot chats with streaming Markdown, swipe to reply, long-press reactions,
+  ordered sends, retry, attachments, audio messages and offline read-aloud.
+- Pick a bot with @, review delegated tasks and jump to the question or result in chat.
+  Use **+ → Clear chat** in the main conversation to start fresh.
+- Approve supported actions, answer questions, and take control of the browser
+  when Nod requests it. Add logins through a biometric vault form. Finish payments
+  and sensitive or ambiguous actions on your computer.
+- Manage model connections and reasoning, apps, channels, tasks, schedules, memory,
+  skills and alert preferences. Review spending and pending decisions in Activity.
+- Preview artifacts and save new versions of supported CSV, TSV and XLSX sheets.
+- A six-pose avatar, floating navigation, system, light, dark and AMOLED themes,
+  and Material You on Android 12 or newer.
 
 Live updates use SSE. Optional background checks use Android JobScheduler. See [compatibility and release checks](docs/PARITY.md).
 

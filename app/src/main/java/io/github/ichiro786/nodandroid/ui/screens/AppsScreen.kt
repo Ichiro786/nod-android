@@ -47,6 +47,7 @@ internal fun AppsScreen(
     var proposal by rememberSaveable(proposedId) { mutableStateOf(proposedId) }
     var paste by rememberSaveable { mutableStateOf(false) }
     val signIn by library.signIn.collectAsStateWithLifecycle()
+    var paused by remember(signIn?.url) { mutableStateOf(false) }
     var disconnect by remember { mutableStateOf<NodIntegration?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var revocationWarning by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +97,7 @@ internal fun AppsScreen(
     val browseState = rememberLazyGridState()
     val resultsState = rememberLazyGridState()
     val grid = if (browsing) browseState else resultsState
+    LaunchedEffect(paused) { if (paused) grid.scrollToItem(0) }
     LaunchedEffect(browsing) { if (!browsing) resultsState.scrollToItem(0) }
     BackHandler(!browsing) {
         query = ""
@@ -124,6 +126,10 @@ internal fun AppsScreen(
                 WorkError(if (apps.error) "Couldn’t load your connected apps." else null) { apps.retry++ }
                 if (!connected) WorkError(if (catalog.error) "Couldn’t load the app catalog." else null) { catalog.retry++ }
                 WorkError(action.error)
+                if (paused && signIn != null) Panel {
+                    Text("Finish or cancel the current sign-in before connecting another app.")
+                    FilledTonalButton({ paused = false }) { Text("Resume app sign-in") }
+                }
                 notice?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
                 if (accounts == null && !apps.error || !connected && services == null && !catalog.error) {
                     WorkLoading()
@@ -133,7 +139,7 @@ internal fun AppsScreen(
             }
         }
         items(if (browsing) visible.take(6) else visible, key = { it.service.slug }) { group ->
-            AppTile(group, !action.busy) { manage = group.service.slug }
+            AppTile(group, !action.busy && signIn == null) { manage = group.service.slug }
         }
         if (browsing && visible.size > 6) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -148,7 +154,7 @@ internal fun AppsScreen(
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         railItems(entries, key = { it.service.slug }) { group ->
-                            AppTile(group, !action.busy, Modifier.width(132.dp)) { manage = group.service.slug }
+                            AppTile(group, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
                         }
                     }
                 }
@@ -156,8 +162,8 @@ internal fun AppsScreen(
         }
         if (query.isBlank() && category == null) item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ mcp = true }, Modifier.fillMaxWidth()) { Text("+  Add an MCP server") }
-                FilledTonalButton({ paste = true }, Modifier.fillMaxWidth()) { Text("Open an app setup link") }
+                OutlinedButton({ mcp = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("+  Add an MCP server") }
+                FilledTonalButton({ paste = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("Open an app setup link") }
                 Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() })
                 Text("One conversation everywhere. Questions go to wherever you wrote last.")
@@ -271,8 +277,8 @@ internal fun AppsScreen(
     proposal?.takeIf { signIn == null }?.let { id ->
         DiscoveryForm(library, id, { proposal = null }, ::complete) { handleLaunch(it, "App sign-in", true) }
     }
-    signIn?.let { attempt ->
-        AppSignInForm(library, attempt, { openModelLink(context, attempt.url) }, ::complete) {
+    signIn?.takeUnless { paused }?.let { attempt ->
+        AppSignInForm(library, attempt, { openModelLink(context, attempt.url) }, ::complete, pause = { manage = null; paused = true }) {
             library.clearSignIn()
             if (attempt.proposal == null) refresh++ else proposal = attempt.proposal
         }
@@ -441,7 +447,7 @@ private fun DiscoveryForm(
 
 @Composable
 private fun AppSignInForm(
-    library: LibraryRepository, attempt: AppSignIn, open: () -> Boolean, complete: () -> Unit, close: () -> Unit,
+    library: LibraryRepository, attempt: AppSignIn, open: () -> Boolean, complete: () -> Unit, pause: () -> Unit, close: () -> Unit,
 ) {
     val action = rememberWorkAction()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -473,7 +479,7 @@ private fun AppSignInForm(
             }
         }
     }
-    ConnectionForm(attempt.name, { if (!action.busy && !opened) close() }, secure = true) {
+    ConnectionForm(attempt.name, { if (!action.busy) pause() }, secure = true) {
         if (opened && !desktop && attempt.proposal == null && progress == SetupProgress.Waiting) FilledTonalButton({
             action.perform("Couldn’t return to desktop.") {
                 progress = library.returnToDesktop(attempt.url, hash)
@@ -499,6 +505,7 @@ private fun AppSignInForm(
                 if (!browserError) library.browserOpened(attempt.url)
             }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text(if (opened) "Reopen sign-in" else "Open sign-in") }
         }
+        if (progress != SetupProgress.Unavailable) TextButton(pause, enabled = !action.busy) { Text("Resume later") }
         if (progress == null || progress == SetupProgress.Confirming || opened && progress == SetupProgress.Waiting) WorkLoading()
         FilledTonalButton({
             if (progress == SetupProgress.Unavailable) close()

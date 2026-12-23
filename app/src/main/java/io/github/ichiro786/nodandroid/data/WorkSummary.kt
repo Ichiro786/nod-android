@@ -12,7 +12,7 @@ internal data class WorkSummary(
 
 internal fun Home.summary() = WorkSummary(
     botId,
-    tasks.take(100).map { Task(it.id, it.title, it.status, it.createdAt, it.updatedAt, botId = botId) },
+    tasks.take(100).map { Task(it.id, it.title, it.status, it.createdAt, it.updatedAt, botId = it.botId, delegation = it.delegation) },
     schedules.take(100).map { Schedule(it.id, it.title, it.enabled, it.nextRun, botId = botId, kind = it.kind) },
     listUpdated,
 )

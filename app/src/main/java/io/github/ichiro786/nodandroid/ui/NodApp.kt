@@ -49,6 +49,7 @@ import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.components.SettingsHeader
 import io.github.ichiro786.nodandroid.ui.screens.*
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -103,7 +104,9 @@ internal fun NodApp(
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
 ) {
-    val home by repository.home.collectAsStateWithLifecycle()
+    // The shell needs stream membership and turn identity, never each incoming token.
+    val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
+    val home by shell.collectAsStateWithLifecycle(repository.home.value.withoutReplyText())
     if (home.connection == Connection.Loading) return
     val pairLink by repository.pairLink.collectAsStateWithLifecycle()
     pairLink?.let { PairLinkPrompt(it, home, repository) }
@@ -118,7 +121,11 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.finishSetup() } }) }
+        key(models) {
+            ModelsScreen(models, modelState, onboarding = true,
+                onExit = { models.deferSetup { repository.finishSetup(defer = true) } },
+                onFinish = { models.finishSetup { repository.finishSetup() } })
+        }
         return
     }
     val nav = rememberNavController()
@@ -316,7 +323,7 @@ internal fun NodApp(
                     composable<NodRoute.TaskDetail> { detail ->
                         key(currentWork, home.botId) {
                             TaskDetailScreen(detail.toRoute<NodRoute.TaskDetail>().id, home, repository, currentWork,
-                                currentModels, currentModelState, padding, currentPrefill)
+                                currentModels, currentModelState, padding, currentPrefill) { switchTab(NodTab.Chat) }
                         }
                     }
                     composable<NodRoute.Activity> {

@@ -4,7 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -19,29 +25,39 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodSegments(labels: List<String>, selection: Int, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == selection
-            val inner = 7.dp
-            val start = if (index == 0) 28.dp else inner
-            val end = if (index == labels.lastIndex) 28.dp else inner
-            val shape = if (selected) CircleShape else RoundedCornerShape(start, end, end, start)
-            Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
-                    .background(if (selected) colors.primary else colors.surfaceContainerHigh)
-                    .selectable(selected, role = Role.Tab) { onSelect(index) }
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selected) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.onPrimary)
-                Text(
-                    label, color = if (selected) colors.onPrimary else colors.onSurface,
-                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                )
+    if (labels.isEmpty()) return
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val widest = labels.maxOf { measurer.measure(it, style, maxLines = 1).size.width }
+    val minimum = with(LocalDensity.current) { widest.toDp() } + 32.dp
+    val motion = MaterialTheme.motionScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 2.dp
+        val width = maxOf(minimum, (maxWidth - gap * labels.lastIndex) / labels.size)
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(gap)) {
+            labels.forEachIndexed { index, label ->
+                val selected = index == selection
+                val start by animateDpAsState(if (selected || index == 0) 28.dp else 6.dp,
+                    motion.fastSpatialSpec(), label = "Segment start")
+                val end by animateDpAsState(if (selected || index == labels.lastIndex) 28.dp else 6.dp,
+                    motion.fastSpatialSpec(), label = "Segment end")
+                Row(
+                    Modifier.width(width).heightIn(min = 48.dp).clip(RoundedCornerShape(start, end, end, start))
+                        .background(if (selected) colors.primary else colors.surfaceContainerHigh)
+                        .selectable(selected, role = Role.Tab) { onSelect(index) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
+                    Text(label, color = if (selected) colors.onPrimary else colors.onSurface,
+                        style = style, textAlign = TextAlign.Center, maxLines = 1)
+                }
             }
         }
     }

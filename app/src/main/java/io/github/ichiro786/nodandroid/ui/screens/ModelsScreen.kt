@@ -68,6 +68,7 @@ internal fun ModelsScreen(
     state: ModelsState,
     onboarding: Boolean,
     onExit: () -> Unit,
+    onFinish: () -> Unit = onExit,
 ) {
     var page by remember { mutableStateOf<ModelPage>(ModelPage.Overview) }
     var parents by remember { mutableStateOf(emptyList<ModelPage>()) }
@@ -96,7 +97,7 @@ internal fun ModelsScreen(
     fun back() {
         if (!enabled && state.setup != ModelSetup.Checking) return
         when {
-            signIn != null -> repository.cancelSignIn()
+            signIn != null -> onExit()
             page == ModelPage.Overview -> onExit()
             else -> {
                 repository.clearError()
@@ -178,7 +179,7 @@ internal fun ModelsScreen(
                                         state, repository, { openModelLink(context, it) },
                                         openCatalog = { navigate(ModelPage.Catalog) },
                                         chooseModel = { navigate(ModelPage.Pick(ModelTarget.Chat)) },
-                                        onExit = onExit,
+                                        onExit = onExit, onFinish = onFinish,
                                     )
                                 } else {
                                     ModelOverview(
@@ -468,6 +469,7 @@ private fun SignInForm(
         }
         state.error?.let { ModelError(it) }
     }
+    ModelHint("Go back to resume later in Models. Cancel ends this sign-in on your server.")
     FilledTonalButton(repository::cancelSignIn, enabled = enabled) { Text("Cancel sign-in") }
 }
 
@@ -479,6 +481,7 @@ private fun ModelOnboarding(
     openCatalog: () -> Unit,
     chooseModel: () -> Unit,
     onExit: () -> Unit,
+    onFinish: () -> Unit = onExit,
 ) {
     var mode by remember { mutableStateOf("key") }
     var provider by remember { mutableStateOf(modelProviders.first()) }
@@ -504,7 +507,7 @@ private fun ModelOnboarding(
         }
         if (configured) {
             ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, onClick = chooseModel)
-            ModelPrimary("Finish setup", enabled, onExit)
+            ModelPrimary("Finish setup", enabled, onFinish)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SetupOption("Sign in with ChatGPT", "Use your ChatGPT plan.", "chatgpt", mode, enabled, {

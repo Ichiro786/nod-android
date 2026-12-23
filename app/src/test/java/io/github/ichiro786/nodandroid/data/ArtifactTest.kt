@@ -61,11 +61,28 @@ class ArtifactTest {
         assertTrue(runCatching { workbookSheet(book("<!DOCTYPE a>")) }.isFailure)
     }
 
-    private fun book(cells: String): ByteArray {
+    @Test fun namespacedFormulasAreReadOnly() {
+        val sheet = workbookSheet(book("""<c r="A1"><x:f xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">1+1</x:f><v>2</v></c>"""))
+        assertNull(sheet.rows.single().single().edit)
+    }
+
+    @Test fun oversizedCellCannotExhaustPreviewMemory() {
+        val huge = "a".repeat(32768)
+        val bytes = book("""<c r="A1" t="inlineStr"><is><t>$huge</t></is></c>""")
+        assertTrue(runCatching { workbookSheet(bytes) }.isFailure)
+    }
+
+    @Test fun prefixedWorksheetsOpenAndKeepTheirValuesAfterAnEdit() {
+        val cell = workbookSheet(book("""<x:c r="A1"><x:v>1</x:v></x:c>""", "x:")).rows.single().single()
+        assertEquals("1", cell.value)
+        assertEquals("2", workbookSheet(cell.edit!!("2")).rows.single().single().value)
+    }
+
+    private fun book(cells: String, prefix: String = ""): ByteArray {
         val bytes = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(bytes).use { zip ->
             zip.putNextEntry(java.util.zip.ZipEntry("xl/worksheets/sheet1.xml"))
-            zip.write("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">$cells</row></sheetData></worksheet>""".toByteArray())
+            zip.write("""<${prefix}worksheet xmlns${if (prefix.isEmpty()) "" else ":x"}="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">$cells</row></sheetData></${prefix}worksheet>""".toByteArray())
             zip.closeEntry()
         }
         return bytes.toByteArray()

@@ -1,6 +1,8 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -41,7 +43,7 @@ internal fun EmojiSheet(recent: List<String>, close: () -> Unit, pick: (String) 
             LaunchedEffect(search) { grid.scrollToItem(0) }
             if (tones.isNotEmpty()) {
                 Text("Choose skin tone", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
-                FlowRow { tones.forEach { emoji -> IconButton({ pick(emoji) }) { Text(emoji) } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { tones.forEach { emoji -> IconButton({ pick(emoji) }) { Text(emoji) } } }
             } else if (search.isBlank() && recent.isNotEmpty()) {
                 Text("Recently used", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
                 FlowRow { recent.take(6).forEach { emoji -> IconButton({ pick(emoji) }) { Text(emoji) } } }
