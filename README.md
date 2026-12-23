@@ -6,10 +6,21 @@ The Nod name and logo belong to n8n. This project is independent of n8n.
 The app connects to your self-hosted Nod server. Your computer runs the agent and
 needs to stay online. This client targets Nod **v0.11.2** and Android 8.0 or newer.
 
+## 0.12.0 candidate
+
+The [recording audit](docs/AUDIT-0.12.md), [host source index](docs/HOST-0.11.2.md)
+and [phone checklist](docs/DEVICE-0.12.md) track this release. The compatibility
+target is a source pin. Live host and device verification are pending.
+
 ## Features
 
 - Main and bot chats with streaming Markdown, swipe to reply, long-press reactions,
-  ordered sends, retry, attachments, audio messages and offline read-aloud.
+  ordered sends, retry, camera and file attachments, audio messages and local read-aloud.
+- A single header status with stop and connection controls. Long-press an
+  ordinary message for grouped actions or hold a reaction for its participants.
+- Encrypted recent text history and unsent drafts for known chats. Review and
+  retry an offline message after reconnecting. Files, commands and code-like
+  text require a connection.
 - Pick a bot with @, review delegated tasks and jump to the question or result in chat.
   Use **+ → Clear chat** in the main conversation to start fresh.
 - Approve supported actions, answer questions, and take control of the browser
@@ -17,7 +28,7 @@ needs to stay online. This client targets Nod **v0.11.2** and Android 8.0 or new
   and sensitive or ambiguous actions on your computer.
 - Manage model connections and reasoning, apps, channels, tasks, schedules, memory,
   skills and alert preferences. Review spending and pending decisions in Activity.
-- Preview artifacts and save new versions of supported CSV, TSV and XLSX sheets.
+- Zoom image previews and save new versions of supported CSV, TSV and XLSX sheets.
 - A six-pose avatar, floating navigation, system, light, dark and AMOLED themes,
   and Material You on Android 12 or newer.
 
@@ -32,20 +43,17 @@ Live updates use SSE. Optional background checks use Android JobScheduler. See [
    and check that Nod opens from the phone.
 3. Tap **Start nodding** to scan a privately generated QR code. A valid scan
    starts connecting immediately. Tap **Connect to a Nod server** from Welcome
-   to go straight to the manual form. Paste a link in this format or enter the
-   HTTPS origin and token.
-
-   ```text
-   nodpair://v1?u=https%3A%2F%2Fnod.example.com&t=<NOD_AUTH_TOKEN>
-   ```
-
+   to go straight to the manual form. Paste the private pairing link from a trusted source or enter the
+   HTTPS origin and token in the separate fields. Check incoming link prompts
+   before accepting them.
 4. For pasted or manual details, check the address and tap **Connect**. The app verifies `/api/session` before
    storing the pairing encrypted with an Android Keystore key.
 
 The token and QR grant full owner access. Never share them or put them in screenshots.
-Use **Settings → Change server URL** only for a trusted new address of the same
-server. It sends your saved token to that address. **Disconnect** removes the
-local pairing. If the phone or token is lost, rotate the server token and pair again.
+Use **Settings → Server address** to enter a trusted new origin and a fresh
+token. A successful change or **Disconnect** clears saved chats and unsent drafts
+on the phone. Disconnect is local. Rotate the owner token on the server if a
+phone or credential is lost.
 
 ## Cloudflare Tunnel
 
@@ -64,15 +72,31 @@ Use JDK 17, SDK Platform 37.2 and Build Tools 36.0.0. Set `ANDROID_HOME` or
 configure `local.properties`.
 
 ```sh
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleDebugAndroidTest lintDebug assembleDebug
+./gradlew assembleRelease bundleRelease
 ```
 
 Install `app/build/outputs/apk/debug/app-debug.apk` for development.
-See [PR notes](PR-NOTES.md) for CI signing, compatibility and phone checks.
+Run `./gradlew connectedDebugAndroidTest` on a separate test device or emulator.
+The debug package uses a different certificate. Keep it off the phone used
+for upgrade testing. Release builds filter native libraries to arm64-v8a.
+Only the existing signing workflow produces the trusted APK and AAB when all
+four signing secrets are configured. Local unsigned outputs cannot be installed.
+See [release evidence](docs/PR-0.12.md) for verification status.
 
 ## Screenshots
 
-Phone screenshots will be added after device testing.
+These are Compose renders from Robolectric on simulated Android 15 with
+synthetic data. Device screenshots are pending. The renders omit system
+bars and the paired model control.
+
+<p>
+  <img width="230" src="docs/previews/chat-light.png" alt="Light chat with formatted reply">
+  <img width="230" src="docs/previews/chat-working.png" alt="Dark chat with a single Thinking and Stop control">
+  <img width="230" src="docs/previews/chat-drawer.png" alt="Sidebar with two bots and recent chats">
+</p>
+
+[Reaction menu](docs/previews/menu.png) · [Offline chat](docs/previews/chat-offline.png)
 
 Geist and Geist Mono (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font
 License 1.1. See [licenses](licenses/).

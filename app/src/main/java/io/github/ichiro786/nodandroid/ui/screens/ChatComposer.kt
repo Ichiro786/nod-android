@@ -13,6 +13,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Delete
+import androidx.core.content.FileProvider
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -133,8 +138,8 @@ internal fun ChatComposer(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) record() else error = "Allow microphone access in Android Settings to send voice messages."
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+    fun upload(uri: android.net.Uri, temporary: File? = null) {
+        scope.launch {
             progress = "Uploading…"
             error = null
             try {
@@ -144,8 +149,22 @@ internal fun ChatComposer(
                 error = if (e is HttpFailure && e.code == 413) e.explanation()
                     else "Upload failed. Check access and choose a file under 90 MiB."
             } finally {
+                temporary?.delete()
                 progress = null
             }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) upload(uri)
+    }
+    val cameraDirectory = File(context.cacheDir, "chat-camera")
+    var capture by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    fun photoUri(photo: File) = FileProvider.getUriForFile(context, "${context.packageName}.activity-export", photo)
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val photo = capture?.let { File(cameraDirectory, it) }
+        capture = null
+        if (photo != null) {
+            if (ok && photo.length() > 0) upload(photoUri(photo), photo) else photo.delete()
         }
     }
     fun sendVoice() {
@@ -208,20 +227,42 @@ internal fun ChatComposer(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().frosted(haze, MaterialTheme.shapes.extraLarge).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             if (recorder != null) {
                 Text("Recording · Send to transcribe and post", Modifier.weight(1f))
                 TextButton({ discard() }) { Text("Cancel") }
             } else {
-                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge),
+                Row(Modifier.weight(1f).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         FilledTonalIconButton({ attachMenu = true }, enabled = available, shape = CircleShape,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
                             Icon(Icons.Default.Add, "Attachments and chat options")
                         }
-                        DropdownMenu(attachMenu, { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("From this phone") }, enabled = attachment == null, onClick = {
+                        DropdownMenu(attachMenu, { attachMenu = false }, shape = MaterialTheme.shapes.large,
+                            containerColor = colors.surfaceContainerHigh) {
+                            DropdownMenuItem(text = { Text("Take a photo") }, enabled = attachment == null,
+                                leadingIcon = { Icon(Icons.Default.Create, null) }, onClick = {
+                                    attachMenu = false
+                                    try {
+                                        cameraDirectory.mkdirs()
+                                        val photo = File.createTempFile("photo-", ".jpg", cameraDirectory)
+                                        capture = photo.name
+                                        camera.launch(photoUri(photo))
+                                    } catch (_: Exception) {
+                                        capture?.let { File(cameraDirectory, it).delete() }
+                                        capture = null
+                                        error = "Camera unavailable. Choose a saved photo."
+                                    }
+                                })
+                            DropdownMenuItem(text = { Text("Photos") }, enabled = attachment == null,
+                                leadingIcon = { Icon(Icons.Default.Face, null) }, onClick = {
+                                    attachMenu = false
+                                    try { picker.launch(arrayOf("image/*")) }
+                                    catch (_: Exception) { error = "No photo picker available." }
+                                })
+                            DropdownMenuItem(text = { Text("Files") }, leadingIcon = { Icon(Icons.Default.List, null) }, enabled = attachment == null, onClick = {
                                 attachMenu = false
                                 try {
                                     picker.launch(arrayOf("*/*"))
@@ -238,7 +279,7 @@ internal fun ChatComposer(
                             })
                             if (home.botId == null && home.messages.isNotEmpty()) {
                                 HorizontalDivider()
-                                DropdownMenuItem({ Text("Clear chat") }, {
+                                DropdownMenuItem({ Text("Clear chat", color = colors.error) }, leadingIcon = { Icon(Icons.Default.Delete, null) }, onClick = {
                                     attachMenu = false
                                     confirmClear()
                                 })
@@ -264,6 +305,8 @@ internal fun ChatComposer(
                 else if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
                 else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
                 else if (home.refusesCode(draft.text)) error = codeRefusal
+                else if (!home.online && (attachment != null || draft.text.trimStart().startsWith("/") || paymentCodeLike(draft.text)))
+                    error = "Reconnect before sending files, commands or code-like text."
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
                         mentions = validMentions(draft.text, pins, home.bots))) {
                     pins = emptyList()
@@ -271,7 +314,7 @@ internal fun ChatComposer(
                     error = null
                     clear()
                 }
-            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
+            }, Modifier.size(48.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
                 enabled = if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
                 AnimatedContent(!showMic, label = "Record or send") { send -> ComposerIcon(send) }
             }

@@ -91,3 +91,18 @@ internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: 
         it.name.contains(term, ignoreCase = true) || (it.bot?.job ?: "Main chat").contains(term, ignoreCase = true)
     }.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
 }
+
+internal data class ChatPreview(val text: String, val time: String)
+
+internal fun Home.lastPreview(): ChatPreview? {
+    val last = messages.lastOrNull { it.id !in hidden && it.botId == botId } ?: return null
+    val label = when {
+        last.turnId in verification || last.computerOnly || last.unsupported -> "Open on computer"
+        last.pending -> "Needs your nod"
+        last.approval != null -> "Approval"
+        last.attachments.isNotEmpty() -> "Attachment"
+        last.presentation != null -> "Card"
+        else -> last.replyText.take(120).replace(Regex("\\s+"), " ").trim()
+    }
+    return ChatPreview(label, last.createdAt)
+}

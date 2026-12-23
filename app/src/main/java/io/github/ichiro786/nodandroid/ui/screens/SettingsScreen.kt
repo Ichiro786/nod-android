@@ -46,7 +46,8 @@ import io.github.ichiro786.nodandroid.data.TrustRepository
 import io.github.ichiro786.nodandroid.data.WorkRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
-import io.github.ichiro786.nodandroid.ui.components.pairedLine
+import io.github.ichiro786.nodandroid.ui.components.connectionMood
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
 import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.components.serverName
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
@@ -64,6 +65,7 @@ internal fun SettingsScreen(
     padding: PaddingValues,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
+    onAvatarChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     modelSummary: String?,
     onOpenModels: () -> Unit,
@@ -100,7 +102,8 @@ internal fun SettingsScreen(
     val phone = workRead(companion, home.online) { companion.preferences() }
     val speech = workRead(companion, home.online) { companion.speech() }
     val memory = workRead(trust, home.online) { trust.memory() }
-    val vault = workRead(trust, home.online) { trust.vault() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     val rules = workRead(trust, home.online) { trust.preferences() }
     val spend = workRead(work, home.online) { work.trust() }
     val apps = workRead(library, home.online) { library.apps() }
@@ -115,22 +118,25 @@ internal fun SettingsScreen(
         SettingsBlock.entries.forEach { block ->
             item(key = block.name) {
                 when (block) {
-                    SettingsBlock.Header -> Row(
-                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    SettingsBlock.Header -> Surface(
+                        shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer,
                     ) {
-                        Box(
-                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
-                                color = colors.onSecondaryContainer)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Nod", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                            Text(pairedLine(home.origin, home.connection),
-                                color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            NodAvatar(home.state, Modifier.size(54.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("My Nod", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(Modifier.size(9.dp).background(if (home.online) colors.primary else colors.error,
+                                        androidx.compose.foundation.shape.CircleShape))
+                                    Text("Server · ${connectionMood(home.connection)}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                            if (!home.online) IconButton(repository::retry, enabled = !home.refreshing) {
+                                Icon(Icons.Outlined.Refresh, "Retry connection")
+                            }
                         }
                     }
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
@@ -151,7 +157,7 @@ internal fun SettingsScreen(
                         SettingsRow("Memory", memory.value?.let(::memorySummary) ?: "What Nod remembers about you",
                             Icons.Outlined.Create) { onOpenTrust(TrustSegment.Memory) }
                         SettingsDivider()
-                        SettingsRow("Vault", vault.value?.let(::vaultSummary) ?: "Saved logins and cards",
+                        SettingsRow("Vault", "Unlock logins and cards with biometrics",
                             Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
                     }
                     SettingsBlock.Phone -> SettingsGroup("This phone") {
@@ -168,6 +174,9 @@ internal fun SettingsScreen(
                         )
                         SettingsDivider()
                         SettingsRow("Theme", appearance.themeMode.name, Icons.Outlined.Refresh) { choosingTheme = true }
+                        SettingsDivider()
+                        SwitchRow("Animate avatar", "Follows Android’s motion setting when enabled",
+                            appearance.animateAvatar, onAvatarChange, icon = Icons.Outlined.Face)
                         SettingsDivider()
                         SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
                     }
@@ -190,7 +199,7 @@ internal fun SettingsScreen(
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
                     SettingsBlock.Server -> SettingsGroup("Server") {
-                        SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
+                        SettingsRow("Server address", "Check or change your connection", Icons.Outlined.Home, {
                             repository.clearPairErrors()
                             editing = true
                         }.takeIf { !home.pairing })
@@ -198,7 +207,9 @@ internal fun SettingsScreen(
                         SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
                             { disconnecting = true }.takeIf { !home.pairing }, danger = true)
                     }
-                    SettingsBlock.Feedback -> SettingsGroup(null) {
+                    SettingsBlock.Feedback -> SettingsGroup("About") {
+                        SettingsRow("Nod for Android", "Version $version · Host target 0.11.2", Icons.Outlined.Info)
+                        SettingsDivider()
                         SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
                     }
                 }
@@ -212,7 +223,7 @@ internal fun SettingsScreen(
     if (disconnecting) {
         TrustConfirm(
             "Disconnect from ${serverName(home.origin) ?: "this server"}?",
-            "This phone forgets the server address and token. You’ll need to pair again to use Nod here.",
+            "This removes the pairing, saved chats and unsent drafts on this phone. The server token stays active until you rotate it.",
             "Disconnect", { disconnecting = false },
         ) {
             disconnecting = false
@@ -280,11 +291,8 @@ private fun SettingsRowLayout(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(22.dp), tint = when {
-                danger -> colors.error
-                static -> colors.outline
-                else -> colors.onSurfaceVariant
-            })
+            if (danger) Icon(icon, null, Modifier.size(40.dp).padding(8.dp), tint = colors.error)
+            else WorkBadge(icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = when {
                     danger -> colors.error
@@ -319,7 +327,7 @@ internal fun SwitchRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (icon != null) WorkBadge(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -345,7 +353,7 @@ internal fun AddressDialog(home: Home, repository: NodRepository, dismiss: () ->
                     token = ""
                     repository.clearPairErrors()
                 }
-                Text("Enter the token for the new server. Your current pairing stays until the check passes.")
+                Text("Enter the new token. Switching clears this phone’s saved chats and unsent drafts once the check passes.")
                 OutlinedTextField(token, { token = it; repository.clearPairErrors() },
                     enabled = !home.pairing, singleLine = true, label = { Text("Server token") },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())

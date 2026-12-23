@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items as railItems
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,7 +140,7 @@ internal fun AppsScreen(
             }
         }
         items(if (browsing) visible.take(6) else visible, key = { it.service.slug }) { group ->
-            AppTile(group, !action.busy && signIn == null) { manage = group.service.slug }
+            AppTile(library, group, !action.busy && signIn == null) { manage = group.service.slug }
         }
         if (browsing && visible.size > 6) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -154,7 +155,7 @@ internal fun AppsScreen(
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         railItems(entries, key = { it.service.slug }) { group ->
-                            AppTile(group, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
+                            AppTile(library, group, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
                         }
                     }
                 }
@@ -192,10 +193,9 @@ internal fun AppsScreen(
         ConnectionForm(selected.service.name, { if (!action.busy) manage = null }) {
             selected.service.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
             WorkError(action.error)
-            selected.accounts.forEach { account ->
+            selected.accounts.forEachIndexed { index, account ->
                 Panel {
-                    val identity = listOfNotNull(account.accountName, account.accountEmail).distinct().joinToString(" · ")
-                    Text(identity.ifBlank { account.name }, style = MaterialTheme.typography.titleMedium)
+                    Text(account.accountLabel(index), style = MaterialTheme.typography.titleMedium)
                     Text(when {
                         account.disconnectPending -> "Removal pending"
                         account.connected -> "Connected"
@@ -224,7 +224,7 @@ internal fun AppsScreen(
     }
     disconnect?.let { account ->
         ConnectionForm("Disconnect account?", { if (!action.busy) disconnect = null }) {
-            Text(account.accountEmail ?: account.accountName ?: account.name)
+            Text(account.accountLabel(selected?.accounts?.indexOf(account)?.coerceAtLeast(0) ?: 0))
             WorkError(action.error)
             Button({
                 action.perform("Couldn’t disconnect this account.") {
@@ -286,7 +286,7 @@ internal fun AppsScreen(
 }
 
 @Composable
-private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
+private fun AppTile(library: LibraryRepository, group: IntegrationGroup, enabled: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
     val healthy = group.accounts.count { it.connected }
     val label = when {
         healthy > 1 -> "$healthy connected"
@@ -299,7 +299,11 @@ private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifie
     Surface(onClick = open, enabled = enabled, modifier = modifier,
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.heightIn(min = 116.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server")
+            val service = group.service
+            val image = if (service.iconPath() != null)
+                workRead(library to service, Unit) { library.logo(service) }.value else null
+            if (image != null) androidx.compose.foundation.Image(image.asImageBitmap(), null, Modifier.size(40.dp))
+            else AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server")
             Text(group.service.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             StatusPill(label, warning = label == "Reconnect")
         }

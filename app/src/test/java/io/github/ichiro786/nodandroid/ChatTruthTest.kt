@@ -25,12 +25,13 @@ class ChatTruthTest {
         assertEquals(replies[3], streamed.active.values.single().text)
     }
 
-    @Test fun serverModelFailureShowsVerbatimIncludingTheApiKeyMention() {
+    @Test fun serverModelFailureOffersAccountRecoveryWithoutEcho() {
         val failure = "I couldn't finish this. Incorrect API key provided: sk-…abcd. You can find your API key in your account.\n\n" +
             "[Change the model or check its connection in Settings → Models](/settings/models)."
         val message = Message("f", "assistant", failure, turnId = "t", streamId = "model-failure:t")
         assertEquals(ChatRow.Reply, message.row)
-        assertEquals(failure, message.replyText)
+        assertEquals(ReplyIssue.Account.title, message.replyText)
+        assertFalse(message.replyText.contains("API key"))
 
         // A failed owner turn with no reply message surfaces the turn's own error text.
         val failed = Turn("t", "failed", error = "Model request failed: invalid API key", createdAt = "2026-12-15T10:00:00Z")

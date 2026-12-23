@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import org.junit.Assert.*
 import org.junit.Test
+import io.github.ichiro786.nodandroid.data.*
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
@@ -14,7 +15,7 @@ class ChatSurfacesTest {
         assertEquals(ApprovalReceipt("Expired", ReceiptKind.Expired), approvalReceipt("expired", null))
         assertEquals(ApprovalReceipt("Answered · Yes", ReceiptKind.Answered), approvalReceipt("pending", "Yes"))
         assertTrue(approvalReceipt("uncertain", "Send")!!.label.contains("Check"))
-        assertTrue(approvalReceipt("expired", null, "Service unavailable")!!.label.contains("Service unavailable"))
+        assertFalse(approvalReceipt("expired", null, "Service unavailable")!!.label.contains("Service unavailable"))
         assertFalse(approvalReceipt("uncertain", null, "Bearer abc")!!.label.contains("abc"))
         // Unknown states are finished on the computer, never approved from the phone.
         assertEquals(ApprovalReceipt(desktop, ReceiptKind.Computer), approvalReceipt("needs_code", null))
@@ -32,12 +33,12 @@ class ChatSurfacesTest {
         assertEquals("Open this on your computer", unsupportedNotice.title)
     }
 
-    @Test fun failedTurnNoticeKeepsTheServerErrorVerbatim() {
-        val error = "Model request failed: invalid API key"
-        assertEquals(error, failedTurnNotice(error).reason)
-        assertEquals("Nod couldn’t finish this request", failedTurnNotice(error).title)
-        assertNull(failedTurnNotice(" ").reason)
-        assertNull(failedTurnNotice(null).reason)
+    @Test fun failedTurnsOnlyUseLocalGuidance() {
+        val issue = replyIssue("Model request failed with an invalid API key")
+        assertEquals(ReplyIssue.Account, issue)
+        assertTrue(issue.models)
+        assertEquals(ReplyIssue.Other, replyIssue(null))
+        assertEquals(ReplyIssue.Limit, replyIssue("Usage limit reached"))
     }
 
     @Test fun messageTimeShowsTheTimeTodayAndTheDayOtherwise() {

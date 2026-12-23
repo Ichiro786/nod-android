@@ -349,7 +349,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
                     Text(entry.title, style = MaterialTheme.typography.titleMedium)
                     Caption(listOfNotNull(local(entry.at), entry.source.statusLabel(), entry.costUsd?.let(::dollars),
                         entry.pricing?.statusLabel()).joinToString(" · "))
-                    entry.error?.let { Text(it) }
+                    entry.error?.let { Text(io.github.ichiro786.nodandroid.data.replyIssue(it).title) }
                     entry.actions.forEach { action ->
                         Text(listOfNotNull(action.label, action.target).joinToString(" · "))
                         action.because?.let { Caption(reasonText(it, "", home)) }

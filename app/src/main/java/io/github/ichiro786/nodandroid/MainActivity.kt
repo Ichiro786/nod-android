@@ -77,6 +77,7 @@ class MainActivity : FragmentActivity() {
                     appearance = appearance,
                     onThemeModeChange = { mode -> saveAppearance { repository.setThemeMode(mode) } },
                     onAmoledChange = { enabled -> saveAppearance { repository.setAmoled(enabled) } },
+                    onAvatarChange = { enabled -> saveAppearance { repository.setAnimateAvatar(enabled) } },
                     onDynamicColorChange = { enabled -> saveAppearance { repository.setDynamicColor(enabled) } },
                 )
             }

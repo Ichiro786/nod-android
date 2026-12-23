@@ -69,33 +69,33 @@ class NodMotionTest {
     }
 
     @Test fun headerClearanceIsFixed() {
-        assertEquals(86.dp, headerClearance(settingsChrome = false))
+        assertEquals(76.dp, headerClearance(settingsChrome = false))
         assertEquals(68.dp, headerClearance(settingsChrome = true))
-        assertEquals(84.dp, navClearance(pillNav = true))
+        assertEquals(72.dp, navClearance(pillNav = true))
         assertEquals(16.dp, navClearance(pillNav = false))
     }
 
     @Test fun contentSitsOnTheKeyboardOnlyWhenItIsTaller() {
-        assertEquals(108.dp, contentBottom(bars = 24.dp, chrome = 84.dp, ime = 0.dp))
-        assertEquals(108.dp, contentBottom(bars = 24.dp, chrome = 84.dp, ime = 60.dp))
-        assertEquals(320.dp, contentBottom(bars = 24.dp, chrome = 84.dp, ime = 320.dp))
+        assertEquals(96.dp, contentBottom(bars = 24.dp, chrome = 72.dp, ime = 0.dp))
+        assertEquals(96.dp, contentBottom(bars = 24.dp, chrome = 72.dp, ime = 60.dp))
+        assertEquals(320.dp, contentBottom(bars = 24.dp, chrome = 72.dp, ime = 320.dp))
     }
 
     @Test fun chromePaddingAddsChromeToBarsAndFollowsTheKeyboard() {
         val bars = PaddingValues(start = 4.dp, top = 30.dp, end = 6.dp, bottom = 24.dp)
-        val closed = ChromePadding(bars, PaddingValues(0.dp), top = 86.dp, bottom = 84.dp, side = 16.dp)
+        val closed = ChromePadding(bars, PaddingValues(0.dp), top = 76.dp, bottom = 72.dp, side = 16.dp)
         assertEquals(20.dp, closed.calculateLeftPadding(LayoutDirection.Ltr))
         assertEquals(22.dp, closed.calculateRightPadding(LayoutDirection.Ltr))
-        assertEquals(116.dp, closed.calculateTopPadding())
-        assertEquals(108.dp, closed.calculateBottomPadding())
+        assertEquals(106.dp, closed.calculateTopPadding())
+        assertEquals(96.dp, closed.calculateBottomPadding())
 
         val open = closed.copy(ime = PaddingValues(bottom = 300.dp))
-        assertEquals(116.dp, open.calculateTopPadding())
+        assertEquals(106.dp, open.calculateTopPadding())
         assertEquals(300.dp, open.calculateBottomPadding())
     }
 
     @Test fun belowPaddingReplacesOnlyTheTop() {
-        val base = ChromePadding(PaddingValues(bottom = 24.dp), PaddingValues(bottom = 300.dp), 86.dp, 84.dp, 16.dp)
+        val base = ChromePadding(PaddingValues(bottom = 24.dp), PaddingValues(bottom = 300.dp), 76.dp, 72.dp, 16.dp)
         val body = BelowPadding(base, top = 12.dp)
         assertEquals(12.dp, body.calculateTopPadding())
         assertEquals(300.dp, body.calculateBottomPadding())

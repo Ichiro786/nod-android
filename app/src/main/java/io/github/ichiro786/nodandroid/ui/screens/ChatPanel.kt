@@ -188,7 +188,7 @@ private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String
                 }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(message.dateLabel().orEmpty(), style = MaterialTheme.typography.labelMedium)
-                        Text(message.snippet?.ifBlank { message.text } ?: message.text)
+                        Text(message.issue?.title ?: message.snippet?.ifBlank { message.replyText } ?: message.replyText)
                     }
                 }
             }

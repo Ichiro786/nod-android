@@ -1,176 +1,84 @@
 package io.github.ichiro786.nodandroid.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import io.github.ichiro786.nodandroid.data.NodState
+import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.screens.ChatTimeline
+import io.github.ichiro786.nodandroid.ui.screens.WorkSheet
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun FloatingHeader(
-    hazeState: HazeState,
-    state: NodState,
-    step: String,
-    onMenu: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
+    hazeState: HazeState, home: Home, onMenu: () -> Unit, onOpenSettings: () -> Unit,
+    onStop: () -> Unit, retry: () -> Unit, address: () -> Unit,
+    modifier: Modifier = Modifier, onBack: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(colors.background, Color.Transparent)))
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(52.dp)
-                    .frosted(hazeState, CircleShape)
-                    .clickable(role = Role.Button, onClick = onBack ?: onMenu),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (onBack == null) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (onBack == null) "Open menu" else "Back",
-                    tint = colors.onSurface,
-                )
+    var details by remember(home.botId, home.online, home.working) { mutableStateOf(false) }
+    val status = when {
+        home.connection == Connection.Checking -> "Connecting…"
+        home.connection == Connection.Unauthorized -> "Pair again"
+        !home.online -> "Offline"
+        home.stoppable -> home.step
+        home.sending -> "Sending…"
+        else -> null
+    }
+    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+        WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 608.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onBack ?: onMenu, Modifier.size(48.dp).frosted(hazeState, CircleShape)) {
+                Icon(if (onBack == null) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
+                    if (onBack == null) "Open menu" else "Back")
             }
-            Box(
-                modifier = Modifier
-                    .size(68.dp)
-                    .frosted(hazeState, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                NodAvatar(state)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(52.dp)
-                    .frosted(hazeState, CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .semantics { contentDescription = "Open Settings" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier.size(34.dp)
-                        .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Person, null, tint = colors.onSecondaryContainer)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
+                    .frosted(hazeState, CircleShape).height(56.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f, fill = false).height(48.dp)
+                        .then(if (status == null) Modifier else Modifier.clickable(role = Role.Button,
+                            onClickLabel = if (home.online) "Show activity" else "Connection options") { details = true }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        NodAvatar(home.state, Modifier.size(if (status == null) 48.dp else 36.dp))
+                        if (status != null) Text(status, Modifier.padding(horizontal = 6.dp),
+                            style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (home.stoppable) IconButton(onStop, Modifier.size(48.dp), enabled = "stop" !in home.submitting) {
+                        Icon(Icons.Default.Close, "Stop reply", tint = colors.error)
+                    }
                 }
             }
-        }
-
-        AnimatedVisibility(
-            visible = state == NodState.Working || state == NodState.Thinking,
-            enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
-                fadeIn(animationSpec = motion.fastEffectsSpec()),
-            exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
-                fadeOut(animationSpec = motion.fastEffectsSpec()),
-        ) {
-            Row(
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .heightIn(min = 32.dp)
-                    .frosted(hazeState, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BouncingDots(colors.primary)
-                Text(
-                    text = step,
-                    color = colors.onSurface,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            IconButton(onOpenSettings, Modifier.size(48.dp).frosted(hazeState, CircleShape)) {
+                Icon(Icons.Default.Person, "Open Settings", tint = colors.primary)
             }
         }
     }
-}
-
-@Composable
-private fun BouncingDots(color: Color) {
-    val animation = rememberInfiniteTransition(label = "Working dots")
-    val offsets = List(3) { index ->
-        animation.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 850
-                    1f at 180
-                    0f at 380
-                },
-                initialStartOffset = StartOffset(index * 110),
-            ),
-            label = "Dot ${index + 1}",
-        )
-    }
-    Canvas(Modifier.size(width = 23.dp, height = 14.dp)) {
-        offsets.forEachIndexed { index, offset ->
-            drawCircle(
-                color = color,
-                radius = 2.dp.toPx(),
-                center = Offset((3.dp + 8.dp * index).toPx(), center.y - 4.dp.toPx() * offset.value),
-            )
+    if (details && status != null) WorkSheet(if (home.online) "Chat activity" else "Your server", { details = false }) {
+        if (home.online) {
+            if (home.current.isEmpty()) Text(status) else ChatTimeline(home)
+        } else {
+            Text(home.error ?: "Checking your connection to Nod…")
+            if (home.refreshing || home.connection == Connection.Checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(retry, enabled = !home.refreshing) { Text("Retry") }
+                TextButton({ details = false; address() }) { Text("Change server") }
+                TextButton({ details = false; onOpenSettings() }) { Text("Settings") }
+            }
         }
+        Spacer(Modifier.height(20.dp))
     }
 }

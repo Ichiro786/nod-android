@@ -2,6 +2,7 @@
 
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.theme.nodBackdrop
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -137,7 +138,7 @@ internal fun ModelsScreen(
     }
 
     val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
-    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+    Surface(Modifier.fillMaxSize().nodBackdrop(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = colors.onBackground) {
         Box {
             Box(Modifier.fillMaxSize().then(source).safeDrawingPadding().imePadding()
                 .padding(top = if (onboarding) 74.dp else 66.dp),

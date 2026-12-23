@@ -35,10 +35,10 @@ private val LightPink = lightColorScheme(
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFFD9E2),
     onSecondaryContainer = Color(0xFF3B0A1E),
-    tertiary = Color(0xFF006A6F),
+    tertiary = Color(0xFF754D75),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFA6EEF2),
-    onTertiaryContainer = Color(0xFF002022),
+    tertiaryContainer = Color(0xFFFFD6F9),
+    onTertiaryContainer = Color(0xFF310832),
     error = Color(0xFFBA1A1A),
     onError = Color.White,
     onErrorContainer = Color(0xFF410002),
@@ -72,29 +72,29 @@ private val DarkPink = darkColorScheme(
     onSecondary = Color(0xFF422A33),
     secondaryContainer = Color(0xFF5B3F49),
     onSecondaryContainer = Color(0xFFFFD9E2),
-    tertiary = Color(0xFF85D4D9),
-    onTertiary = Color(0xFF003739),
-    tertiaryContainer = Color(0xFF004F53),
-    onTertiaryContainer = Color(0xFFA6EEF2),
+    tertiary = Color(0xFFEBBAE9),
+    onTertiary = Color(0xFF452044),
+    tertiaryContainer = Color(0xFF5D365C),
+    onTertiaryContainer = Color(0xFFFFD6F9),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     onErrorContainer = Color(0xFFFFDAD6),
     errorContainer = Color(0xFF93000A),
-    background = Color(0xFF171214),
+    background = Color(0xFF130F15),
     onBackground = Color(0xFFEFDFE2),
-    surface = Color(0xFF171214),
+    surface = Color(0xFF130F15),
     onSurface = Color(0xFFEFDFE2),
     surfaceVariant = Color(0xFF534347),
     onSurfaceVariant = Color(0xFFD8C1C6),
     outline = Color(0xFFA08B91),
     outlineVariant = Color(0xFF534347),
-    surfaceDim = Color(0xFF171214),
+    surfaceDim = Color(0xFF130F15),
     surfaceBright = Color(0xFF3E3437),
     surfaceContainerLowest = Color(0xFF120D0F),
-    surfaceContainerLow = Color(0xFF21191C),
-    surfaceContainer = Color(0xFF241C1F),
-    surfaceContainerHigh = Color(0xFF302629),
-    surfaceContainerHighest = Color(0xFF3B3034),
+    surfaceContainerLow = Color(0xFF231B24),
+    surfaceContainer = Color(0xFF2A202A),
+    surfaceContainerHigh = Color(0xFF382A35),
+    surfaceContainerHighest = Color(0xFF483541),
     inverseSurface = Color(0xFFEFDFE2),
     inverseOnSurface = Color(0xFF382D31),
     inversePrimary = Color(0xFF8E3B57),
@@ -107,6 +107,7 @@ internal val NodMono = TextStyle(
     fontSize = 13.sp,
     lineHeight = 19.sp,
 )
+internal val LocalAvatarMotion = staticCompositionLocalOf { true }
 internal val NodSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -136,7 +137,7 @@ internal fun NodTheme(appearance: Appearance, dark: Boolean, content: @Composabl
         base
     }
 
-    CompositionLocalProvider(LocalNodDarkTheme provides dark) {
+    CompositionLocalProvider(LocalNodDarkTheme provides dark, LocalAvatarMotion provides appearance.animateAvatar) {
         MaterialExpressiveTheme(
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
@@ -147,7 +148,7 @@ internal fun NodTheme(appearance: Appearance, dark: Boolean, content: @Composabl
                 large = RoundedCornerShape(24.dp),
                 extraLarge = RoundedCornerShape(28.dp),
             ),
-            typography = nodTypography(),
+            typography = androidx.compose.runtime.remember { nodTypography() },
             content = content,
         )
     }

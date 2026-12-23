@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.transform
 
 /** How often a streaming reply re-renders its Markdown. */
-internal const val StreamRenderMs = 100L
+internal const val StreamRenderMs = 32L
 
 /**
  * Passes the first value at once, then at most one value per [periodMs]: the newest one, so the last value is
@@ -44,4 +44,13 @@ internal fun chatEntries(messages: List<Message>, streams: Streams): List<ChatEn
         else ChatEntry(key, Message(key, "assistant", stream.text, turnId = stream.turn, streamId = id), streaming = true)
     }
     return live + rows
+}
+
+/** Reveal a burst over a few frames. Replacements and large backlogs catch up immediately. */
+internal fun revealNext(shown: String, target: String): String {
+    val pending = target.length - shown.length
+    if (pending !in 2..160 || !target.startsWith(shown)) return target
+    var end = shown.length + (pending + 2) / 3
+    if (target[end].isLowSurrogate()) end++
+    return target.substring(0, end)
 }

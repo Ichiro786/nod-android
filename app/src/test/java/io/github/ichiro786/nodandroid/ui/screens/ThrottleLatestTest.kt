@@ -38,7 +38,23 @@ class ThrottleLatestTest {
         assertEquals(shown.sorted().distinct(), shown)
     }
 
-    @Test fun renderPeriodIsAboutATenthOfASecond() {
-        assertEquals(100L, StreamRenderMs)
+    @Test fun renderPeriodCoalescesTwoNetworkFrames() {
+        assertEquals(32L, StreamRenderMs)
+    }
+
+    @Test fun frameRevealNeverRewindsOrSplitsASurrogate() {
+        val target = "a🌿 in bloom"
+        var shown = "a"
+        repeat(12) {
+            val next = revealNext(shown, target)
+            assertTrue(next.startsWith(shown))
+            assertTrue(target.startsWith(next))
+            assertTrue(!next.last().isHighSurrogate())
+            shown = next
+        }
+        assertEquals(target, shown)
+        assertEquals("x🌿", revealNext("x", "x🌿"))
+        assertEquals("revised", revealNext("old", "revised"))
+        assertEquals("x".repeat(300), revealNext("", "x".repeat(300)))
     }
 }

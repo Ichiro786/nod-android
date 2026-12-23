@@ -22,7 +22,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.2 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew testDebugUnitTest
+      - run: ./gradlew testDebugUnitTest assembleDebugAndroidTest lintDebug
       - name: Build signed release
         id: release
         env:
@@ -42,6 +42,19 @@ jobs:
           printf '%s' "$NOD_KEYSTORE_BASE64" | base64 --decode > "$NOD_KEYSTORE_PATH"
           unset NOD_KEYSTORE_BASE64
           ./gradlew --no-daemon assembleRelease bundleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          jarsigner -verify "$bundle"
+          {
+            echo "## Signed Android release"
+            echo "Run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo '~~~'
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -E '^(package|native-code):'
+            stat -c '%n %s bytes' "$apk" "$bundle"
+            sha256sum "$apk" "$bundle"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - if: steps.release.outputs.signed == 'true'
         uses: actions/upload-artifact@v6

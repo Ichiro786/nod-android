@@ -50,3 +50,16 @@ internal fun quickReactions(current: String?, history: List<String>): List<Strin
     val frequent = counts.keys.sortedByDescending { counts[it] }
     return (listOfNotNull(current) + frequent + listOf("👍", "❤️", "😂", "👎")).distinct().take(4)
 }
+
+// Boundaries in the bundled fully-qualified Unicode 15.1 asset, after folding tone variants.
+internal fun emojiSections(groups: Map<String, List<String>>): Map<String, Map<String, List<String>>> {
+    val starts = mapOf("😀" to "Faces", "👋" to "People", "🐵" to "Nature", "🍇" to "Food",
+        "🌍" to "Travel", "🎃" to "Activities", "👓" to "Objects", "🏧" to "Symbols", "🏁" to "Flags")
+    val result = linkedMapOf<String, MutableMap<String, List<String>>>()
+    var category = "Faces"
+    groups.forEach { (name, variants) ->
+        category = starts[variants.firstOrNull()] ?: category
+        result.getOrPut(category) { linkedMapOf() }[name] = variants
+    }
+    return result
+}

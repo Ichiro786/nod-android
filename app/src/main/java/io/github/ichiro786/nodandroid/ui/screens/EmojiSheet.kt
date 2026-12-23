@@ -29,18 +29,27 @@ internal fun EmojiSheet(recent: List<String>, close: () -> Unit, pick: (String) 
         }
     }
     var search by remember { mutableStateOf("") }
+    val sections = remember(groups) { emojiSections(groups.orEmpty()) }
+    var section by remember { mutableStateOf("All") }
     var tones by remember { mutableStateOf(emptyList<String>()) }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding()) {
             OutlinedTextField(search, { search = it; tones = emptyList() }, Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("Search emoji") }, shape = MaterialTheme.shapes.extraLarge)
-            val matches = remember(groups, search) {
-                groups.orEmpty().filter { (name, variants) ->
+            if (search.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOf("All") + sections.keys).forEach { name ->
+                    FilterChip(section == name, { section = name; tones = emptyList() }, label = { Text(name) })
+                }
+            }
+            val matches = remember(groups, search, section) {
+                val options = if (search.isBlank() && section != "All") sections[section] else groups
+                options.orEmpty().filter { (name, variants) ->
                     name.contains(search.trim(), ignoreCase = true) || search in variants
                 }.entries.toList()
             }
             val grid = rememberLazyGridState()
-            LaunchedEffect(search) { grid.scrollToItem(0) }
+            LaunchedEffect(search, section) { grid.scrollToItem(0) }
             if (tones.isNotEmpty()) {
                 Text("Choose skin tone", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState())) { tones.forEach { emoji -> IconButton({ pick(emoji) }) { Text(emoji) } } }

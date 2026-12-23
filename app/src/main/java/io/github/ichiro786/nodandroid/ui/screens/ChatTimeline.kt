@@ -21,27 +21,12 @@ import io.github.ichiro786.nodandroid.data.chatTimeline
 internal fun ChatTimeline(home: Home) {
     if (home.current.isEmpty()) return
     val steps = remember(home.current) { home.chatTimeline() }
-    var expanded by remember(home.current.first().turnId) { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = MaterialTheme.shapes.extraLarge,
-        color = colors.surfaceContainer) {
-        Column {
-            TextButton({ expanded = !expanded }, Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }) {
-                Text("Chat activity · ${steps.size}", Modifier.weight(1f).padding(start = 8.dp))
-                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.rotate(if (expanded) 180f else 0f))
-            }
-            AnimatedVisibility(expanded) {
-                Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    steps.forEachIndexed { index, label ->
-                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("${index + 1}", color = colors.primary, style = MaterialTheme.typography.labelLarge)
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
+    Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
+        .padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        steps.forEachIndexed { index, label ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${index + 1}", color = MaterialTheme.colorScheme.primary)
+                Text(label, style = MaterialTheme.typography.bodyLarge)
             }
         }
     }

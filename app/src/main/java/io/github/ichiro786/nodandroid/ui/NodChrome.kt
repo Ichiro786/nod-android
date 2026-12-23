@@ -10,14 +10,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.offset
 
-/**
- * Space content leaves under the floating header. It is fixed: the Working pill and the error banner
- * float over content instead of pushing it down.
- */
-internal fun headerClearance(settingsChrome: Boolean): Dp = if (settingsChrome) 68.dp else 86.dp
+/** Top inset includes the floating status and its edge fade. */
+internal fun headerClearance(settingsChrome: Boolean): Dp = if (settingsChrome) 68.dp else 76.dp
 
 /** Space content leaves above the bottom edge: room for the floating pill nav, or a small margin without it. */
-internal fun navClearance(pillNav: Boolean): Dp = if (pillNav) 84.dp else 16.dp
+internal fun navClearance(pillNav: Boolean): Dp = if (pillNav) 72.dp else 16.dp
 
 /** Clear the system bars plus chrome; when the keyboard is taller, sit right on top of it instead. */
 internal fun contentBottom(bars: Dp, chrome: Dp, ime: Dp): Dp = max(bars + chrome, ime)

@@ -22,8 +22,8 @@ internal fun Attachment.kind(): AttachmentKind {
     }
 }
 
-/** For the artifact preview and save sheet. Attachments carry no size, so it is unknown (-1). */
-internal fun Attachment.file() = ArtifactFile(id, name, mimeType.orEmpty(), -1L)
+/** For the artifact preview and save sheet. Older attachments may omit size (-1). */
+internal fun Attachment.file() = ArtifactFile(id, name, mimeType.orEmpty(), size ?: -1L)
 
 /** The message a reply quotes. [author] and [excerpt] are null when that message isn't loaded on the phone. */
 internal data class ReplyQuote(val id: String, val author: String?, val excerpt: String?)
@@ -38,7 +38,8 @@ internal fun Message.replyQuote(loaded: List<Message>, botName: String): ReplyQu
         "assistant" -> target?.speakerName?.takeIf { it.isNotBlank() } ?: botName
         else -> null
     }
-    val line = (reference?.text?.takeIf { it.isNotBlank() } ?: target?.displayText ?: target?.replyText)
+    val excerpt = reference?.text?.takeIf { it.isNotBlank() }
+    val line = (target?.issue?.title ?: excerpt?.let { failureExcerpt(it)?.title ?: it } ?: target?.displayText ?: target?.replyText)
         ?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
         ?: target?.approval?.cardQuestion ?: target?.approval?.title?.takeIf { it.isNotBlank() }
         ?: target?.attachments?.firstOrNull()?.name
@@ -67,3 +68,14 @@ internal fun aroundMessages(raw: String): List<Message> {
     val element = wire.parseToJsonElement(raw)
     return wire.decodeFromJsonElement((element as? JsonObject)?.get("messages") ?: element)
 }
+
+internal fun Message.reactionActors(): Map<String, List<String>> {
+    val actors = reactions.associate { it.actor to it.reaction }.toMutableMap()
+    reaction?.let { actors["user"] = it }
+    return actors.entries.groupBy({ it.value }, { it.key })
+}
+
+internal fun Message.withMyReaction(value: String?) = copy(
+    reaction = value,
+    reactions = reactions.filterNot { it.actor == "user" } + listOfNotNull(value?.let { Reaction("user", it) }),
+)

@@ -5,6 +5,10 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,6 +108,8 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
     }
     val image = frame
     val ready = image != null && !action.busy
+    var zoom by remember(site, attempt) { mutableFloatStateOf(1f) }
+    var pan by remember(site, attempt) { mutableStateOf(Offset.Zero) }
     Column(Modifier.safeDrawingPadding().imePadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(site ?: "Nod browser", style = MaterialTheme.typography.titleMedium, maxLines = 2)
         Row {
@@ -112,14 +118,29 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
                     api.request("browser-handoff/navigate", buildJsonObject { put("turnId", turn); put("action", nav) })
                 }
             }, enabled = ready) { Text(nav.replaceFirstChar { it.uppercase() }) }
-            TextButton(close) { Text("Close view") }
+            if (zoom > 1f) TextButton({ zoom = 1f; pan = Offset.Zero }) { Text("Fit") }
+            TextButton(close) { Text("Close") }
         }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
             if (failed) OutlinedButton({ failed = false; attempt++ }) { Text("View unavailable · Retry") }
             else if (image == null) WorkLoading()
             else Image(image.asImageBitmap(), "Remote browser", Modifier
                 .aspectRatio(image.width.toFloat() / image.height)
-                .pointerInput(ready) {
+                .pointerInput(site, attempt) {
+                    // Pinch is local. v0.11.2 has wheel and mouse inputs but no zoom event.
+                    detectTransformGestures { center, shift, factor, _ ->
+                        val next = (zoom * factor).coerceIn(1f, 5f)
+                        val focus = center - Offset(size.width / 2f, size.height / 2f)
+                        val target = focus + (pan - focus) * (next / zoom) + shift
+                        val dx = size.width * (next - 1) / 2
+                        val dy = size.height * (next - 1) / 2
+                        pan = Offset(target.x.coerceIn(-dx, dx), target.y.coerceIn(-dy, dy))
+                        zoom = next
+                    }
+                }
+                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }
+                .pointerInput(ready, zoom > 1f) {
+                    if (zoom > 1f) return@pointerInput
                     var delta = 0f
                     detectVerticalDragGestures(onDragStart = { delta = 0f }, onDragEnd = {
                         if (ready && delta.toInt() != 0) send(buildJsonArray {

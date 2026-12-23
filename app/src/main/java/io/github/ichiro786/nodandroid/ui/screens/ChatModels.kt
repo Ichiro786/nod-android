@@ -59,11 +59,11 @@ internal fun EffortControl(efforts: List<String>, selected: String?, enabled: Bo
     var drag by remember(efforts) { mutableStateOf<Float?>(null) }
     val settled = remember(efforts) { Animatable(index.toFloat()) }
     val motion = MaterialTheme.motionScheme
-    LaunchedEffect(drag, index, enabled) {
+    LaunchedEffect(drag != null, index, enabled) {
         if (!enabled) drag = null
         val finger = drag
         if (finger == null) settled.animateTo(index.toFloat(), motion.fastSpatialSpec())
-        else settled.snapTo(finger)
+
     }
     val corner by animateDpAsState(if (drag == null) 20.dp else 8.dp,
         motion.fastSpatialSpec(), label = "Reasoning label")

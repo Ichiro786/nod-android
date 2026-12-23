@@ -5,7 +5,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import io.github.ichiro786.nodandroid.data.ReplyIssue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -20,8 +21,30 @@ internal val paymentNotice = NoticeText("This payment needs your computer", "Ent
 internal fun approvalNotice(title: String) =
     NoticeText("This approval needs your computer", title.ifBlank { "An action Nod can’t confirm here." })
 internal val unsupportedNotice = NoticeText(unsupportedMessage, "This message can’t be shown on your phone.")
-internal fun failedTurnNotice(error: String?) =
-    NoticeText("Nod couldn’t finish this request", error?.takeIf { it.isNotBlank() })
+@Composable
+internal fun RecoveryCard(issue: ReplyIssue, models: () -> Unit, settings: () -> Unit, retry: (() -> Unit)?) {
+    var expanded by remember(issue) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.Info, null, tint = colors.primary)
+                Text(issue.title, style = MaterialTheme.typography.titleMedium)
+            }
+            androidx.compose.animation.AnimatedVisibility(expanded) {
+                Text(issue.detail, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (issue.models) FilledTonalButton(models) { Text("Change model") }
+                else if (retry == null) FilledTonalButton(settings) { Text("Settings") }
+                if (retry != null) TextButton(retry) { Text("Try again") }
+                TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide details" else "Details") }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ChatNotice(
     text: NoticeText, error: Boolean = false, action: (() -> Unit)? = null, actionEnabled: Boolean = true,

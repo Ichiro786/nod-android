@@ -17,8 +17,9 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.11.5"
+        versionCode = 18
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionName = "0.12.0"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
@@ -32,6 +33,7 @@ android {
     }
 
     buildTypes.named("release") {
+        ndk { abiFilters += "arm64-v8a" }
         signingConfig = signingConfigs.findByName("release")
         isMinifyEnabled = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -72,4 +74,8 @@ dependencies {
     implementation(libs.markdown)
 
     testImplementation(libs.junit)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

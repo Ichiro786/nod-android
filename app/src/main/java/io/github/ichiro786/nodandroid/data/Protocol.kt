@@ -152,8 +152,8 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
         role == "user" -> ChatRow.User
         else -> ChatRow.Reply
     }
-    // What a reply bubble shows: the server's text, verbatim.
-    val replyText get() = text.ifBlank { suggestions?.intro.orEmpty() }
+    // The same safe projection is used by the transcript, selection, speech and sharing.
+    val replyText get() = issue?.title ?: text.ifBlank { suggestions?.intro.orEmpty() }
 }
 
 internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }

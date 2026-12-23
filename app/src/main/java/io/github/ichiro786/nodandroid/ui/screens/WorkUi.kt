@@ -122,7 +122,8 @@ internal class WorkRead<T> {
 }
 
 @Composable internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = groupShape(0, 1), color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(modifier.fillMaxWidth(), shape = groupShape(0, 1), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .38f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -139,7 +140,7 @@ internal class WorkRead<T> {
 @Composable internal fun WorkSheet(
     title: String, close: () -> Unit, secure: Boolean = false, content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = secure),
         properties = ModalBottomSheetProperties(securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         shape = NodSheetShape,
         containerColor = if (secure) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -158,18 +159,18 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkLoading() {
-    LinearWavyProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
+    val connection = LocalConnection.current
+    if (connection == Connection.Offline || connection == Connection.Unauthorized) {
+        Caption(if (connection == Connection.Offline) "Reconnect to load this section." else "Pair again to load this section.")
+    } else LinearWavyProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun EmptyPanel(title: String, detail: String? = null) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(Modifier.size(64.dp), shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Info, null, Modifier.size(28.dp))
-            }
-        }
+        io.github.ichiro786.nodandroid.ui.components.NodAvatar(
+            io.github.ichiro786.nodandroid.data.NodState.Idle, Modifier.size(60.dp), animated = false)
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (detail != null) Text(detail, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,

@@ -8,6 +8,14 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -61,6 +69,11 @@ internal fun ArtifactsScreen(
         search = query.trim()
     }
     val page = workRead(Triple(library, filters, refresh), Unit) { library.artifacts(search, type, artifactSorts[sort]) }
+    val initial = remember(library, filters, refresh) {
+        if (type == null && search.isEmpty() && sort == 0) library.recentArtifacts() else null
+    }
+    val visible = page.value ?: initial
+    val online = LocalConnection.current == Connection.Connected
     val paging = key(filters, refresh) { rememberWorkAction() }
     val action = rememberWorkAction()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -75,25 +88,30 @@ internal fun ArtifactsScreen(
                 OutlinedButton({ filter = true }) { Text(type?.let { artifactTypes[it] } ?: "All file types") }
                 WorkError(if (page.error) "Couldn’t load artifacts." else null) { page.retry++ }
                 WorkError(paging.error)
-                if (page.value == null && !page.error) WorkLoading()
-                if (page.value?.artifacts?.isEmpty() == true) {
+                if (visible == null && !page.error) WorkLoading()
+                if (visible?.artifacts?.isEmpty() == true) {
                     if (search.isEmpty() && type == null) EmptyPanel("No artifacts yet", "Files Nod creates will appear here.")
                     else EmptyPanel("No matching artifacts")
                 }
             }
         }
-        itemsIndexed(page.value?.artifacts.orEmpty(), key = { _, entry -> entry.id }) { index, entry ->
-            Surface(onClick = { selected = entry.id }, color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = groupShape(index, page.value?.artifacts.orEmpty().size)) {
+        itemsIndexed(visible?.artifacts.orEmpty(), key = { _, entry -> entry.id }) { index, entry ->
+            Surface(onClick = { selected = entry.id }, enabled = online && page.value != null, color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = groupShape(index, visible?.artifacts.orEmpty().size)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ConnectionMark(if (entry.type == "images") "▧" else "▤", accent = entry.type == "images")
+                    val file = entry.artifact
+                    val preview = if (entry.type == "images" && file.size in 1L..2_097_152L)
+                        workRead(library to file.id, Unit) { library.thumbnail(file) }.value else null
+                    if (preview != null) Image(preview.asImageBitmap(), null,
+                        Modifier.size(52.dp).clip(MaterialTheme.shapes.medium), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else ConnectionMark(if (entry.type == "images") "▧" else "▤", accent = entry.type == "images")
                     Column(Modifier.weight(1f)) {
                         Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${artifactTypes[entry.type] ?: "File"} · Version ${entry.version}", style = MaterialTheme.typography.labelMedium)
                         Text(local(entry.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton({ delete = entry }) { Icon(Icons.Default.Delete, "Delete ${entry.title}") }
+                    IconButton({ delete = entry }, enabled = online && page.value != null) { Icon(Icons.Default.Delete, "Delete ${entry.title}") }
                 }
             }
         }
@@ -352,7 +370,9 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile, edit
             if (result.shortened) Text("Preview shortened. Save a copy for the full file.")
         }
         is Preview.Image -> {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+            var full by remember(result.bitmap) { mutableStateOf(false) }
+            if (full) FullImage(result.bitmap) { full = false }
+            Surface({ full = true }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Image(result.bitmap.asImageBitmap(), if (pdf) "PDF page ${page + 1}" else "Image preview",
                     Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(8.dp))
             }
@@ -446,5 +466,35 @@ private fun SheetGrid(
             },
             dismissButton = { TextButton({ selected = null }, enabled = !action.busy) { Text("Close") } },
         )
+    }
+}
+
+@Composable
+private fun FullImage(bitmap: Bitmap, close: () -> Unit) {
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var pan by remember { mutableStateOf(Offset.Zero) }
+        Box(Modifier.fillMaxSize()) {
+            Image(bitmap.asImageBitmap(), "Full image", Modifier.fillMaxSize()
+                .pointerInput(bitmap) {
+                    detectTransformGestures { center, delta, zoom, _ ->
+                        val next = (scale * zoom).coerceIn(1f, 5f)
+                        val middle = Offset(size.width / 2f, size.height / 2f)
+                        val focus = center - middle
+                        val proposed = focus + (pan - focus) * (next / scale) + delta
+                        val bounds = middle * (next - 1f)
+                        pan = Offset(proposed.x.coerceIn(-bounds.x, bounds.x), proposed.y.coerceIn(-bounds.y, bounds.y))
+                        scale = next
+                    }
+                }.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = pan.x
+                    translationY = pan.y
+                })
+            FilledTonalButton(close, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
+                Text("Close")
+            }
+        }
     }
 }

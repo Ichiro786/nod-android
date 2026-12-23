@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +46,15 @@ internal fun ChatAttachments(
                     }
                     AssistChip(
                     onClick = { open(attachment) }, enabled = attachment.openable,
-                    label = { Text(attachment.name.ifBlank { "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Default.List, null) },
+                    label = {
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val size = attachment.size?.takeIf { it >= 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text(attachment.name.ifBlank { "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (size != null) Text(size, style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
                     shape = MaterialTheme.shapes.extraLarge,
                     )
                 }
@@ -113,19 +122,17 @@ private fun AttachmentMedia(attachment: Attachment, repository: NodRepository, a
 /** The message a user reply answers, quoted inside the bubble. */
 @Composable
 internal fun ReplyQuoteRow(quote: ReplyQuote, modifier: Modifier, missing: Boolean, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick = open, modifier = modifier.widthIn(max = 420.dp), shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainer) {
-        Row(Modifier.height(IntrinsicSize.Min).padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(colors.primary, RoundedCornerShape(2.dp)))
-            Column {
-                Text(if (missing) "Original unavailable" else quote.author?.let { "Replying to $it" } ?: "Replying to an earlier message",
-                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                quote.excerpt?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
+    val ink = LocalContentColor.current
+    Row(modifier.widthIn(max = 420.dp).height(IntrinsicSize.Min).heightIn(min = 48.dp)
+        .clickable(onClickLabel = "Go to original message", onClick = open)
+        .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(ink.copy(alpha = .68f), RoundedCornerShape(2.dp)))
+        Column {
+            Text(if (missing) "Original unavailable" else quote.author?.let { "Replying to $it" } ?: "Earlier message",
+                style = MaterialTheme.typography.labelLarge, color = ink)
+            quote.excerpt?.let {
+                Text(remember(it) { quoteText(it) }, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                    color = ink.copy(alpha = .88f), overflow = TextOverflow.Ellipsis)
             }
         }
     }

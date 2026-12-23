@@ -21,7 +21,22 @@ internal data class NodIntegration(
     val canRename: Boolean = false,
     val disconnectPending: Boolean = false,
     val accessPaths: List<IntegrationAccess> = emptyList(),
+    val logoUrl: String? = null,
 ) {
+    // Host integrations.ts exposes two icon routes. Do not request third-party catalog URLs.
+    fun iconPath(): String? {
+        val segment = Regex("[a-zA-Z0-9_-]{1,128}")
+        return when {
+            segment.matches(slug) && logoUrl == "/api/apps/catalog/$slug/icon" -> logoUrl
+            connectionId != null && segment.matches(connectionId) && logoUrl == "/api/apps/$connectionId/icon" -> logoUrl
+            else -> null
+        }
+    }
+
+    fun accountLabel(index: Int) = accountName?.trim()?.takeIf {
+        it.isNotBlank() && '@' !in it && "://" !in it
+    } ?: "$name · Account ${index + 1}"
+
     val connected get() = status == "connected" && !reconnectRequired && !disconnectPending
 }
 

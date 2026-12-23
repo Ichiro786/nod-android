@@ -28,7 +28,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val ink = Color(0xFF3B0A1E)
+
 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -36,7 +36,10 @@ private val ink = Color(0xFF3B0A1E)
 internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
     val label = if (state == NeedsYou) "needs you" else state.name.lowercase()
     val colors = androidx.compose.material3.MaterialTheme.colorScheme
-    val motion = animated && rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+    val palette = colors.nodAvatarColors(io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme.current)
+    val ink = palette.ink
+    val motion = animated && io.github.ichiro786.nodandroid.ui.theme.LocalAvatarMotion.current &&
+        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     val transition = if (motion) updateTransition(state, label = "Nod") else null
     @Composable
     fun weight(pose: NodState) = transition?.animateFloat(
@@ -58,12 +61,22 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
             .96f at 310
         })
     }
-    val clock = if (motion) rememberInfiniteTransition(label = "Avatar").animateFloat(
+    val clock = if (motion && state.needsClock()) rememberInfiniteTransition(label = "Avatar").animateFloat(
         initialValue = 0f,
         targetValue = 36f,
         animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
         label = "Seconds",
     ) else null
+    // An idle face wakes only to blink, instead of invalidating every frame.
+    val eyelid = remember { Animatable(0f) }
+    LaunchedEffect(motion, state) {
+        eyelid.snapTo(0f)
+        if (motion && state == Idle) while (true) {
+            kotlinx.coroutines.delay(3800)
+            eyelid.animateTo(1f, tween(90))
+            eyelid.animateTo(0f, tween(120))
+        }
+    }
     val cookie = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided).toPath(0f, Path()) }
     val morphs = remember {
         with(MaterialShapes) {
@@ -98,10 +111,10 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                 scale(fit, fit, Offset.Zero)
                 translate(-bounds.center.x, -bounds.center.y)
             }) {
-                drawPath(body, lerp(Color(0xFFFF91AC), Color(0xB3B9A4AA), asleep))
+                drawPath(body, lerp(palette.body, palette.asleep, asleep.coerceIn(0f, 1f)))
             }
 
-            val blink = (1 - abs(t % 4 - 3.8f) / .11f).coerceAtLeast(0f) * idle
+            val blink = eyelid.value * idle
             val height = (7 + 3 * waiting - 2 * working - 7 * (asleep + done + blink)).coerceAtLeast(0f)
             val stroke = Stroke(4f, cap = StrokeCap.Round)
             fun arc(x: Float, y: Float, half: Float, bend: Float) = Path().apply {

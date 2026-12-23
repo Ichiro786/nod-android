@@ -12,7 +12,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.window.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.stateDescription
+import io.github.ichiro786.nodandroid.data.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
@@ -29,6 +39,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.Message
@@ -47,74 +59,96 @@ internal fun MessageActions(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = LocalHapticFeedback.current
+    var bubbleOffset by remember { mutableStateOf(IntOffset.Zero) }
     var anchor by remember { mutableStateOf(IntOffset.Zero) }
     var picker by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val lift by animateFloatAsState(if (selected) 1.025f else 1f, spatial, label = "Lift message")
     fun open(point: IntOffset) {
-        anchor = point
+        anchor = bubbleOffset + point
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         focus.clearFocus()
         keyboard?.hide()
         select(true)
     }
+    val latestReact by rememberUpdatedState(react)
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-        Box(Modifier.graphicsLayer { scaleX = lift; scaleY = lift }
+        Box(Modifier.onPlaced { coordinates ->
+            val origin = coordinates.positionInParent()
+            bubbleOffset = IntOffset(origin.x.toInt(), origin.y.toInt())
+        }.graphicsLayer { scaleX = lift; scaleY = lift }
             .semantics { onLongClick("Message options") { open(IntOffset.Zero); true } }
-            .pointerInput(message.id) {
-                detectTapGestures(onLongPress = { open(IntOffset(it.x.toInt(), it.y.toInt())) })
+            .pointerInput(message.id, react != null) {
+                detectTapGestures(onDoubleTap = if (react == null) null else ({ latestReact?.invoke("👍") }),
+                    onLongPress = { open(IntOffset(it.x.toInt(), it.y.toInt())) })
             }) {
             content()
         }
-        if (selected) Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { anchor }) {
+        if (selected) {
             DisposableEffect(message.id) { onDispose { select(false) } }
-            var drag by remember { mutableStateOf<Float?>(null) }
-            val slide by animateFloatAsState(drag ?: 0f, spatial, label = "Settle options")
-            val pop = remember { Animatable(.8f) }
+            val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
+            val colors = MaterialTheme.colorScheme
+            val pop = remember { Animatable(.82f) }
+            var drag by remember { mutableFloatStateOf(0f) }
+            val slide by animateFloatAsState(drag, spatial, label = "Settle options")
             LaunchedEffect(Unit) { pop.animateTo(1f, spatial) }
-            DropdownMenu(true, { select(false) }, shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 408.dp)
-                    .graphicsLayer { translationX = drag ?: slide }.pointerInput(Unit) {
-                    detectHorizontalDragGestures(onDragStart = { drag = 0f },
-                        onDragEnd = {
-                            if (kotlin.math.abs(drag ?: 0f) > 56.dp.toPx()) select(false)
-                            drag = null
-                        }, onDragCancel = { drag = null },
-                        onHorizontalDrag = { _, amount -> drag = (drag ?: 0f) + amount })
-                }) {
-                if (react != null) {
-                    FlowRow(Modifier.padding(horizontal = 8.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
-                        quickReactions(message.reaction, recent).forEach { emoji ->
-                            val active = message.reaction == emoji
-                            FilledTonalIconToggleButton(active, { select(false); react(emoji) },
-                                modifier = Modifier.semantics {
-                                    contentDescription = if (active) "Remove $emoji reaction" else "React with $emoji"
-                                }) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+            Popup(popupPositionProvider = MessagePosition(anchor, margin),
+                onDismissRequest = { select(false) }, properties = PopupProperties(focusable = true)) {
+                Surface(Modifier.padding(8.dp).widthIn(max = 316.dp).heightIn(max = 360.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                        translationX = if (drag != 0f) drag else slide
+                    }.pointerInput(message.id) {
+                        detectHorizontalDragGestures(onDragEnd = {
+                            if (kotlin.math.abs(drag) > 56.dp.toPx()) select(false)
+                            drag = 0f
+                        }, onDragCancel = { drag = 0f }) { _, amount -> drag += amount }
+                    }, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp,
+                    color = colors.surfaceContainerHigh) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (react != null) {
+                            FlowRow(Modifier.fillMaxWidth().background(colors.surfaceContainerLowest, MaterialTheme.shapes.large)
+                                .padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                quickReactions(message.reaction, recent).forEach { emoji ->
+                                    val active = message.reaction == emoji
+                                    FilledTonalIconToggleButton(active, { select(false); react(emoji) },
+                                        modifier = Modifier.size(48.dp).semantics {
+                                            contentDescription = if (active) "Remove $emoji reaction" else "React with $emoji"
+                                        }) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                                }
+                                IconButton({ select(false); picker = true }, Modifier.size(48.dp)) {
+                                    Icon(Icons.Default.Add, "All emoji")
+                                }
+                            }
                         }
-                        FilledTonalIconButton({ select(false); picker = true }) {
-                            Icon(Icons.Default.Add, "All emoji")
+                        if (text.isNotBlank()) {
+                            Row(Modifier.fillMaxWidth()) {
+                                if (reply != null) OptionTile("Reply", Icons.AutoMirrored.Filled.ArrowBack) { select(false); reply() }
+                                OptionTile("Copy", Icons.Default.List) {
+                                    select(false)
+                                    clipboard.setText(AnnotatedString(text))
+                                }
+                                OptionTile("Select", Icons.Default.Edit) { select(false); selecting = true }
+                                OptionTile("Share", Icons.Default.Share) {
+                                    select(false)
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                                    runCatching { context.startActivity(Intent.createChooser(send, "Share message")) }
+                                        .onFailure { Toast.makeText(context, "Couldn’t share message", Toast.LENGTH_SHORT).show() }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        Row(Modifier.fillMaxWidth()) {
+                            if (text.isBlank() && reply != null) OptionTile("Reply", Icons.AutoMirrored.Filled.ArrowBack) { select(false); reply() }
+                            if (text.isNotBlank()) OptionTile("Read aloud", Icons.Default.PlayArrow) { select(false); read(text) }
+                            OptionTile(if (pinned) "Unpin" else "Pin", Icons.Default.Star) { select(false); pin() }
+                            OptionTile("Mark unread", Icons.Default.MailOutline) { select(false); unread() }
                         }
                     }
                 }
-                messageTime(message.createdAt)?.let {
-                    Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (reply != null) DropdownMenuItem({ Text("Reply") }, { select(false); reply() })
-                if (text.isNotBlank()) {
-                    DropdownMenuItem({ Text("Copy") }, { select(false); clipboard.setText(AnnotatedString(text)) })
-                    DropdownMenuItem({ Text("Select text") }, { select(false); selecting = true })
-                    DropdownMenuItem({ Text("Share") }, {
-                        select(false)
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                        runCatching { context.startActivity(Intent.createChooser(send, "Share message")) }
-                            .onFailure { Toast.makeText(context, "Couldn’t share message", Toast.LENGTH_SHORT).show() }
-                    })
-                    DropdownMenuItem({ Text("Read aloud") }, { select(false); read(text) })
-                }
-                DropdownMenuItem({ Text(if (pinned) "Unpin" else "Pin in this chat") }, { select(false); pin() })
-                DropdownMenuItem({ Text("Mark unread") }, { select(false); unread() })
             }
         }
     }
@@ -126,22 +160,70 @@ internal fun MessageActions(
 }
 
 @Composable
-internal fun ReactionPills(message: Message, react: ((String) -> Unit)?) {
-    val counts = remember(message.reactions, message.reaction) {
-        val emoji = message.reactions.map { it.reaction }.toMutableList()
-        if (message.reactions.none { it.actor == "user" }) message.reaction?.let { emoji.add(it) }
-        emoji.groupingBy { it }.eachCount()
+private fun RowScope.OptionTile(label: String, icon: ImageVector, click: () -> Unit) {
+    Surface(click, Modifier.weight(1f).heightIn(min = 60.dp), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
-    if (counts.isEmpty()) return
-    val mine = message.role == "user"
-    Row(Modifier.fillMaxWidth().padding(start = if (mine) 0.dp else 48.dp, end = if (mine) 12.dp else 0.dp)
-        .offset(y = (-12).dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        counts.forEach { (emoji, count) ->
-            val color = if (message.reaction == emoji) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHighest
-            Surface(onClick = { react?.invoke(emoji) }, enabled = react != null,
-                shape = MaterialTheme.shapes.extraLarge, color = color, shadowElevation = 1.dp) {
-                Text("$emoji $count", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+}
+
+internal data class MessagePosition(val touch: IntOffset, val margin: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+        popupContentSize: IntSize): IntOffset {
+        val point = anchorBounds.topLeft + touch
+        val above = point.y - popupContentSize.height - margin
+        val y = if (above >= margin) above else point.y + margin
+        fun fit(position: Int, limit: Int): Int {
+            val available = limit.coerceAtLeast(0)
+            val inset = margin.coerceAtMost(available / 2)
+            return position.coerceIn(inset, available - inset)
+        }
+        return IntOffset(fit(point.x - popupContentSize.width / 2, windowSize.width - popupContentSize.width),
+            fit(y, windowSize.height - popupContentSize.height))
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ReactionPills(message: Message, react: ((String) -> Unit)?) {
+    val grouped = remember(message.reactions, message.reaction) { message.reactionActors() }
+    if (grouped.isEmpty()) return
+    var inspect by remember { mutableStateOf<String?>(null) }
+    val colors = MaterialTheme.colorScheme
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp).offset(y = (-16).dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp,
+            if (message.role == "user") Alignment.End else Alignment.Start)) {
+        grouped.forEach { (emoji, actors) ->
+            key(emoji) {
+                val selected = "user" in actors
+                val scale = remember { Animatable(.8f) }
+                val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                LaunchedEffect(selected) { scale.animateTo(1f, spring) }
+                Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).combinedClickable(
+                    onClick = { if (react != null) react(emoji) else inspect = emoji },
+                    onLongClickLabel = "Show reactions", onLongClick = { inspect = emoji },
+                ).semantics { stateDescription = if (selected) "You reacted" else "Reaction" },
+                    contentAlignment = Alignment.Center) {
+                    Surface(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+                        shape = CircleShape, color = if (selected) colors.secondaryContainer else colors.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant)) {
+                        Text("$emoji  ${actors.size}", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+    }
+    inspect?.let { emoji ->
+        WorkSheet("Reactions", { inspect = null }) {
+            grouped[emoji].orEmpty().forEach { actor ->
+                Text("$emoji   " + when (actor) {
+                    "user" -> "You"
+                    "assistant" -> "Nod"
+                    else -> "Unknown participant"
+                }, Modifier.padding(vertical = 12.dp))
             }
         }
     }

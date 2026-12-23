@@ -136,13 +136,21 @@ internal class LibraryRepository(
     suspend fun restartWhatsApp(id: String): ChannelLink = read("channel-settings/whatsapp/pairing",
         buildJsonObject { put("pairingId", id) })
 
+    suspend fun logo(service: NodIntegration) = api.logo(service)
+    suspend fun thumbnail(file: ArtifactFile) = api.picture(file.id, thumbnail = true)
+
+    @Volatile private var recentPage: ArtifactPage? = null
+    fun recentArtifacts() = recentPage
+
     suspend fun artifacts(query: String, type: String?, sort: String, before: String? = null): ArtifactPage {
         require(safeInput(query))
         val url = "$origin/api/artifacts".toHttpUrl().newBuilder().addQueryParameter("sort", sort)
         if (query.isNotBlank()) url.addQueryParameter("q", query.trim())
         if (type != null) url.addQueryParameter("type", type)
         if (before != null) url.addQueryParameter("before", before)
-        return read("artifacts?${url.build().encodedQuery}")
+        return read<ArtifactPage>("artifacts?${url.build().encodedQuery}").also {
+            if (before == null && type == null && query.isBlank() && sort == "newest") recentPage = it
+        }
     }
 
     suspend fun artifactMetadata(id: String): ArtifactFile {
@@ -160,6 +168,7 @@ internal class LibraryRepository(
         val saved = wire.decodeFromString<ArtifactFile>(api.multipart("artifacts/${file.id}", form, "PUT"))
         require(wireUuid.matches(saved.id) && saved.size == bytes.size.toLong())
         if (file.version != null) require(saved.version?.id == file.version.id)
+        recentPage = null
         saved
     }
 
@@ -168,6 +177,7 @@ internal class LibraryRepository(
 
     suspend fun deleteArtifact(id: String) {
         api.request("artifacts/${segment(id)}", method = "DELETE")
+        recentPage = null
     }
 
     suspend fun artifactPreview(file: ArtifactFile, range: Boolean): ByteArray = api.artifactBytes(file.id, range)

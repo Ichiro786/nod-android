@@ -21,6 +21,7 @@ internal data class Appearance(
     val themeMode: ThemeMode = ThemeMode.System,
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
+    val animateAvatar: Boolean = true,
 )
 
 internal class AppearanceRepository(private val store: DataStore<Preferences>) {
@@ -32,6 +33,7 @@ internal class AppearanceRepository(private val store: DataStore<Preferences>) {
                     ?: ThemeMode.System,
                 amoled = preferences[amoledKey] ?: false,
                 dynamicColor = preferences[dynamicColorKey] ?: false,
+                animateAvatar = preferences[avatarKey] ?: true,
             )
         }
 
@@ -47,7 +49,12 @@ internal class AppearanceRepository(private val store: DataStore<Preferences>) {
         store.edit { it[dynamicColorKey] = enabled }
     }
 
+    suspend fun setAnimateAvatar(enabled: Boolean) {
+        store.edit { it[avatarKey] = enabled }
+    }
+
     private companion object {
+        val avatarKey = booleanPreferencesKey("animate_avatar")
         val themeModeKey = stringPreferencesKey("theme_mode")
         val amoledKey = booleanPreferencesKey("amoled")
         val dynamicColorKey = booleanPreferencesKey("dynamic_color")

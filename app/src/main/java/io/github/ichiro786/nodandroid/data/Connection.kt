@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.data
 
 import android.content.Context
 import android.content.ContentResolver
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -43,6 +44,7 @@ import okhttp3.sse.EventSources
 private val Context.pairingStore by preferencesDataStore("pairing")
 internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
+private val chatKey = stringPreferencesKey("chatStorageV1")
 private val summaryKey = stringPreferencesKey("workSummary")
 private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
@@ -83,6 +85,7 @@ internal class PairingStore(private val context: Context) {
             val ciphertext = cipher.iv + cipher.doFinal((pair.origin + "\n" + pair.token).encodeToByteArray())
             store.edit {
                 it.remove(summaryKey)
+                it.remove(chatKey)
                 it.remove(signInKey)
                 it.remove(appSignInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -112,7 +115,18 @@ internal class PairingStore(private val context: Context) {
         store.edit { if (it[encrypted] == pairing) it[summaryKey] = Base64.encodeToString(bytes, Base64.NO_WRAP) }
     }
 
-    suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = withContext(Dispatchers.IO) {
+    suspend fun chats() = withContext(Dispatchers.IO) {
+        readProtected(chatKey)?.let { wire.decodeFromString<ChatStorage>(it) }
+    }
+
+    suspend fun saveChats(value: ChatStorage) = withContext(Dispatchers.IO) {
+        saveProtected(wire.encodeToString(ChatStorage.serializer(), value), chatKey)
+    }
+
+    suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = saveProtected(value, field)
+    suspend fun signIn(field: Preferences.Key<String> = signInKey) = readProtected(field)
+
+    private suspend fun saveProtected(value: String?, field: Preferences.Key<String>) = withContext(Dispatchers.IO) {
         val pairing = store.data.first()[encrypted] ?: return@withContext
         val encoded = value?.let {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -129,7 +143,7 @@ internal class PairingStore(private val context: Context) {
         Unit
     }
 
-    suspend fun signIn(field: Preferences.Key<String> = signInKey): String? = withContext(Dispatchers.IO) {
+    private suspend fun readProtected(field: Preferences.Key<String>): String? = withContext(Dispatchers.IO) {
         val prefs = store.data.first()
         val pairing = prefs[encrypted] ?: return@withContext null
         val bytes = Base64.decode(prefs[field] ?: return@withContext null, Base64.NO_WRAP)
@@ -379,13 +393,29 @@ internal class NodApi(val pair: Pairing) {
             .addFormDataPart("file", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))))
     }
 
-    suspend fun picture(id: String) = withContext(Dispatchers.IO) {
+    // Scope thumbnails to this pairing. An old server's images must never be reused after a switch.
+    private val pictures = object : android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.allocationByteCount
+    }
+
+    suspend fun picture(id: String, thumbnail: Boolean = false): Bitmap? {
         require(artifactId.matches(id))
-        val request = Request.Builder().url(pair.origin + "/api/artifacts/" + id).build()
+        return image("/api/artifacts/$id", if (thumbnail) 192 else 1536, if (thumbnail) 2 else 8)
+    }
+
+    suspend fun logo(service: NodIntegration): Bitmap? {
+        val path = service.iconPath() ?: return null
+        return image(path, 160, 1)
+    }
+
+    private suspend fun image(path: String, maxEdge: Int, maxMiB: Int) = withContext(Dispatchers.IO) {
+        val cacheKey = "$maxEdge:$path"
+        pictures.get(cacheKey)?.let { return@withContext it }
+        val request = Request.Builder().url(pair.origin + path).build()
         client.newCall(request).execute().use { response ->
             val body = response.body ?: throw IOException()
             require(response.code == 200 && body.contentType()?.type == "image")
-            val limit = 8L * 1024 * 1024
+            val limit = maxMiB * 1024L * 1024
             require(!body.source().request(limit + 1))
             val bytes = body.source().readByteArray()
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -393,10 +423,10 @@ internal class NodApi(val pair: Pairing) {
             val edge = maxOf(options.outWidth, options.outHeight)
             require(edge in 1..32768)
             options.inJustDecodeBounds = false
-            while (edge / options.inSampleSize.coerceAtLeast(1) > 1536) {
+            while (edge / options.inSampleSize.coerceAtLeast(1) > maxEdge) {
                 options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
             }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { pictures.put(cacheKey, it) }
         }
     }
 

@@ -118,6 +118,24 @@ private fun VaultScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
     choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
 ) {
+    var unlocked by remember(trust, home.online) { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { unlocked = false }
+    if (!unlocked) {
+        LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            trustHeading(TrustSegment.Vault, choose)
+            item {
+                Panel {
+                    WorkBadge(Icons.Default.Lock)
+                    Text("Private vault", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (home.online) "Verify it’s you to see saved logins, cards and recent use."
+                        else "Reconnect to unlock your vault.")
+                    BiometricButton("Unlock vault", home.online) { unlocked = true }
+                }
+            }
+        }
+        return
+    }
     val status = workRead(trust, home.refreshCount) { trust.vault() }
     val activity = workRead(work, home.refreshCount) { work.vault() }
     var older by remember(activity.value) { mutableStateOf<List<VaultUse>>(emptyList()) }

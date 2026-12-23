@@ -38,19 +38,19 @@ import io.github.ichiro786.nodandroid.ui.NodTab
 internal fun FloatingPillNav(
     hazeState: HazeState,
     selectedTab: NodTab?,
-    needsYou: Boolean,
+    badges: Map<NodTab, NavBadge>,
     onSelectTab: (NodTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = modifier.frosted(hazeState, CircleShape).selectableGroup().padding(7.dp),
+        modifier = modifier.frosted(hazeState, CircleShape).selectableGroup().padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NodTab.entries.forEach { tab ->
             val selected = tab == selectedTab
-            val badge = tab == NodTab.Tasks && needsYou
+            val badge = badges[tab]
             val fill by animateColorAsState(
                 targetValue = if (selected) colors.primary else Color.Transparent,
                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -66,13 +66,13 @@ internal fun FloatingPillNav(
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(tab) })
                     .semantics {
                         contentDescription = tab.title
-                        if (badge) stateDescription = "Needs your nod"
+                        if (badge != null) stateDescription = badge.description
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(24.dp)) {
                     NodTabIcon(tab, if (selected) colors.onPrimary else colors.onSurfaceVariant)
-                    if (badge) {
+                    if (badge != null) {
                         Box(
                             Modifier.align(Alignment.TopEnd).size(10.dp)
                                 .background(if (selected) colors.primary else colors.surfaceContainerLow, CircleShape)

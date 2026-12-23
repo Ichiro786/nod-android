@@ -45,7 +45,7 @@ internal data class Home(
     val phoneOffer: PhoneOffer? = null,
     // Turns known to be background, task or schedule-run work in this chat.
     val background: Set<String> = emptySet(),
-    // The latest owner turn, when it failed without posting a reply. Its error is shown verbatim.
+    // Never render the underlying turn error. Project it through replyIssue.
     val failedTurn: Turn? = null,
     val verification: Set<String> = emptySet(),
     val tasks: List<Task> = emptyList(),
@@ -65,6 +65,7 @@ internal data class Home(
     val listUpdated: Map<String, Long> = emptyMap(),
     val listErrors: Set<String> = emptySet(),
     val submitting: Set<String> = emptySet(),
+    val pendingReactions: Map<String, String?> = emptyMap(),
     val answered: Map<String, String> = emptyMap(),
     val failures: Map<String, String> = emptyMap(),
     val success: Int = 0,
@@ -124,12 +125,36 @@ internal class NodRepository(private val store: PairingStore) {
     private var session = MainScope()
     private val mutable = MutableStateFlow(Home())
     val home = mutable.asStateFlow()
+    val shell = home.map { it.withoutReplyText() }.distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, Home())
     private var data: Home
         get() = mutable.value
         set(value) { mutable.value = value }
     private var api: NodApi? = null
     private val outbox = Mutex()
     private val chats = linkedMapOf<String?, Home>()
+    private val disk = Mutex()
+
+    // Serialize before POST. Recovery never automatically replays an uncertain write or a command.
+    private suspend fun persistChats() = disk.withLock {
+        val current = data
+        if (api == null || current.pairing) return@withLock
+        val snapshot = chats.values.toList() + current
+        val saved = withContext(Dispatchers.Default) {
+            ChatStorage(current.bots.map { Bot(id = it.id, name = it.name) },
+                snapshot.filter { it.thread.isNotBlank() }.map { it.forStorage() })
+        }
+        currentCoroutineContext().ensureActive()
+        store.saveChats(saved)
+    }
+
+    private fun checkpoint() {
+        session.launch {
+            try { persistChats() }
+            catch (error: Exception) { ensureActive() }
+        }
+    }
+
     val remote get() = api
     private val pairLinkState = MutableStateFlow<PairLinkOffer?>(null)
     val pairLink = pairLinkState.asStateFlow()
@@ -158,7 +183,8 @@ internal class NodRepository(private val store: PairingStore) {
         scope.launch {
             try {
                 val saved = store.load()
-                switch(saved?.first?.let(::NodApi), saved?.second ?: PhoneSetup.Done)
+                val history = saved?.let { runCatching { store.chats() }.getOrNull() }
+                switch(saved?.first?.let(::NodApi), saved?.second ?: PhoneSetup.Done, history)
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -230,7 +256,7 @@ internal class NodRepository(private val store: PairingStore) {
     private suspend fun save(next: NodApi?, newPairing: Boolean = false) {
         try {
             refreshJob?.cancelAndJoin()
-            store.save(next?.pair, newPairing)
+            disk.withLock { store.save(next?.pair, newPairing) }
             switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup)
         } catch (_: Exception) {
             data = data.copy(pairing = false, refreshing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
@@ -248,7 +274,7 @@ internal class NodRepository(private val store: PairingStore) {
         if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
     }
 
-    private fun switch(next: NodApi?, setup: PhoneSetup) {
+    private fun switch(next: NodApi?, setup: PhoneSetup, history: ChatStorage? = null) {
         session.cancel()
         chats.clear()
         liveness.reset()
@@ -266,6 +292,13 @@ internal class NodRepository(private val store: PairingStore) {
         companion = next?.let(::CompanionRepository)
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
+        if (next != null && history != null) {
+            for (chat in history.chats) {
+                val restored = chat.restore(next.pair.origin, history.bots, setup)
+                if (chat.botId == null) data = restored else chats[chat.botId] = restored
+            }
+            data = data.copy(bots = history.bots)
+        }
         if (foreground) retry()
         if (setup == PhoneSetup.Model) models?.load()
     }
@@ -387,13 +420,15 @@ internal class NodRepository(private val store: PairingStore) {
         val status = if (code == 401) Connection.Unauthorized else Connection.Offline
         val message = when {
             code == 401 || code == 403 -> e.explanation()
-            code != null && code >= 400 -> "Nod couldn’t refresh (HTTP $code)."
+            code != null && code >= 400 -> "Nod couldn’t refresh. Check your server and try again."
             e !is java.io.IOException -> "Couldn’t read the response from Nod."
             else -> "Nod is offline. Showing what’s saved on this phone."
         }
         data = data.copy(connection = status, error = message, streams = Streams(), turns = emptySet(),
             current = emptyList(), recent = false, handoffs = emptyMap())
     }
+
+    fun cachedChat(id: String?): Home? = if (id == data.botId) data else chats[id]
 
     fun selectChat(id: String?) {
         if (id == data.botId || (id != null && data.bots.none { it.id == id })) return
@@ -408,7 +443,9 @@ internal class NodRepository(private val store: PairingStore) {
             chats.remove(victim.key)
         }
         data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, phoneSetup = data.phoneSetup,
-            submitting = cached?.let { it.submitting.intersect(it.outgoing.map(Message::id).toSet()) }.orEmpty(),
+            submitting = cached?.let { it.submitting.intersect(it.outgoing.map(Message::id).toSet() +
+                it.pendingReactions.keys.map { key -> "react:$key" }) }.orEmpty(),
+            pendingReactions = cached?.pendingReactions.orEmpty(),
             thread = cached?.thread.orEmpty(), cleared = cached?.cleared, messages = cached?.messages.orEmpty(),
             outgoing = cached?.outgoing.orEmpty(), failedSends = cached?.failedSends.orEmpty(),
             failures = cached?.failures.orEmpty(), tasks = cached?.tasks.orEmpty(), schedules = cached?.schedules.orEmpty(),
@@ -497,7 +534,9 @@ internal class NodRepository(private val store: PairingStore) {
         graceJob?.cancel()
         val old = data
         val botId = old.botId
-        chats.entries.removeAll { (id, chat) -> chat.thread != s.threadId || (id != null && s.bots.none { it.id == id }) }
+        chats.entries.removeAll { (id, chat) ->
+            (chat.thread != s.threadId && chat.outgoing.isEmpty()) || (id != null && s.bots.none { it.id == id })
+        }
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
         val turns = s.turns.filter { it.botId == botId }
         val background = (if (same) old.background else emptySet()) +
@@ -517,10 +556,13 @@ internal class NodRepository(private val store: PairingStore) {
         val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn !in running }.keys
         val messages = older.map { it.withPending(pending) } + latest
         val failedTurn = failedOwnerTurn(turns, messages, background)
+        val unsent = old.outgoing.filterNot { it.id in ids || !same && it.text.clearsChat() }
+        val conflicts = if (same) emptyMap() else unsent.associate { it.id to "Conversation changed. Review before retrying." }
         data = old.copy(
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
-            hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
-            failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
+            hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = unsent,
+            failures = old.failures - ids + conflicts,
+            failedSends = old.failedSends - ids + conflicts.keys, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
             inactiveTurns = completed,
             handoffs = turns.filter { it.status == "waiting" }.mapNotNull { turn ->
                 turn.handoffMessageId?.let { it to turn.id }
@@ -533,6 +575,7 @@ internal class NodRepository(private val store: PairingStore) {
             answered = old.answered.filterKeys { id -> messages.any { it.id == id && it.pending } },
             recent = same && running.isNotEmpty() && old.recent, finished = ended || old.finished,
         ).withActivity(s.activity)
+        if (messages != old.messages || !same || unsent != old.outgoing || s.bots != old.bots) checkpoint()
         if (ended) {
             doneJob?.cancel()
             doneJob = session.launch {
@@ -647,9 +690,37 @@ internal class NodRepository(private val store: PairingStore) {
     fun react(message: Message, emoji: String) {
         if (!data.canSend || data.needsYou || message.botId != data.botId || message.role != "assistant" ||
             message.computerOnly || message.pending || message.turnId in data.verification) return
-        post("react:${message.id}", "messages/${message.id}/reaction", buildJsonObject {
-            put("reaction", JsonPrimitive(emoji.takeUnless { it == message.reaction }))
-        })
+        val client = api ?: return
+        val id = message.id
+        val key = "react:$id"
+        if (key in data.submitting || !wireUuid.matches(id)) return
+        val next = emoji.takeUnless { it == message.reaction }
+        data = data.copy(submitting = data.submitting + key, failures = data.failures - key,
+            pendingReactions = data.pendingReactions + (id to next))
+        session.launch {
+            var accepted: String? = null
+            var failed = false
+            try {
+                val result = wire.decodeFromString<JsonObject>(client.request("messages/$id/reaction",
+                    buildJsonObject { put("reaction", JsonPrimitive(next)) }))
+                check(result["ok"] == JsonPrimitive(true) && "reaction" in result)
+                accepted = result.text("reaction")
+            } catch (error: Exception) {
+                ensureActive()
+                failed = true
+                if (error.isNetworkFailure() || error is HttpFailure && error.code == 401) lost(error)
+            }
+            fun finish(chat: Home) = chat.copy(
+                submitting = chat.submitting - key,
+                pendingReactions = chat.pendingReactions - id,
+                failures = if (failed) chat.failures + (key to "Reaction unconfirmed. Check again after syncing.") else chat.failures,
+                messages = if (failed) chat.messages else chat.messages.map { if (it.id == id) it.withMyReaction(accepted) else it },
+            )
+            if (data.botId == message.botId) {
+                data = finish(data)
+                refresh()
+            } else chats[message.botId]?.let { chats[message.botId] = finish(it) }
+        }
     }
 
     suspend fun picture(id: String) = checkNotNull(api).picture(id)
@@ -673,6 +744,7 @@ internal class NodRepository(private val store: PairingStore) {
         if (text.length > MessageTextLimit || text.clearsChat() != confirmedClear) return false
         if (confirmedClear && (data.botId != null || !data.canSend || files.isNotEmpty() || reply != null)) return false
         if (!data.canQueue || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
+        if (!data.online && (paymentCodeLike(text) || files.isNotEmpty() || retryId != null || text.trimStart().startsWith("/"))) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pins = if (data.botId == null) validMentions(text, mentions, data.bots) else emptyList()
         if (pins.size != mentions.size) return false
@@ -680,10 +752,28 @@ internal class NodRepository(private val store: PairingStore) {
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files,
             mentions = pins, createdAt = java.time.Instant.now().toString())
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
+        if (!data.online) {
+            data = data.sendResult(id, "Queued offline. Review and send when reconnected.")
+            session.launch {
+                try { persistChats() }
+                catch (error: Exception) {
+                    ensureActive()
+                    if (data.botId == pending.botId) data = data.sendResult(id, "Couldn’t save on this phone. Copy your message.")
+                }
+            }
+            return true
+        }
         post(id, "messages", data.payload(text, id, reply, files) {
             if (pins.isNotEmpty()) put("mentions", wire.encodeToJsonElement(pins))
         })
         return true
+    }
+
+    fun discardDraft(id: String) {
+        if (id !in data.failedSends || id in data.submitting) return
+        data = data.copy(outgoing = data.outgoing.filterNot { it.id == id },
+            failedSends = data.failedSends - id, failures = data.failures - id)
+        checkpoint()
     }
 
     fun clearChat(): Boolean = send("/clear", retryId = data.outgoing.find { it.text.clearsChat() }?.id, confirmedClear = true)
@@ -756,13 +846,22 @@ internal class NodRepository(private val store: PairingStore) {
                 fun updated(home: Home) = home.sendResult(id, reason).copy(submitting = home.submitting - id)
                 if (data.botId == botId) data = updated(data)
                 else chats[botId]?.let { chats[botId] = updated(it) }
+                checkpoint()
             }
             try {
                 if (outgoing != null) {
                     outbox.withLock {
+                        if (!outgoing.text.clearsChat()) {
+                            try { persistChats() }
+                            catch (error: Exception) {
+                                ensureActive()
+                                finishSend("Couldn’t save on this phone. Free up space and retry.")
+                                return@launch
+                            }
+                        }
                         val chat = if (data.botId == botId) data else chats[botId]
                         if (chat == null || chat.outgoing.none { it.id == id }) return@launch
-                        if (chat.thread != origin.thread || chat.cleared != origin.cleared || chat.refusesCode(outgoing.text)) {
+                        if (chat.thread != origin.thread || chat.cleared != origin.cleared || !chat.canPostDraft(outgoing) || data.pairing) {
                             finishSend("Conversation changed. Review before retrying.")
                             return@launch
                         }

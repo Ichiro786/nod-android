@@ -35,12 +35,12 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     val oled = dark && colors.surface == Color.Black
     val surface = when {
         oled -> Color(0xFF141414)
-        dark -> colors.surfaceContainer
+        dark -> colors.surfaceContainerHigh
         else -> colors.surfaceContainerLow
     }
-    val tint = if (oled) .78f else if (dark) .66f else .60f
+    val tint = if (oled) .70f else if (dark) .54f else .58f
     val fallback = if (oled) .90f else if (dark) .86f else .82f
-    val hairline = Color.White.copy(alpha = if (oled) .12f else if (dark) .08f else .80f)
+    val hairline = Color.White.copy(alpha = if (oled) .14f else if (dark) .16f else .86f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31) {
         Modifier.hazeEffect(hazeState) {
             backgroundColor = surface
@@ -57,7 +57,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     return shadow(6.dp, shape, clip = false)
         .clip(shape)
         .then(backdrop)
-        .border(1.dp, hairline, shape)
+        .border(androidx.compose.ui.unit.Dp.Hairline, hairline, shape)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -80,7 +80,7 @@ internal fun SettingsHeader(
         ) {
             IconButton(onBack, enabled = backEnabled) { Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel) }
             if (step == null) {
-                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
             } else {
                 Spacer(Modifier.weight(1f))
                 Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)

@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.theme.nodBackdrop
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -139,7 +140,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
     }
 
     BackHandler(pairing) { back() }
-    Surface(Modifier.fillMaxSize(), color = colors.background) {
+    Surface(Modifier.fillMaxSize().nodBackdrop(), color = androidx.compose.ui.graphics.Color.Transparent) {
         Box(contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxSize().safeDrawingPadding().imePadding()) {
                 if (pairing) {

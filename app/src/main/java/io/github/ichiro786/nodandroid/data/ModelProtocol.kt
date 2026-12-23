@@ -74,10 +74,10 @@ internal data class ModelsSnapshot(
         connections.firstOrNull { it.id == choice.connectionId }?.pickable(false)
             ?.any { it.id == choice.modelId && choice.effort in it.efforts } == true
     } == true
-    fun describe(choice: ModelSelection?): String? = choice?.let {
+    fun describe(choice: ModelSelection?, includeAccount: Boolean = true): String? = choice?.let {
         val connection = connections.firstOrNull { row -> row.id == it.connectionId }
         val model = connection?.models?.firstOrNull { model -> model.id == it.modelId }?.name ?: it.modelId
-        listOfNotNull(model, connection?.name, connection?.label?.takeIf { it.isNotBlank() && it != connection.name }, effortName(it.effort)).joinToString(" · ")
+        listOfNotNull(model, connection?.name, connection?.label?.takeIf { includeAccount && it.isNotBlank() && it != connection.name }, effortName(it.effort)).joinToString(" · ")
     }
 }
 

@@ -143,6 +143,13 @@ internal fun TasksScreen(
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             row.delegation?.let { Text(it.name, style = MaterialTheme.typography.labelLarge, color = colors.primary) }
                                             Text(row.title, style = MaterialTheme.typography.titleMedium)
+                                            if (row.steps.isNotEmpty() && row.status in setOf("working", "waiting", "needs_you")) {
+                                                val count = row.stepIndex.coerceIn(0, row.steps.size)
+                                                Caption("$count of ${row.steps.size} steps complete")
+                                                LinearProgressIndicator(progress = { count.toFloat() / row.steps.size },
+                                                    modifier = Modifier.fillMaxWidth())
+                                            }
+                                            row.nextCheck?.let { Caption("Next check · ${local(it)}") }
                                             val detail = row.question ?: row.result.ifBlank { row.now }
                                             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                                                 color = colors.onSurfaceVariant)

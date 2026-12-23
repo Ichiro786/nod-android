@@ -64,3 +64,26 @@ map tiles or draw comparison bars. Service connections open the Apps page.
 Bug diagnostics remain on the host. The interaction UI uses the server’s
 status and pending state, with expiry enforced by the host at selection time.
 Live responses, rendering, TalkBack and gestures still need a paired device.
+
+## Android 0.12 review
+
+The 16 synthetic fixtures were rechecked with the exported Zod 4.6.7 schema
+from the pinned tag. The reference test used Node 24 and a scratch copy of
+presentation.ts and its local imports. All 16 distinct types parsed. There
+were no live customer captures. The source index also covers the message
+envelope, approvals, interaction state, waiting handoff and payment request
+references.
+
+A reaction is a separate message action. The host accepts a single emoji
+or null to remove the owner's selection. A reaction may start a new turn.
+The client overlays the pending selection locally, retains assistant
+reactions and removes the overlay on completion or failure. It does not
+infer a participant from a reaction count.
+
+Provider failures use the stream prefixes in server/thread.ts L1990–1996.
+The details action expands curated guidance only. Pending choices, approvals,
+presentations, handoffs and payment verification rows are excluded from the
+new disk transcript. Reconnect before acting. A service presentation opens
+Apps for account setup. A card cannot grant permission to submit a password,
+change a recipient or enter a payment code. Editing an approval in place
+requires a host contract beyond the approved boolean in the current answer.

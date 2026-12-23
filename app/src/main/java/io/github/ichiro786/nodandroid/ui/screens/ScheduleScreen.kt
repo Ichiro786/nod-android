@@ -127,9 +127,9 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                         Caption(local(run.createdAt))
                     }
                     run.costUsd?.let { Caption(dollars(it)) }
-                    val preview = run.messagePreview ?: run.error
+                    val preview = run.error?.let { io.github.ichiro786.nodandroid.data.replyIssue(it).title } ?: run.messagePreview
                     preview?.let { Text(it) }
-                    val text = run.messageText?.takeUnless { it == run.messagePreview }
+                    val text = run.messageText?.takeUnless { run.error != null || it == run.messagePreview }
                     if (text != null) {
                         if (expanded == run.id) Text(text)
                         FilledTonalButton({ expanded = if (expanded == run.id) null else run.id }) {

@@ -76,13 +76,12 @@ internal fun approvalReceipt(state: String, answered: String?, failure: String? 
     "done" -> ApprovalReceipt("Approved · Done", ReceiptKind.Approved)
     "declined" -> ApprovalReceipt("Skipped", ReceiptKind.Skipped)
     "expired", "uncertain" -> {
-        val reason = failure?.takeIf { it.length <= 240 && safeApprovalText(it) && it.none { ch -> ch in "<>{}" } }
         val status = when {
             state == "uncertain" -> "May have run. Check the app before trying again."
             failure != null -> "Didn’t run. Check the app for details."
             else -> "Expired"
         }
-        ApprovalReceipt(listOfNotNull(status, reason).joinToString("\n"), ReceiptKind.Expired)
+        ApprovalReceipt(status, ReceiptKind.Expired)
     }
     "pending" -> answered?.let { ApprovalReceipt("Answered · $it", ReceiptKind.Answered) }
     else -> ApprovalReceipt(desktop, ReceiptKind.Computer)
