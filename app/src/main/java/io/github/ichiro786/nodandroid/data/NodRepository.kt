@@ -94,7 +94,12 @@ internal data class Home(
 
     fun canAnswer(message: Message) = online && message.botId == botId && verification.isEmpty() && message.pending &&
         message.role == "assistant" && !message.unsupported && !message.computerOnly &&
-        message.id !in submitting && message.id !in answered
+        message.id !in hidden && message.id !in submitting && message.id !in answered
+
+    // src/web/pages/chat.tsx offers Continue only on the latest host-authorized failure.
+    fun canContinue(message: Message) = message.retryable && message.row == ChatRow.Reply &&
+        message.botId == botId && message.id !in hidden && message == messages.lastOrNull() &&
+        online && !working && !needsYou && !message.pending && message.turnId !in background
 
     fun justSucceeded(latest: List<Turn>, saved: List<Message> = emptyList()): Boolean {
         val sent = outgoing.map { it.id }.toSet()
@@ -497,11 +502,12 @@ internal class NodRepository(private val store: PairingStore) {
         val turns = s.turns.filter { it.botId == botId }
         val background = (if (same) old.background else emptySet()) +
             backgroundTurns(turns, s.activity.filter { it.botId == botId })
-        val waiting = s.messages.filter { it.botId == botId && it.pending }.mapNotNull { it.turnId }.toSet() +
+        val pending = s.pendingAnswerChoiceMessageIds?.toSet()
+        val latest = s.messages.filter { it.botId == botId && it.id !in s.hiddenMessageIds }.map { it.withPending(pending) }
+        val waiting = latest.filter { it.pending }.mapNotNull { it.turnId }.toSet() +
             s.verificationRequests.filter { it.botId == botId }.map { it.turnId }
         val running = runningChatTurns(turns, background) - waiting
         val completed = turns.filter { it.id !in running }.map { it.id }.toSet() + waiting
-        val latest = s.messages.filter { it.botId == botId }
         val ended = same && old.justSucceeded(turns, latest)
         val ids = latest.map { it.id }.toSet()
         val overlap = old.messages.indexOfFirst { it.id in ids }
@@ -509,8 +515,7 @@ internal class NodRepository(private val store: PairingStore) {
             old.messages.take(overlap).filterNot { it.id in s.hiddenMessageIds } else emptyList()
         val streams = if (same) old.streams else Streams()
         val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn !in running }.keys
-        val pending = s.pendingAnswerChoiceMessageIds?.toSet()
-        val messages = (older + latest).map { it.withPending(pending) }
+        val messages = older.map { it.withPending(pending) } + latest
         val failedTurn = failedOwnerTurn(turns, messages, background)
         data = old.copy(
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
@@ -674,6 +679,10 @@ internal class NodRepository(private val store: PairingStore) {
     }
 
     fun clearChat(): Boolean = send("/clear", retryId = data.outgoing.find { it.text.clearsChat() }?.id, confirmedClear = true)
+
+    fun continueReply(message: Message) {
+        if (data.canContinue(message)) send("Continue", message.id)
+    }
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&

@@ -18,7 +18,8 @@ internal const val ONGOING = "nod_ongoing"
 
 internal enum class AlertAction { Approve, Decline, Reply }
 
-internal fun String.safeAlertReply() = safeApprovalText(this) && !paymentCodeLike(this) && !trimStart().startsWith("/")
+internal fun String.safeAlertReply() = length <= MessageTextLimit && !trimStart { it.isWhitespace() || it == '\uFEFF' }.startsWith("/") &&
+    safeApprovalText(this) && !paymentCodeLike(this)
 
 internal data class Alert(
     val key: String, val channel: String, val task: String? = null, val bot: String? = null,

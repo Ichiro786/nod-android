@@ -127,6 +127,7 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val attachments: List<Attachment> = emptyList(),
     val reaction: String? = null,
     val passed: Boolean = false,
+    val retryable: Boolean = false,
     val replyTo: ReplyReference? = null,
     val snippet: String? = null,
     val speakerBotId: String? = null,
@@ -255,7 +256,7 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
-    val foreground get() = !background && taskId == null && runId == null
+    val foreground get() = !background && taskId == null && runId == null && scheduleId == null
 }
 
 // Turns this chat must not treat as its own: background, task and schedule-run activity, and non-owner sources.

@@ -379,6 +379,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         }
                                     }
                                 }
+                                if (home.canContinue(message)) {
+                                    FilledTonalButton({ repository.continueReply(message) }, enabled = !mediaBusy) {
+                                        Text("Try again")
+                                    }
+                                }
                                 ProgressOrError(home, "react:${message.id}")
                             }
                         }
