@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.Manifest
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
@@ -44,11 +45,12 @@ import kotlinx.coroutines.launch
 // Voice is transcribed on the server, so it can't be checked for a spoken code first.
 private const val codeRefusal = "A payment is waiting for its card security code. Enter it on your computer, not in this chat."
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
     change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit,
-    attachment: Attachment?, changeAttachment: (Attachment?) -> Unit, openArtifacts: () -> Unit, clear: () -> Unit,
+    attachment: Attachment?, changeAttachment: (Attachment?) -> Unit, openArtifacts: () -> Unit, confirmClear: () -> Unit, clear: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -175,7 +177,9 @@ internal fun ChatComposer(
         }
     }
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
-    val showMic = compact && draft.text.isBlank() && attachment == null && recorder == null
+    val showMic = draft.text.isBlank() && attachment == null && recorder == null
+    val corner by animateDpAsState(if (showMic) 28.dp else if (recorder != null) 12.dp else 20.dp,
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Composer action shape")
     fun startRecording() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
@@ -212,12 +216,12 @@ internal fun ChatComposer(
                 Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        FilledTonalIconButton({ attachMenu = true }, enabled = available && attachment == null, shape = CircleShape,
+                        FilledTonalIconButton({ attachMenu = true }, enabled = available, shape = CircleShape,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                            Icon(Icons.Default.Add, "Attach a file")
+                            Icon(Icons.Default.Add, "Attachments and chat options")
                         }
                         DropdownMenu(attachMenu, { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("From this phone") }, onClick = {
+                            DropdownMenuItem(text = { Text("From this phone") }, enabled = attachment == null, onClick = {
                                 attachMenu = false
                                 try {
                                     picker.launch(arrayOf("*/*"))
@@ -228,10 +232,17 @@ internal fun ChatComposer(
                             repository.trust?.let { trust ->
                                 VaultActions(trust, home.online, chat = true) { attachMenu = false; repository.refresh() }
                             }
-                            DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
+                            DropdownMenuItem(text = { Text("From Artifacts") }, enabled = attachment == null, onClick = {
                                 attachMenu = false
                                 openArtifacts()
                             })
+                            if (home.botId == null && home.messages.isNotEmpty()) {
+                                HorizontalDivider()
+                                DropdownMenuItem({ Text("Clear chat") }, {
+                                    attachMenu = false
+                                    confirmClear()
+                                })
+                            }
                         }
                     }
                     if (home.botId == null) repository.models?.let { ChatModels(it) }
@@ -242,7 +253,7 @@ internal fun ChatComposer(
                             unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                             disabledIndicatorColor = Color.Transparent))
-                    if (!compact) IconButton(::startRecording, enabled = available && attachment == null) {
+                    if (!compact && !showMic) IconButton(::startRecording, enabled = available && attachment == null) {
                         ComposerIcon(false)
                     }
                 }
@@ -250,7 +261,7 @@ internal fun ChatComposer(
             FilledIconButton({
                 if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
-                else if (draft.text.clearsChat()) error = "Use More chat options in the main chat to clear it."
+                else if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
                 else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
                 else if (home.refusesCode(draft.text)) error = codeRefusal
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
@@ -260,9 +271,9 @@ internal fun ChatComposer(
                     error = null
                     clear()
                 }
-            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
                 enabled = if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
-                ComposerIcon(!showMic)
+                AnimatedContent(!showMic, label = "Record or send") { send -> ComposerIcon(send) }
             }
         }
     }
@@ -270,7 +281,7 @@ internal fun ChatComposer(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T : Any> ComposerLine(value: T?, label: String, content: @Composable (T) -> Unit) {
+internal fun <T : Any> ComposerLine(value: T?, label: String, content: @Composable (T) -> Unit) {
     val size = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     AnimatedContent(
         targetState = value,
