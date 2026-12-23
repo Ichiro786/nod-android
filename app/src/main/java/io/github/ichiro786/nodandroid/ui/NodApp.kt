@@ -49,6 +49,7 @@ import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.components.SettingsHeader
 import io.github.ichiro786.nodandroid.ui.screens.*
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -103,7 +104,9 @@ internal fun NodApp(
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
 ) {
-    val home by repository.home.collectAsStateWithLifecycle()
+    // The shell needs stream membership and turn identity, never each incoming token.
+    val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
+    val home by shell.collectAsStateWithLifecycle(repository.home.value.withoutReplyText())
     if (home.connection == Connection.Loading) return
     val pairLink by repository.pairLink.collectAsStateWithLifecycle()
     pairLink?.let { PairLinkPrompt(it, home, repository) }

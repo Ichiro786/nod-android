@@ -21,6 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -114,7 +117,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val messages = remember(home.messages, home.outgoing) {
         (home.messages + home.outgoing).distinctBy { it.id }.asReversed()
     }
-    val structure = home.streams.withoutText()
+    val structure = home.streams
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
     val offset = (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
@@ -224,10 +227,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
                         if (entry.streaming) {
                             Bubble(available, streaming = true) {
-                                val latestText by rememberUpdatedState(home.streams.active[message.streamId.orEmpty()]?.text.orEmpty())
-                                val rendered by produceState(latestText) {
-                                    snapshotFlow { latestText }.throttleLatest(StreamRenderMs).collect { value = it }
-                                }
+                                val rendered = streamText(repository, message).orEmpty()
                                 if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
                             }
                             if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
@@ -451,7 +451,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             val message = current?.message
             val text = when {
                 message == null -> null
-                current?.streaming == true -> home.streams.active[message.streamId.orEmpty()]?.text
+                current?.streaming == true -> streamText(repository, message)
                 message.openQuestion -> message.questionSpeech()
                 message.row == ChatRow.User -> message.displayText ?: message.text
                 message.row == ChatRow.Reply -> message.replyText
@@ -567,6 +567,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun streamText(repository: NodRepository, message: Message): String? {
+    fun text(home: Home) = home.streams.active[message.streamId.orEmpty()]?.takeIf { it.turn == message.turnId }?.text
+    val updates = remember(repository, message.streamId, message.turnId) {
+        repository.home.map { text(it) }.distinctUntilChanged().throttleLatest(StreamRenderMs)
+    }
+    return updates.collectAsStateWithLifecycle(text(repository.home.value)).value
 }
 
 @Composable

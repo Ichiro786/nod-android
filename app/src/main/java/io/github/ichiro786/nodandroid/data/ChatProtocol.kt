@@ -91,7 +91,9 @@ internal fun Home.sendResult(id: String, failure: String?): Home {
     val pending = outgoing.find { it.id == id } ?: return this
     if (failure != null) return copy(failedSends = failedSends + id, failures = failures + (id to failure))
     // POST can finish before the next snapshot. Keep the optimistic row under its original lazy key.
-    val visible = !pending.text.clearsChat() && messages.none { it.id == id }
+    // Clear returns no timestamp. Only the next snapshot can authorize follow-ups.
+    if (pending.text.clearsChat()) return this
+    val visible = messages.none { it.id == id }
     return copy(outgoing = outgoing - pending, messages = if (visible) messages + pending else messages,
         failedSends = failedSends - id, failures = failures - id)
 }

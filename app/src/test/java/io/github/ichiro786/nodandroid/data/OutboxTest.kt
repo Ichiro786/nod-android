@@ -14,6 +14,12 @@ class OutboxTest {
         assertFalse(home.copy(outgoing = listOf(first.copy(text = "/clear"))).canQueue)
     }
 
+    @Test fun successfulClearBlocksFollowUpsUntilTheNewSnapshotArrives() {
+        val clear = home.copy(outgoing = listOf(first.copy(text = "/clear")))
+        assertFalse(clear.sendResult("a", null).canQueue)
+        assertTrue(clear.sendResult("a", "Rejected").canQueue)
+    }
+
     @Test fun acceptedAndFailedSendsDoNotKeepTheAvatarWorking() {
         val failed = home.sendResult("a", "Try again")
         assertTrue(failed.sending)
