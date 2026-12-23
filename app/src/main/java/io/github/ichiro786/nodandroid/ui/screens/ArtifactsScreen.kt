@@ -8,6 +8,8 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,7 +111,13 @@ internal fun ArtifactsScreen(
         }
     }
     page.value?.artifacts?.find { it.id == selected }?.let { item ->
-        ArtifactDetail(library, item, chatName, { selected = null }, attach)
+        ArtifactDetail(library, item, chatName, { selected = null }, attach) { latest ->
+            page.value = page.value?.let { current ->
+                current.copy(artifacts = current.artifacts.map {
+                    if (it.id != item.id) it else it.copy(version = latest.version, createdAt = latest.createdAt, artifact = latest.artifact)
+                })
+            }
+        }
     }
     delete?.let { item ->
         ConnectionForm("Delete artifact?", { if (!action.busy) delete = null }) {
@@ -134,8 +144,10 @@ internal fun ArtifactsScreen(
 @Composable
 private fun ArtifactDetail(
     library: LibraryRepository, entry: ArtifactEntry, chatName: String, close: () -> Unit, attach: (Attachment) -> Unit,
+    updated: (ArtifactVersion) -> Unit,
 ) {
     val versions = workRead(library to entry.id, Unit) { library.versions(entry.id) }
+    LaunchedEffect(versions.value) { versions.value?.firstOrNull()?.let(updated) }
     val context = LocalContext.current
     val save = rememberArtifactSave(library)
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -162,7 +174,12 @@ private fun ArtifactDetail(
         Text(file.name, style = MaterialTheme.typography.titleMedium)
         Text("${local(selectedVersion?.createdAt ?: entry.createdAt)} · ${android.text.format.Formatter.formatFileSize(context, file.size)}",
             style = NodMono)
-        key(file.id) { ArtifactPreview(library, file) }
+        key(file.id) {
+            ArtifactPreview(library, file, versions.value?.firstOrNull()?.artifact?.id == file.id) {
+                selection = null
+                versions.retry++
+            }
+        }
         Button({ attach(file.attachment()) }, Modifier.fillMaxWidth(), enabled = !save.busy) {
             Text("Attach to $chatName", maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -174,10 +191,24 @@ private fun ArtifactDetail(
 @Composable
 internal fun AttachmentSheet(library: LibraryRepository, attachment: Attachment, close: () -> Unit) {
     val save = rememberArtifactSave(library)
-    val file = attachment.file()
-    ConnectionForm(attachment.name.ifBlank { "Attachment" }, { if (!save.busy) close() }) {
+    var currentId by rememberSaveable(attachment.id) { mutableStateOf(attachment.id) }
+    val metadata = workRead(library to currentId, Unit) { library.artifactMetadata(currentId) }
+    val file = metadata.value ?: attachment.file()
+    ConnectionForm(file.name.ifBlank { "Attachment" }, { if (!save.busy) close() }) {
         WorkError(save.error)
-        key(file.id) { ArtifactPreview(library, file) }
+        WorkError(if (metadata.error) "Couldn’t load file details." else null) { metadata.retry++ }
+        if (metadata.value == null && !metadata.error) {
+            WorkLoading()
+            return@ConnectionForm
+        }
+        if (file.size >= 0) {
+            Text(listOfNotNull(file.version?.let { "Version ${it.version}" }, file.mime,
+                android.text.format.Formatter.formatFileSize(LocalContext.current, file.size)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        key(file.id) {
+            ArtifactPreview(library, file, metadata.value != null) { currentId = it.id }
+        }
         SaveCopyButton(save, file)
         TextButton(close, Modifier.fillMaxWidth(), enabled = !save.busy) { Text("Close") }
     }
@@ -247,9 +278,27 @@ private sealed interface Preview {
 private const val maxPreviewSize = 12L * 1024 * 1024
 
 @Composable
-private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
-    val mime = file.mimeType.substringBefore(';').lowercase()
-    val text = mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "application/x-ndjson")
+private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile, editable: Boolean, saved: (ArtifactFile) -> Unit) {
+    val mime = file.mime
+    val workbook = file.extension == "xlsx" || mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    val tsv = file.extension == "tsv" || mime == "text/tab-separated-values"
+    val csv = tsv || file.extension == "csv" || mime == "text/csv"
+    if (file.size in 1L..1_048_576L && (csv || workbook)) {
+        val data = workRead(library to file.id, Unit) {
+            withContext(Dispatchers.IO) {
+                val bytes = library.artifactPreview(file, false)
+                require(bytes.size.toLong() == file.size)
+                if (workbook) workbookSheet(bytes) else csvSheet(bytes, tsv)
+            }
+        }
+        if (!data.error) {
+            val sheet = data.value
+            if (sheet == null) WorkLoading() else SheetGrid(library, file, sheet, editable, saved)
+            return
+        }
+        WorkError("Couldn’t open this sheet safely. Save a copy to use a spreadsheet app.") { data.retry++ }
+    }
+    val text = csv || file.markdown || mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "application/x-ndjson")
     val pdf = mime == "application/pdf"
     val raster = mime in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/avif")
     if ((!text && !pdf && !raster) || (!text && file.size > maxPreviewSize)) {
@@ -289,7 +338,17 @@ private fun ArtifactPreview(library: LibraryRepository, file: ArtifactFile) {
     WorkError(if (preview.error) "Couldn’t display the preview. Try saving a copy." else null) { preview.retry++ }
     when (val result = preview.value) {
         is Preview.Text -> Panel {
-            SelectionContainer { Text(result.text, style = NodMono) }
+            if (file.markdown) {
+                val system = LocalUriHandler.current
+                val links = remember(system) {
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            if (httpsAddress(uri) != null) runCatching { system.openUri(uri) }
+                        }
+                    }
+                }
+                ReplyText(result.text.removePrefix("\uFEFF"), links)
+            } else SelectionContainer { Text(result.text, style = NodMono) }
             if (result.shortened) Text("Preview shortened. Save a copy for the full file.")
         }
         is Preview.Image -> {
@@ -326,5 +385,66 @@ private fun renderPdf(bytes: ByteArray, cache: File, number: Int): Preview.Image
         }
     } finally {
         file.delete()
+    }
+}
+
+@Composable
+private fun SheetGrid(
+    library: LibraryRepository, file: ArtifactFile, sheet: ArtifactSheet, editable: Boolean, saved: (ArtifactFile) -> Unit,
+) {
+    val canEdit = remember(sheet, editable) { editable && sheet.rows.any { row -> row.any { it.edit != null } } }
+    var selected by remember(sheet) { mutableStateOf<Pair<Int, Int>?>(null) }
+    val columns = remember(sheet) { sheet.rows.maxOfOrNull { it.size } ?: 0 }
+    Text(if (canEdit) "Tap a cell to save a new version." else "Read only · Open the latest version or save a copy.",
+        style = MaterialTheme.typography.bodySmall)
+    if (columns == 0) {
+        Text("This sheet is empty.")
+        return
+    }
+    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        LazyColumn(Modifier.width((columns * 128).dp).heightIn(max = 288.dp)) {
+            itemsIndexed(sheet.rows) { r, row ->
+                Row {
+                    row.forEachIndexed { c, cell ->
+                        Surface(onClick = { selected = r to c }, modifier = Modifier.width(128.dp).height(56.dp).padding(2.dp),
+                            shape = MaterialTheme.shapes.small, color = if (r == 0) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                Text(cell.value.ifEmpty { "Empty" }, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    selected?.let { (r, c) ->
+        val cell = sheet.rows[r][c]
+        val edit = cell.edit.takeIf { editable }
+        var draft by remember(cell) { mutableStateOf(cell.value) }
+        val action = rememberWorkAction()
+        AlertDialog(
+            onDismissRequest = { if (!action.busy) selected = null },
+            title = { Text("Row ${r + 1} · Column ${c + 1}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(draft, { if (it.length <= 32767 && library.safeInput(it)) draft = it },
+                        readOnly = edit == null || action.busy, maxLines = 5, label = { Text("Cell value") })
+                    WorkError(action.error)
+                }
+            },
+            confirmButton = {
+                if (edit != null) Button({
+                    action.perform("Couldn’t save this value. Check the cell format and connection.") {
+                        saved(library.editArtifact(file, edit, draft))
+                        selected = null
+                    }
+                }, enabled = draft != cell.value && !action.busy) {
+                    Text(if (action.busy) "Saving…" else "Save version")
+                }
+            },
+            dismissButton = { TextButton({ selected = null }, enabled = !action.busy) { Text("Close") } },
+        )
     }
 }

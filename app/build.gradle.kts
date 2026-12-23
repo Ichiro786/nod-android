@@ -1,8 +1,11 @@
 plugins {
     alias(libs.plugins.android.application)
+    id("com.google.gms.google-services") version "4.4.4" apply false
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
 
 android {
     namespace = "io.github.ichiro786.nodandroid"
@@ -14,8 +17,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.9.1"
+        versionCode = 16
+        versionName = "0.11.4"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
@@ -47,6 +50,8 @@ android {
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation(libs.browser)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation.compose)

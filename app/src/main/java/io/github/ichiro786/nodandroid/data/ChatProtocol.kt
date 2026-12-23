@@ -53,3 +53,45 @@ internal fun Home.briefMessages(): Set<String> {
 }
 
 // Presentation cards (Message.card, ChatCard, CardRow, Picture, artifactId) live in PresentationCards.kt.
+
+// src/web/components/bot-mentions.tsx and src/shared/bot-mentions.ts.
+// Explicit picks pin an identity. Nod resolves ordinary typed mentions and Markdown itself.
+private val picker = Regex("""(?:^|\s|\()@([^@\n]{0,40})$""")
+internal fun mentionStart(text: String, cursor: Int): Int? {
+    if (cursor !in 1..text.length) return null
+    val before = text.substring(0, cursor)
+    if (before.count { it == '`' } % 2 != 0 || before.split("~~~").size % 2 == 0) return null
+    return picker.find(before)?.let { cursor - it.groupValues[1].length - 1 }
+}
+
+internal fun validMentions(text: String, pins: List<BotMention>, bots: List<Bot>) = pins.filter { pin ->
+    val after = pin.offset + 1 + pin.name.length
+    text.startsWith("@${pin.name}", pin.offset) && text.getOrNull(after)?.let { it == '_' || it.isLetterOrDigit() } != true &&
+        bots.any { it.id == pin.botId && it.name == pin.name }
+}.distinctBy { it.offset }.take(100)
+
+internal fun PhoneOffer.answer(choice: String): JsonObject? {
+    if (choice != "not_now" && (choice !in channels || choice !in setOf("telegram", "whatsapp"))) return null
+    return buildJsonObject { put("choice", choice) }
+}
+
+// Only inbox messages already synchronized to this chat. Never display raw schedule previews.
+internal fun Home.inbox(): List<Message> {
+    val deliveries = runs.mapNotNull { it.messageId }.toSet() + firstBriefIds
+    return messages.asReversed().filter {
+        it.botId == botId && it.role == "assistant" && it.id !in hidden && it.turnId !in verification &&
+            it.id !in answered && (it.pending || it.id in deliveries)
+    }.sortedByDescending { it.pending }
+}
+
+// Voice and destructive controls still use canSend. Plain follow-ups enter the ordered outbox.
+internal val Home.canQueue get() = online && outgoing.none { it.id !in failedSends && it.text.trim().equals("/clear", true) }
+
+internal fun Home.sendResult(id: String, failure: String?): Home {
+    val pending = outgoing.find { it.id == id } ?: return this
+    if (failure != null) return copy(failedSends = failedSends + id, failures = failures + (id to failure))
+    // POST can finish before the next snapshot. Keep the optimistic row under its original lazy key.
+    val visible = !pending.text.trim().equals("/clear", true) && messages.none { it.id == id }
+    return copy(outgoing = outgoing - pending, messages = if (visible) messages + pending else messages,
+        failedSends = failedSends - id, failures = failures - id)
+}

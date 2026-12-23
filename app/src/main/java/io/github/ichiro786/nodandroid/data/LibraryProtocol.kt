@@ -94,7 +94,26 @@ internal data class AppSetupLink(
 @Serializable internal data class AppLaunch(val attempt: String? = null, val url: String? = null, val ok: Boolean = false)
 @Serializable internal data class McpProposal(val id: String)
 
-internal data class AppSignIn(val name: String, val url: String, val proposal: String?, val opened: Boolean = false)
+// Discovered connections may remove the grant locally even if provider revocation fails.
+@Serializable
+internal data class AppDisconnect(val ok: Boolean, val revocation: String? = null) {
+    val needsRevocation get() = revocation != null && revocation != "revoked"
+}
+
+internal const val maxSetupAge = 15 * 60_000L // discovered_connection_proposals.expires_at
+
+@Serializable
+internal data class AppSignIn(
+    val name: String, val url: String, val proposal: String?,
+    val expiresAt: Long,
+    val opened: Boolean = false,
+) {
+    fun validFor(pair: Pairing, now: Long = System.currentTimeMillis()) =
+        expiresAt - now in 1L..maxSetupAge && url.length <= 16_000 && httpsAddress(url) != null &&
+            pair.safeInput(url) && pair.safeInput(name) && (proposal == null || wireUuid.matches(proposal))
+
+    override fun toString() = "AppSignIn(opened=$opened)"
+}
 
 @Serializable
 internal data class Discovery(
@@ -185,6 +204,22 @@ internal data class ArtifactEntry(
 @Serializable
 internal data class ArtifactVersion(val version: Int, val createdAt: String, val artifact: ArtifactFile)
 @Serializable
-internal data class ArtifactFile(val id: String, val name: String, val mimeType: String, val size: Long) {
+internal data class ArtifactGroup(val id: String, val version: Int)
+@Serializable
+internal data class ArtifactFile(
+    val id: String, val name: String, val mimeType: String, val size: Long,
+    val version: ArtifactGroup? = null,
+) {
     fun attachment() = Attachment(id, name)
+    val mime get() = mimeType.substringBefore(';').trim().lowercase()
+    val extension get() = name.substringAfterLast('.', "").lowercase()
+    val markdown get() = extension in setOf("md", "markdown", "mdown") || mime in setOf("text/markdown", "text/x-markdown")
 }
+
+internal fun artifactLinkId(value: String, origin: String): String? = runCatching {
+    val base = URI("$origin/")
+    val url = base.resolve(value.trim())
+    require(url.scheme == base.scheme && url.host.equals(base.host, true) && url.port == base.port &&
+        url.userInfo == null && url.rawPath.startsWith("/api/artifacts/"))
+    url.rawPath.removePrefix("/api/artifacts/").takeIf(wireUuid::matches)
+}.getOrNull()

@@ -190,6 +190,9 @@ internal fun ModelsScreen(
                                 is ModelPage.Connect -> {
                                     val provider = current.provider
                                     ModelHeading(provider.name, large = true)
+                                    if (provider.id == "anthropic") ModelHint(
+                                        "Claude plan sign-in requires Claude Code on the computer. You can connect an Anthropic API key here."
+                                    )
                                     if (provider.id == "openai" || provider.id == "openrouter") {
                                         val name = if (provider.id == "openai") "ChatGPT" else "OpenRouter"
                                         ModelRow("Sign in with $name", if (provider.id == "openai")
@@ -272,7 +275,7 @@ private fun ModelOverview(
     if (snapshot.connections.isEmpty()) EmptyPanel("No model connected", "Add a provider to get started.")
     snapshot.connections.forEach { connection ->
         ModelRow(connection.name, connection.detail, Icons.Default.Lock, enabled,
-            connected = connection.status == "connected") { manage(connection) }
+            connected = connection.status == "connected", provider = connection.provider) { manage(connection) }
     }
     ModelRow("Add a provider", "Search the provider catalog", Icons.Default.Add, enabled, onClick = openCatalog)
 
@@ -331,6 +334,28 @@ private fun ConnectionDetails(
         }
     }
     state.error?.let { ModelError(it) }
+    if (connection.provider == "compatible" && connection.status == "connected" && connection.models.isNotEmpty()) {
+        var id by remember(connection.id) { mutableStateOf(connection.models.first().id) }
+        val model = connection.models.firstOrNull { it.id == id } ?: connection.models.first()
+        var values by remember(model) { mutableStateOf(rateFields.map { key ->
+            ((model.pricing as? JsonObject)?.get(key) as? JsonPrimitive)?.doubleOrNull?.toString() ?: "0"
+        }) }
+        ModelCard {
+            ModelHeading("Pricing in USD per million tokens")
+            ModelMenu("Model", model.id, connection.models.map { ModelNamedItem(it.id, it.name) }, !state.busy) { id = it }
+            listOf("Input", "Output", "Cache read", "Cache write").forEachIndexed { index, label ->
+                ModelInput(label, values[index], !state.busy, keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal) { text ->
+                    values = values.toMutableList().apply { set(index, text) }
+                }
+            }
+            val rates = modelRates(values)
+            ModelPrimary("Save rates", !state.busy && rates != null) {
+                rates?.let { repository.price(connection, model, it) }
+            }
+            TextButton({ repository.price(connection, model, JsonPrimitive("free")) }, enabled = !state.busy) { Text("Free or included") }
+            TextButton({ repository.price(connection, model, JsonNull) }, enabled = !state.busy) { Text("Clear custom pricing") }
+        }
+    }
     if (!connection.managed) {
         FilledTonalButton(onClick = { confirm = true }, enabled = !state.busy) {
             Text("Remove connection", color = MaterialTheme.colorScheme.error)
@@ -367,7 +392,7 @@ private fun ProviderCatalog(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { ModelHeading("Connect a provider", large = true) }
-        item { ModelSearch(query, "Search 42 providers") { query = it } }
+        item { ModelSearch(query, "Search ${modelProviders.size} providers") { query = it } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProviderChip("All providers", !connectedOnly) { connectedOnly = false }
@@ -401,7 +426,7 @@ private fun ProviderRow(provider: ModelProvider, snapshot: ModelsSnapshot?, onPi
         provider.id in listOf("openai", "openrouter") -> "Sign-in or API key"
         else -> "API key"
     }
-    ModelRow(provider.name, detail, Icons.Default.Lock, connected = connected > 0, onClick = onPick)
+    ModelRow(provider.name, detail, Icons.Default.Lock, connected = connected > 0, provider = provider.id, onClick = onPick)
 }
 
 @Composable
@@ -478,7 +503,7 @@ private fun ModelOnboarding(
             OutlinedButton(repository::load, enabled = enabled) { Text("Refresh model status") }
         }
         if (configured) {
-            ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, chooseModel)
+            ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, onClick = chooseModel)
             ModelPrimary("Finish setup", enabled, onExit)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -607,14 +632,16 @@ internal fun ModelPicker(
         is ModelTarget.Backup -> "Backup model ${target.index + 1}"
     }
     var selected by remember { mutableStateOf(saved) }
+    val prefs = LocalContext.current.getSharedPreferences("model_favourites", android.content.Context.MODE_PRIVATE)
+    var favourites by remember { mutableStateOf(prefs.getStringSet("ids", emptySet()).orEmpty().toSet()) }
     val rows = snapshot.connections.mapNotNull { connection ->
         val choices = connection.pickable(taskPicker || target != ModelTarget.Chat).filter { model ->
             (target !is ModelTarget.Backup || snapshot.backups.withIndex().none { (index, other) ->
                 index != target.index && other.connectionId == connection.id && other.modelId == model.id
             }) && (model.name.contains(query.trim(), true) || model.id.contains(query.trim(), true) ||
-                connection.name.contains(query.trim(), true))
+                connection.name.contains(query.trim(), true) || connection.label.contains(query.trim(), true))
         }
-        if (choices.isEmpty()) null else connection to choices
+        if (choices.isEmpty()) null else connection to choices.sortedByDescending { "${connection.id}/${it.id}" in favourites }
     }
     LazyColumn(
         modifier, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
@@ -640,7 +667,7 @@ internal fun ModelPicker(
             OutlinedButton({ onDefault(false) }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Remove this backup") }
         }
         item { ModelSearch(query, "Search connected models") { query = it } }
-        rows.forEach { (connection, choices) ->
+        rows.sortedByDescending { (account, choices) -> "${account.id}/${choices.first().id}" in favourites }.forEach { (connection, choices) ->
             item(key = "account-${connection.id}") {
                 ModelHeading(listOf(connection.name, connection.label).filter(String::isNotBlank).distinct().joinToString(" · "))
             }
@@ -649,11 +676,15 @@ internal fun ModelPicker(
                 if (active) {
                     ModelCard(highlight = true) {
                         ModelHeading(model.name)
+                        val key = "${connection.id}/${model.id}"
+                        FilterChip(key in favourites, {
+                            favourites = if (key in favourites) favourites - key else favourites + key
+                            prefs.edit().putStringSet("ids", favourites).apply()
+                        }, { Text(if (key in favourites) "Favourite" else "Add to favourites") })
                         ModelHint(model.id)
                         model.textModelName?.let { ModelHint("Uses $it for text work") }
                         priceLabel(connection, model)?.let { Text(it, style = NodMono) }
-                        ModelMenu("Reasoning effort", selected?.effort,
-                            model.efforts.map { ModelNamedItem(it, effortName(it)) }, enabled) { effort ->
+                        EffortControl(model.efforts, selected?.effort, enabled) { effort ->
                             selected = ModelSelection(connection.id, model.id, effort)
                         }
                         val choice = selected
@@ -675,7 +706,7 @@ internal fun ModelPicker(
 }
 
 private fun priceLabel(connection: ModelConnection, model: ModelChoice): String? {
-    if (connection.provider !in listOf("openrouter", "hostinger", "bifrost")) return null
+    if (connection.provider == "elevenlabs") return null
     if (model.pricing == JsonPrimitive("variable")) return "Variable pricing"
     val pricing = model.pricing as? JsonObject ?: return null
     val input = (pricing["input"] as? JsonPrimitive)?.doubleOrNull ?: return null

@@ -138,7 +138,7 @@ private fun VaultScreen(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
-                        Text("Logins and cards stay encrypted on your Nod server. Manage and view saved secrets on your computer.")
+                        Text("Logins and cards stay encrypted on your Nod server. Add a login with biometrics. Reveal or edit saved secrets on your computer.")
                     }
                 }
             }
@@ -150,10 +150,7 @@ private fun VaultScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${logins.size} logins · ${cards.size} cards", Modifier.weight(1f))
-                    Surface(shape = MaterialTheme.shapes.medium, color = colors.secondaryContainer) {
-                        Text("Computer only", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelLarge)
-                    }
+                    VaultActions(trust, home.online) { status.retry++ }
                 }
             }
             listOf("Logins" to logins, "Cards" to cards).forEach { (title, group) ->

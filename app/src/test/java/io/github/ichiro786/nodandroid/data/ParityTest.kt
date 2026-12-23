@@ -16,9 +16,18 @@ class ParityTest {
     }
 
     @Test fun passOnce() {
-        val m = wire.decodeFromString<Message>("""{"id":"m","role":"assistant","presentation":{"type":"pass","botId":"bot"}}""")
-        assertEquals("bot", m.passBot())
+        val bot = "efb9bb41-5bf8-4583-b521-b814ea77394d"
+        fun handoff(version: Int = 1, id: String = bot, body: String = "Review this") =
+            Message("m", "assistant", presentation = wire.parseToJsonElement(
+                """{"type":"pass","version":$version,"title":"Forward","sources":[],"botId":"$id","body":"$body"}"""
+            ))
+        val m = handoff()
+        assertEquals(bot, m.passBot())
         assertNull(m.copy(passed = true).passBot())
+        assertNull(m.copy(role = "user").passBot())
+        assertNull(handoff(version = 2).passBot())
+        assertNull(handoff(id = "bot").passBot())
+        assertNull(handoff(body = "  ").passBot())
     }
 
     @Test fun scheduleCompatibility() {

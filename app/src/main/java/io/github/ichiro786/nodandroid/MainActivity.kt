@@ -8,7 +8,7 @@ import io.github.ichiro786.nodandroid.data.NodApplication
 import io.github.ichiro786.nodandroid.data.Connection
 import io.github.ichiro786.nodandroid.data.isPairLinkIntent
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +26,7 @@ import io.github.ichiro786.nodandroid.ui.theme.NodTheme
 import java.io.IOException
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val nod get() = (application as NodApplication).repository
 
     private var alertIntent by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)

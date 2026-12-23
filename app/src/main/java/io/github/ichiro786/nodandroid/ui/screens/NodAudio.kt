@@ -29,10 +29,26 @@ internal fun rememberNodAudio(): NodAudio {
 internal class NodAudio(private val scope: CoroutineScope) {
     private var loading: Job? = null
     private var player: MediaPlayer? = null
+    private var display: android.view.SurfaceHolder? = null
+    var progress by mutableStateOf<Float?>(null)
+        private set
+    var aspect by mutableFloatStateOf(16f / 9f)
+        private set
     var active by mutableStateOf<String?>(null)
         private set
     var errorFor by mutableStateOf<String?>(null)
         private set
+
+    fun attachVideo(id: String, holder: android.view.SurfaceHolder) {
+        if (active == id) {
+            display = holder
+            player?.setDisplay(holder)
+        }
+    }
+
+    fun detachVideo(holder: android.view.SurfaceHolder) {
+        if (display === holder) stop()
+    }
 
     fun stop() {
         loading?.cancel()
@@ -43,6 +59,9 @@ internal class NodAudio(private val scope: CoroutineScope) {
     private fun release() {
         player?.release()
         player = null
+        display = null
+        progress = null
+        aspect = 16f / 9f
         active = null
     }
 
@@ -73,7 +92,21 @@ internal class NodAudio(private val scope: CoroutineScope) {
                         return count
                     }
                 })
-                next.setOnPreparedListener { if (player === it) it.start() }
+                display?.let { next.setDisplay(it) }
+                next.setOnVideoSizeChangedListener { current, width, height ->
+                    if (current === player && height > 0 && width > 0) aspect = width.toFloat() / height
+                }
+                next.setOnPreparedListener { current ->
+                    if (player === current) {
+                        current.start()
+                        scope.launch {
+                            while (player === current) {
+                                progress = playbackProgress(current.currentPosition, current.duration)
+                                delay(250)
+                            }
+                        }
+                    }
+                }
                 next.setOnCompletionListener { if (player === it) release() }
                 next.setOnErrorListener { current, _, _ ->
                     if (player === current) {

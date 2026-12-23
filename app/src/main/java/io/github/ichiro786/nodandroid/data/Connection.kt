@@ -14,6 +14,7 @@ import okio.BufferedSink
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -40,6 +41,7 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 
 private val Context.pairingStore by preferencesDataStore("pairing")
+internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
 private val encrypted = stringPreferencesKey("sealed")
@@ -82,6 +84,7 @@ internal class PairingStore(private val context: Context) {
             store.edit {
                 it.remove(summaryKey)
                 it.remove(signInKey)
+                it.remove(appSignInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
                 if (newPairing) it[setupKey] = PhoneSetup.Model.name
             }
@@ -109,30 +112,30 @@ internal class PairingStore(private val context: Context) {
         store.edit { if (it[encrypted] == pairing) it[summaryKey] = Base64.encodeToString(bytes, Base64.NO_WRAP) }
     }
 
-    suspend fun saveSignIn(value: String?) = withContext(Dispatchers.IO) {
+    suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = withContext(Dispatchers.IO) {
         val pairing = store.data.first()[encrypted] ?: return@withContext
         val encoded = value?.let {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             check(cipher.iv.size == 12)
-            cipher.updateAAD("modelSignIn:$pairing".encodeToByteArray())
+            cipher.updateAAD("${field.name}:$pairing".encodeToByteArray())
             Base64.encodeToString(cipher.iv + cipher.doFinal(it.encodeToByteArray()), Base64.NO_WRAP)
         }
         store.edit {
             if (it[encrypted] == pairing) {
-                if (encoded == null) it.remove(signInKey) else it[signInKey] = encoded
+                if (encoded == null) it.remove(field) else it[field] = encoded
             }
         }
         Unit
     }
 
-    suspend fun signIn(): String? = withContext(Dispatchers.IO) {
+    suspend fun signIn(field: Preferences.Key<String> = signInKey): String? = withContext(Dispatchers.IO) {
         val prefs = store.data.first()
         val pairing = prefs[encrypted] ?: return@withContext null
-        val bytes = Base64.decode(prefs[signInKey] ?: return@withContext null, Base64.NO_WRAP)
+        val bytes = Base64.decode(prefs[field] ?: return@withContext null, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-        cipher.updateAAD("modelSignIn:$pairing".encodeToByteArray())
+        cipher.updateAAD("${field.name}:$pairing".encodeToByteArray())
         cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 
@@ -227,6 +230,8 @@ internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
 }
 
 internal class NodApi(val pair: Pairing) {
+    internal fun handoffCall(path: String) = client.newCall(Request.Builder().url(pair.origin + "/api/browser-handoff/stream?" + path).build())
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -302,7 +307,8 @@ internal class NodApi(val pair: Pairing) {
             // Any 2xx is success: 201 Created and 204 No Content included.
             if (!response.isSuccessful) {
                 // Peek (bounded) so the special cases below can still read the body.
-                val errorBody = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
+                val privateWrite = path == "vault" || path == "vault/import" || path == "browser-handoff"
+                val errorBody = if (!privateWrite && json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
                 if (path == "models/keys" && response.code == 400 && json != null &&
                     body?.get("provider") == JsonPrimitive("anthropic")
                 ) {
@@ -322,9 +328,9 @@ internal class NodApi(val pair: Pairing) {
         }
     }
 
-    private fun multipart(path: String, form: MultipartBody.Builder): String {
+    internal fun multipart(path: String, form: MultipartBody.Builder, method: String = "POST"): String {
         val request = Request.Builder().url(pair.origin + "/api/" + path)
-            .post(form.setType(MultipartBody.FORM).build()).build()
+            .method(method, form.setType(MultipartBody.FORM).build()).build()
         return client.newBuilder().readTimeout(130, TimeUnit.SECONDS).build()
             .newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

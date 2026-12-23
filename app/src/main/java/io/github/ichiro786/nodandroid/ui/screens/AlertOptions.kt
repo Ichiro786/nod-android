@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.PhoneAlerts
+import io.github.ichiro786.nodandroid.data.PushConfig
 import java.time.LocalTime
 import java.util.Locale
 
@@ -42,6 +43,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
     if (prompt && (dismissed || enabled || asked)) return
     Panel {
         Text(if (prompt) "Get notified when Nod needs you" else "Alerts on this phone", style = MaterialTheme.typography.titleMedium)
+        Text(if (PushConfig.available(context)) "Firebase configured · No host push registration" else "Push not registered", style = MaterialTheme.typography.labelLarge)
         Text("Checks about every 15 minutes while online. Android may delay checks. Quiet hours apply.")
         if (failed) Text("Couldn’t schedule alerts. Try again.")
         if (!allowed && (asked || Build.VERSION.SDK_INT < 33)) {

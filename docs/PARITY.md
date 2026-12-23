@@ -1,0 +1,57 @@
+# Android compatibility with Nod 0.11.2
+
+The reference is n8n-io/nod tag nod-v0.11.2 (7b3dfd3). Checks below use source-derived fixtures. No production response captures or phone verdict are implied.
+
+## Phase 0 · Protocol changes
+
+Compared with nod-v0.10.16 (b90b956), direct get/post/put/patch/delete registrations under src/server grew from 171 to 180. No removals. This count excludes route objects and audit-log prefixes. The added methods are
+
+- GET and PATCH /api/chrome-browser, POST on its connect, disconnect and stop paths and POST and DELETE on allow-host
+- PUT /api/artifacts/:id and PUT /api/models/connections/:id/pricing
+
+Both releases have phone-offer, bot deletion, browser handoff, vault and payment routes. Existing GETs alone miss the following changes.
+
+- src/shared/contracts.ts and src/server/app.ts distinguish delegated speakers from chat ownership. The old client lost attribution, mentions, task delegation, the first-answer offer trigger and event revision. Schedule needsInstruction was already handled.
+- src/server/audio-messages.ts accepts structured mentions. Plain text cannot reliably address a bot.
+- src/server/thread.ts only exposes a live handoff on a waiting question with a browser and no superseding turn. Activity may trail completion. Android now filters late activity and deltas against the snapshot and retains the server's explicit handoff message and payment request IDs.
+- src/server/card-interactions.ts stores option IDs, multiplicity and status. Only open choices are actionable. The client sends optionIds to select and uses questionAnswer for custom answers. Presentation data alone never authorizes an action.
+
+## External verification
+
+- A live GCP upgrade, re-pair and smoke test require access to the deployed instance and phone. The local tag is a read-only reference.
+- Firebase registration, a sender and device binding are needed for remote alerts. JobScheduler is best effort.
+- A named tunnel, Cloudflare Access compatible with native bearer requests and token rotation require deployment and owner coordination. A token grants full owner access.
+- Encrypted Drive signing backup and a physical install-over test remain owner checks. Keep the existing application ID and CI signing identity.
+
+## Phase 1 · Providers and connectors
+
+- The connected model list, account labels, selection, supported efforts and pricing come from GET /api/models. Only the add-provider catalog uses the 42 definitions in src/shared/models.ts. Server models.ts service.view does not export unconnected providers. Matching mask assets and notices come from public/logos and web/components/models.tsx.
+- Model favourites are local to the phone. The lightning control selects the lowest advertised reasoning effort. The strict modelSelectionInput schema has no fast-mode flag. Compatible endpoints support the four-rate pricingInput, explicit free option and reset.
+- ChatGPT and OpenRouter sign-in attempts are Keystore-encrypted for ten minutes. The pasted callback is intentionally memory-only. models.ts begin and complete reject Claude plan sign-in outside desktop Claude Code. Anthropic keys and workspaces remain available.
+- MCP grants per bot have no host route or editable bot field. OAuth return, provider-side revocation and account switching still need live account verification.
+
+## Phase 2 · Browser and computer
+
+- The chat action requires an active turn and its exact handoffMessageId. The secure viewer decodes the big-endian image stream, ignores zero nudges, bounds dimensions and bytes, acknowledges each frame, and forwards taps, wheel scroll, keys, masked HTTPS text, Back and Reload. Closing the view cancels the stream. Hand back resumes the turn. A separate biometric action sends only turnId if the server offers a login save.
+- See src/server/app.ts browser-handoff handlers, src/server/thread.ts activeHandoffSql and src/shared/browser-handoff.ts. Live input latency and credential capture need a paired browser. The host rechecks turn identity but provides no origin precondition for text input. Verify the displayed site before typing. Dragging page elements and remote clipboard transfer are unavailable in this client.
+
+## Phase 3 · Cards and vault
+
+- [Card contracts and fixtures](CARDS.md) document the presentation union and interaction routes. No general password or arbitrary form schema exists. Use the explicit vault action from the attachment menu or Trust. Assistant content cannot prefill credentials.
+- Strong biometrics gate direct writes to vault and vault/import. Import accepts the strict JSON object with a logins array containing label, origin, username and password per item. Only full HTTPS origins are accepted. Use the computer for password manager CSV, authenticator keys, card entry, or secret reveal. Metadata and activity stay separate from write forms.
+- src/server/payments.ts accepts only a security code for submission. Android reads status and pending details, never submits a code. Completion is on the computer. Account, biometric cancellation and backgrounding require a device check.
+
+The computer settings panel uses src/server/computer-use.ts and chrome-browser.ts. After granting a Mac permission or installing the Chrome extension, refresh status. Only removal is exposed for existing app keep-out rules. Create new exclusions through Nod. Local file rules are a separate permission system.
+
+The host omits action identifiers and can replace approval titles. Complete recipient and body previews are required for supported mail and Slack operations. Outlook uses the shared mail projection and still needs a live fixture. Missing targets, calendar changes, deletion, unknown apps and sensitive requests stay on the computer. See src/server/action-presentation.ts and app.ts.
+
+## Phase 4 · Teams
+
+- Main-chat picks pin botId, name and UTF-16 offset in the strict messageInput schema. src/server/thread.ts resolves typed names with src/shared/bot-mentions.ts. Per-bot chats do not include these pins. An assistant’s valid pass presentation can be sent once to the named bot. There is no arbitrary cross-chat forwarding route. Remove bot uses DELETE /api/bots/:id after confirmation.
+- Phone offers use the host's advertised channels and POST /api/phone-offer. Shared notes follow src/web/components/meet-nods.tsx. Work notes and files remain bot-specific.
+
+## Phase 5 · Alerts
+
+Activity shows a chat-scoped inbox of pending decisions and delivered schedule messages. The list is built from synchronized messages and runs. Nod has no independent inbox or FCM device-registration route.
+
+The optional Android Firebase configuration is app/google-services.json for io.github.ichiro786.nodandroid. Keep it out of git. The service treats a data-only wake as an instruction to schedule an authenticated refresh. It ignores all supplied destinations, text and approval data. Use data-only delivery, since Firebase notification payloads may display directly. There is no sender or relay configured, so scheduled checks are the default. Device binding, delivery, wake latency and quiet hours need an end-to-end test with the registered project.

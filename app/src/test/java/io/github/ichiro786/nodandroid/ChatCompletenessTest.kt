@@ -37,7 +37,8 @@ class ChatCompletenessTest {
         val excerpt = Message("r", "user", "ok", replyToMessageId = "l").replyQuote(listOf(long), "Ada")!!.excerpt!!
         assertEquals(140, excerpt.length)
         assertTrue(excerpt.endsWith("…"))
-        val approval = Message("p", "assistant", "", approval = Approval("ap", "done", "Send email", "Gmail", "gmail"))
+        val approval = Message("p", "assistant", "", approval = Approval("ap", "done", "Send email", "Gmail", "gmail",
+            listOf(Field("To", "team@example.test")), "Here are the plans"))
         assertEquals("Send email", Message("q", "user", "Send", replyToMessageId = "p").replyQuote(listOf(approval), "Nod")?.excerpt)
     }
 
@@ -67,7 +68,8 @@ class ChatCompletenessTest {
         assertNull(retryMessage(failed, listOf(earlier, reply)))
         assertNull(retryMessage(null, listOf(started)))
         // Approval and question answers carry structured fields a plain resend would drop.
-        val ask = Message("a2", "assistant", "Send it?", approval = Approval("ap", "pending", "Send email", "Gmail", "gmail"))
+        val ask = Message("a2", "assistant", "Send it?", approval = Approval("ap", "pending", "Send email", "Gmail", "gmail",
+            listOf(Field("To", "team@example.test")), "Here are the plans"))
         assertNull(retryMessage(failed, listOf(ask, Message("u4", "user", "Send", turnId = "t2", replyToMessageId = "a2"))))
         val question = Message("a3", "assistant", "Which?", answerChoices = Choices(listOf(Option("o", "One")), false))
         assertNull(retryMessage(failed, listOf(question, Message("u5", "user", "One", turnId = "t2", replyToMessageId = "a3"))))

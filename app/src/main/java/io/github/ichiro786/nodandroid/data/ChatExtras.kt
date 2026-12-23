@@ -35,7 +35,7 @@ internal fun Message.replyQuote(loaded: List<Message>, botName: String): ReplyQu
     if (target?.computerOnly == true || target?.unsupported == true) return ReplyQuote(id, null, null)
     val author = when (target?.role ?: reference?.role) {
         "user" -> "You"
-        "assistant" -> botName
+        "assistant" -> target?.speakerName?.takeIf { it.isNotBlank() } ?: botName
         else -> null
     }
     val line = (reference?.text?.takeIf { it.isNotBlank() } ?: target?.displayText ?: target?.replyText)

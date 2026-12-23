@@ -77,7 +77,7 @@ internal data class ModelsSnapshot(
     fun describe(choice: ModelSelection?): String? = choice?.let {
         val connection = connections.firstOrNull { row -> row.id == it.connectionId }
         val model = connection?.models?.firstOrNull { model -> model.id == it.modelId }?.name ?: it.modelId
-        listOfNotNull(model, connection?.name, effortName(it.effort)).joinToString(" · ")
+        listOfNotNull(model, connection?.name, connection?.label?.takeIf { it.isNotBlank() && it != connection.name }, effortName(it.effort)).joinToString(" · ")
     }
 }
 
@@ -253,4 +253,13 @@ internal fun validateModelKeyForm(provider: ModelProvider, key: String, settings
             value("workspaceId").any { it !in '!'..'~' }) -> "Enter a Workspace ID from the Claude Console."
         else -> null
     }
+}
+
+// src/server/models.ts pricingInput. Zero cost requires an explicit "free" selection.
+internal val rateFields = listOf("input", "output", "cacheRead", "cacheWrite")
+internal fun modelRates(values: List<String>): JsonObject? {
+    if (values.size != rateFields.size) return null
+    val rates = values.map { it.toDoubleOrNull()?.takeIf { value -> value in 0.0..1_000_000.0 } ?: return null }
+    if (rates.none { it > 0 }) return null
+    return buildJsonObject { rateFields.forEachIndexed { index, key -> put(key, rates[index]) } }
 }

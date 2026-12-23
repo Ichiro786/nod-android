@@ -113,4 +113,23 @@ class ModelsTest {
         assertNotNull(check("compatible", mapOf("url" to "https://nod.example/v1?key=$key")))
         assertNotNull(check("azure", mapOf("url" to "http://azure.example", "deployment" to "my-model", "model" to "gpt-5")))
     }
+
+    @Test fun sameModelOnTwoAccountsShowsSelectedAccount() {
+        val snapshot = parseModels(wire.decodeFromString<JsonObject>("""{
+          "connections":[{"id":"a","provider":"openai","label":"Home"},
+                         {"id":"b","provider":"openai","label":"Work"}],
+          "selection":{"connectionId":"b","modelId":"m","effort":"high"}
+        }"""))
+        assertTrue(snapshot.describe(snapshot.selection)!!.contains("Work"))
+        assertFalse(snapshot.describe(snapshot.selection)!!.contains("Home"))
+    }
+
+    @Test fun customPricingRequiresAllFourBoundedRatesAndAnExplicitFreeChoice() {
+        assertNull(modelRates(listOf("1", "2", "0")))
+        assertNull(modelRates(List(4) { "0" }))
+        assertNull(modelRates(listOf("NaN", "2", "0", "0")))
+        assertNull(modelRates(listOf("1000001", "2", "0", "0")))
+        assertEquals(wire.parseToJsonElement("""{"input":1.0,"output":2.0,"cacheRead":0.0,"cacheWrite":0.5}"""),
+            modelRates(listOf("1", "2", "0", "0.5")))
+    }
 }

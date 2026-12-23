@@ -2,7 +2,13 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.selection.toggleable
@@ -12,7 +18,10 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +51,10 @@ import io.github.ichiro786.nodandroid.data.*
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
-    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openDiscovery: (String) -> Unit,
+    openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
 ) {
+    var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
+    handoff?.let { HandoffViewer(it, repository) { handoff = null } }
     val list = rememberLazyListState()
     val haze = rememberHazeState()
     val audio = rememberNodAudio()
@@ -66,6 +77,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val links = remember(systemLinks, origin) {
         object : UriHandler {
             override fun openUri(uri: String) {
+                origin?.let { artifactLinkId(uri, it) }?.let { openFile(Attachment(it, "Artifact")); return }
                 val id = origin?.let { discoveryId(uri, it) }
                 if (id != null) {
                     openProposal(id)
@@ -73,7 +85,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
                 val target = if (origin == null) uri
                     else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
-                if (target != null) runCatching { systemLinks.openUri(target) }
+                if (target != null && runCatching { java.net.URI(target).scheme?.lowercase() }.getOrNull() in
+                    setOf("http", "https", "mailto", "tel")) runCatching { systemLinks.openUri(target) }
             }
         }
     }
@@ -96,20 +109,42 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             consumed()
         }
     }
-    LaunchedEffect(home.messages.lastOrNull()?.id, home.outgoing.size, home.streams.active.size) {
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 && !list.isScrollInProgress) {
-            list.scrollToItem(0)
-        }
-    }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val messages = remember(home.messages, home.outgoing) {
         (home.messages + home.outgoing).distinctBy { it.id }.asReversed()
     }
+    val structure = home.streams.withoutText()
+    val entries = remember(messages, structure) { chatEntries(messages, structure) }
+    val offset = (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
+    var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
+    var pinned by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
+    var selectedMessage by remember { mutableStateOf<String?>(null) }
+    var speaking by remember(repository.remote, home.thread, home.botId, home.cleared) { mutableStateOf<ChatEntry?>(null) }
+    var recent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var highlight by remember { mutableStateOf<String?>(null) }
+    val unreadIndex = remember(entries, unread) { entries.indexOfFirst { it.message.id == unread } }
+    LaunchedEffect(messages.firstOrNull()?.id, atBottom) {
+        val newest = messages.firstOrNull()?.id
+        if (!atBottom && unread == null && newest != latest) unread = firstUnseen(messages.map { it.id }, latest)
+        if (atBottom && !list.isScrollInProgress) unread = null
+        latest = newest
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { atBottom && !list.isScrollInProgress }.collect { if (it) unread = null }
+    }
+    LaunchedEffect(highlight) {
+        if (highlight != null) { delay(1600); highlight = null }
+    }
     LaunchedEffect(home.jump) {
         val target = home.jump ?: return@LaunchedEffect
-        val index = messages.indexOfFirst { it.id == target }
-        if (index >= 0) list.scrollToItem(home.streams.active.size + index + (if (home.failedTurn == null) 0 else 1) + (if (home.verification.isEmpty()) 0 else 1))
+        val index = entries.indexOfFirst { it.message.id == target }
+        if (index >= 0) {
+            list.scrollToItem(offset + index)
+            highlight = target
+        }
         repository.consumedJump()
     }
     val brief = home.briefSchedules().firstOrNull()
@@ -121,7 +156,22 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         return newer != null && older != null && eligible(newer) && eligible(older) && newer.joinsBubble(older)
     }
     var mediaBusy by remember { mutableStateOf(false) }
-    val textEnabled = home.canSend && !mediaBusy
+    val textEnabled = home.canQueue && !mediaBusy
+    val context = LocalContext.current
+    val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
+    fun read(entry: ChatEntry) {
+        if (!canRead) {
+            Toast.makeText(context, "Reading is unavailable right now.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        audio.stop()
+        speaking = entry
+    }
+    fun startReply(message: Message) {
+        reply = message.id
+        focus.requestFocus()
+        keyboard?.show()
+    }
     fun suggest(value: String) {
         if (!repository.safeInput(value)) return
         draft = TextFieldValue(value, TextRange(value.length))
@@ -138,7 +188,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = PaddingValues(start = gutter, end = gutter, top = padding.calculateTopPadding(), bottom = 12.dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                if (home.verification.isNotEmpty()) item { Column(Modifier.padding(top = 12.dp)) { ChatNotice(paymentNotice) } }
+                if (home.verification.isNotEmpty()) item(key = "payment-status") {
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val api = repository.remote
+                        if (home.paymentRequests.isEmpty() || api == null) ChatNotice(paymentNotice)
+                        else home.paymentRequests.forEach { request ->
+                            key(request.id) { PaymentCard(request, api, home.refreshCount) }
+                        }
+                    }
+                }
                 home.failedTurn?.let { turn ->
                     item(key = "failed:${turn.id}") {
                         val retry = retryMessage(turn, home.messages)
@@ -149,32 +207,57 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text))
                     }
                 }
-                items(home.streams.active.entries.toList().asReversed(), key = { "live:${it.key}" }) { (_, stream) ->
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Bubble(available, streaming = true) {
-                            val latest by rememberUpdatedState(stream.text)
-                            val rendered by produceState(stream.text) {
-                                snapshotFlow { latest }.throttleLatest(StreamRenderMs).collect { value = it }
-                            }
-                            if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
-                        }
-                    }
+                home.phoneOffer?.let { offer ->
+                    item(key = "phone-offer") { PhoneOfferCard(offer, repository, openChannel) }
                 }
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    val older = joins(message, messages.getOrNull(index + 1))
-                    val newer = joins(messages.getOrNull(index - 1), message)
-                    Column(Modifier.fillMaxWidth().animateItem().padding(top = if (older) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                    val message = entry.message
+                    val older = unread != message.id && joins(message, entries.getOrNull(index + 1)?.message)
+                    val previous = entries.getOrNull(index - 1)?.message
+                    val newer = unread != previous?.id && joins(previous, message)
+                    val tint by animateColorAsState(if (highlight == message.id) colors.primaryContainer
+                        else androidx.compose.ui.graphics.Color.Transparent, label = "Original message")
+                    val opacity by animateFloatAsState(if (selectedMessage == null || selectedMessage == message.id)
+                        1f else .36f, label = "Dim other messages")
+                    Column(Modifier.fillMaxWidth().animateItem().graphicsLayer { alpha = opacity }
+                        .padding(top = if (older) 4.dp else 12.dp)
+                        .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
+                        if (entry.streaming) {
+                            Bubble(available, streaming = true) {
+                                val latestText by rememberUpdatedState(home.streams.active[message.streamId.orEmpty()]?.text.orEmpty())
+                                val rendered by produceState(latestText) {
+                                    snapshotFlow { latestText }.throttleLatest(StreamRenderMs).collect { value = it }
+                                }
+                                if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
+                            }
+                            if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
+                                TextButton({ read(entry) }) { Text("Read live reply") }
+                            }
+                            return@row
+                        }
+                        if (message.id == unread) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(Modifier.weight(1f), color = colors.primary)
+                                Text("NEW", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                HorizontalDivider(Modifier.weight(1f), color = colors.primary)
+                            }
+                        }
                         val date = message.dateLabel()
-                        if (date != null && date != messages.getOrNull(index + 1)?.dateLabel()) {
+                        if (date != null && date != entries.getOrNull(index + 1)?.message?.dateLabel()) {
                             Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainer) {
                                 Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        if (!message.computerOnly && !message.unsupported && message.turnId !in home.verification) {
-                            message.replyQuote(messages, home.bot?.name ?: "Nod")?.let { quote ->
+                        val quote = remember(message, messages, home.bot?.name) {
+                            if (message.computerOnly || message.unsupported) null
+                            else message.replyQuote(messages, home.bot?.name ?: "Nod")
+                        }
+                        val quoteBlock: @Composable () -> Unit = {
+                            if (quote != null && message.turnId !in home.verification) {
                                 var missing by remember(quote.id) { mutableStateOf(false) }
-                                ReplyQuoteRow(quote, if (message.role == "user") Modifier.align(Alignment.End) else Modifier, missing) {
+                                ReplyQuoteRow(quote, Modifier, missing) {
                                     scope.launch {
                                         try { repository.jumpTo(quote.id) }
                                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -183,40 +266,83 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                         }
+                        val canReply = message.answerChoices == null && !message.pending &&
+                            message.turnId !in home.verification && message.id !in home.failedSends
+                        val react: ((String) -> Unit)? = if (message.row == ChatRow.Reply && canReply &&
+                            home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
+                            { emoji ->
+                                if (emoji != message.reaction) recent = ArrayList((listOf(emoji) + recent).distinct().take(12))
+                                repository.react(message, emoji)
+                            }
+                        } else null
+                        @Composable fun Actions(content: @Composable () -> Unit) {
+                            if (message.turnId in home.verification) {
+                                content()
+                                return
+                            }
+                            MessageActions(message, selectedMessage == message.id, { active ->
+                                if (active) selectedMessage = message.id
+                                else if (selectedMessage == message.id) selectedMessage = null
+                            }, reply = if (canReply && textEnabled) ({ startReply(message) }) else null,
+                                pinned = pinned == message.id,
+                                pin = { pinned = if (pinned == message.id) null else message.id },
+                                unread = { unread = message.id },
+                                read = { read(entry) },
+                                recent = recent, react = react, content = content)
+                            ReactionPills(message, react)
+                        }
+                        if (message.row == ChatRow.Approval) quoteBlock()
                         when (message.row) {
                             ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
                                 if (message.text.isNotBlank()) ReplyText(message.text, links)
-                                ChatNotice(approvalNotice(message.approval?.title.orEmpty()))
+                                ChatNotice(approvalNotice(message.approval?.title?.takeIf(::safeApprovalText).orEmpty()))
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
                                 val text = message.displayText ?: message.text
-                                if (text.isNotBlank() || message.attachments.isEmpty()) {
-                                    Bubble(available, older, newer, mine = true) {
-                                        Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                Actions {
+                                    ReplySwipe(textEnabled && canReply, { startReply(message) }) {
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            if (text.isNotBlank() || message.attachments.isEmpty() || quote != null) {
+                                                Bubble(available, older, newer, mine = true) {
+                                                    quoteBlock()
+                                                    if (text.isNotBlank() || message.attachments.isEmpty())
+                                                        Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                                }
+                                            }
+                                            ChatAttachments(message.attachments, repository, audio, openFile)
+                                        }
                                     }
                                 }
-                                ChatAttachments(message.attachments, repository, audio, openFile, Modifier.align(Alignment.End))
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                    FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments) },
+                                    FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty()) },
                                         enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                                 }
                             }
                             ChatRow.Reply -> {
+                                if (!older) message.speakerName?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, Modifier.padding(start = 36.dp), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                }
                                 val card = remember(message) { message.card() }
                                 val content: @Composable () -> Unit = {
                                     val text = message.replyText
+                                    if (text.isBlank() || message.id in deliveries) quoteBlock()
                                     if (text.isNotBlank()) {
                                         if (message.id in deliveries) ReplyText(text, links)
-                                        else Bubble(available, older, newer) { ReplyText(text, links) }
+                                        else ReplySwipe(textEnabled && canReply, { startReply(message) }) {
+                                            Bubble(available, older, newer) { quoteBlock(); ReplyText(text, links) }
+                                        }
                                     }
                                     if (card != null) Presentation(card, repository, links)
+                                    home.handoffs[message.id]?.takeIf { it == message.turnId && wireUuid.matches(it) }?.let { turn ->
+                                        Button({ handoff = turn }, enabled = home.online) { Text("Take control") }
+                                    }
                                     ChatAttachments(message.attachments, repository, audio, openFile)
-                                    if (text.isBlank() && card == null && message.answerChoices == null &&
+                                    if (text.isBlank() && card == null && message.id !in home.handoffs && message.answerChoices == null &&
                                         message.suggestions == null && message.attachments.isEmpty()) ChatNotice(unsupportedNotice)
                                     if (message.answerChoices != null) ChoicesCard(message, home, repository)
                                     val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
@@ -226,20 +352,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     }
                                     SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
                                 }
-                                var actions by remember(message.id) { mutableStateOf(false) }
-                                val canReply = message.answerChoices == null && !message.pending
-                                Box(Modifier.clickable(enabled = canReply, onClickLabel = "Reply or react") { actions = !actions }) {
+                                Actions {
                                     if (message.id in deliveries) Brief(message.createdAt) { content() }
                                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
                                 }
                                 if (message.openQuestion && home.canAnswer(message)) {
-                                    TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (canRead && speaking?.key != entry.key && remember(message) { message.questionSpeech() != null }) {
+                                            TextButton({ read(entry) }) { Text("Read question aloud") }
+                                        }
+                                        TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
+                                    }
                                 }
                                 message.passBot()?.takeIf { message.turnId !in home.verification && message.id !in home.answered }?.let { bot ->
                                     val recipient = home.bots.find { it.id == bot }
                                     if (recipient != null) {
                                         TextButton({ repository.pass(message.id) }, enabled = home.online && message.id !in home.submitting) {
-                                            Text("Pass to ${recipient.name}")
+                                            Text("Send to ${recipient.name}")
                                         }
                                         home.failures[message.id]?.let {
                                             Text(it)
@@ -247,29 +376,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         }
                                     }
                                 }
-                                if (canReply && (actions || message.reaction != null)) {
-                                    FlowRow(Modifier.padding(start = 36.dp)) {
-                                        TextButton({ reply = message.id; focus.requestFocus() }, enabled = textEnabled) { Text("Reply") }
-                                        (listOf("👍", "❤️", "👎") + listOfNotNull(message.reaction)).distinct().forEach { emoji ->
-                                            IconToggleButton(message.reaction == emoji, { repository.react(message, emoji) },
-                                                enabled = home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
-                                                val active = message.reaction == emoji
-                                                Surface(shape = MaterialTheme.shapes.medium,
-                                                    color = if (active) colors.secondaryContainer else colors.surface) {
-                                                    Text(emoji, Modifier.padding(6.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    ProgressOrError(home, "react:${message.id}")
-                                }
+                                ProgressOrError(home, "react:${message.id}")
                             }
                         }
                         if (!newer && message.turnId !in home.verification &&
                             message.id !in deliveries && message.id !in home.failedSends && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
-                                Text(time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
+                                Text(if (mine && home.outgoing.none { it.id == message.id }) "$time · Sent" else time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
                                     .padding(start = if (mine) 0.dp else 36.dp),
                                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
@@ -307,6 +421,59 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
+            if (!atBottom || unreadIndex >= 0) {
+                Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (unreadIndex >= 0) {
+                        FilledTonalButton({
+                            scope.launch { list.animateScrollToItem(offset + unreadIndex) }
+                        }) { Text("Jump to new") }
+                    }
+                    FloatingActionButton({ scope.launch { list.animateScrollToItem(0); unread = null } }) {
+                        BadgedBox(badge = {
+                            if (unreadIndex >= 0) Badge { Text((unreadIndex + 1).toString()) }
+                        }) { Icon(Icons.Default.KeyboardArrowDown, "Latest messages") }
+                    }
+                }
+            }
+        }
+        ChatTimeline(home)
+        speaking?.let { target ->
+            val current = entries.firstOrNull { it.key == target.key }
+            val message = current?.message
+            val text = when {
+                message == null -> null
+                current?.streaming == true -> home.streams.active[message.streamId.orEmpty()]?.text
+                message.openQuestion -> message.questionSpeech()
+                message.row == ChatRow.User -> message.displayText ?: message.text
+                message.row == ChatRow.Reply -> message.replyText
+                else -> null
+            }
+            val allowed = canRead && audio.active == null && when {
+                message == null -> target.streaming && target.message.turnId !in home.background
+                message.turnId != target.message.turnId || message.id in home.hidden -> false
+                !target.streaming && message.id != target.message.id -> false
+                target.streaming && message.turnId in home.background -> false
+                target.message.openQuestion && !message.openQuestion -> false
+                message.openQuestion && !home.canAnswer(message) -> false
+                else -> text != null && repository.safeInput(text)
+            }
+            if (allowed) key(target) {
+                ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
+            } else LaunchedEffect(target) { speaking = null }
+        }
+        pinned?.let { id ->
+            val index = entries.indexOfFirst { it.message.id == id }
+            if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({
+                    scope.launch { list.animateScrollToItem(offset + index); highlight = id }
+                }, Modifier.weight(1f)) {
+                    val message = entries[index].message
+                    Text("Pinned · " + (message.displayText ?: message.replyText).ifBlank { "Attachment" },
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                TextButton({ pinned = null }) { Text("Unpin") }
+            }
         }
         home.bot?.let { bot ->
             TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
@@ -323,7 +490,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
-        val pending = messages.indexOfFirst { it.pending && it.id !in home.answered && it.id !in home.hidden }
+        val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
         val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
         val waitingTasks = home.tasks.count { it.status == "needs_you" }
         if (home.working || waiting + waitingTasks > 0) {
@@ -341,7 +508,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         contentPadding = PaddingValues(4.dp)) { Text("Stop", color = colors.error) }
                     if (needs > 0) Button({
                         if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(home.streams.active.size + pending + (if (home.failedTurn == null) 0 else 1)) }
+                        else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
                         else tasks()
                     }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
@@ -350,10 +517,17 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
         }
-        if (reply != null) {
+        AnimatedVisibility(reply != null) {
+            val target = messages.find { it.id == reply }
+            val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
             Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
                 Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Replying to ${home.bot?.name ?: "Nod"}", Modifier.weight(1f), color = colors.onSecondaryContainer)
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text("Replying to $author", style = MaterialTheme.typography.labelLarge)
+                        (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                     TextButton({ reply = null }) { Text("Cancel") }
                 }
             }
@@ -365,6 +539,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             openArtifacts = openArtifacts) {
             draft = TextFieldValue()
             reply = null
+            scope.launch { list.scrollToItem(0) }
         }
     }
     openedFile?.let { parts ->
@@ -402,7 +577,7 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
 }
 
 @Composable
-private fun ReplyText(text: String, links: UriHandler) {
+internal fun ReplyText(text: String, links: UriHandler) {
     CompositionLocalProvider(LocalUriHandler provides links) {
         if (text.all { it.isLetterOrDigit() || it in " ,.!?…" }) {
             Text(text, style = MaterialTheme.typography.bodyLarge)
@@ -412,20 +587,29 @@ private fun ReplyText(text: String, links: UriHandler) {
             val type = MaterialTheme.typography
             val body = type.bodyLarge.copy(color = ink)
             val code = NodMono.copy(color = c.onSurface)
-            Markdown(
-                content = text,
-                colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
-                    inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
-                    tableBackground = c.surfaceContainer),
-                typography = markdownTypography(
-                    h1 = type.headlineSmall.copy(color = ink), h2 = type.titleLarge.copy(color = ink),
-                    h3 = type.titleMedium.copy(color = ink), h4 = type.titleMedium.copy(color = ink),
-                    h5 = type.titleSmall.copy(color = ink), h6 = type.titleSmall.copy(color = ink),
-                    text = body, paragraph = body, quote = body, list = body, bullet = body, ordered = body,
-                    table = body.copy(color = c.onSurface), code = code, inlineCode = code,
-                    link = body.copy(color = c.primary, textDecoration = TextDecoration.Underline),
-                ),
-            )
+            val clipboard = LocalClipboardManager.current
+            val blocks = remember(text) { if ("```" in text || "~~~" in text) fencedCode(text) else emptyList() }
+            Column {
+                Markdown(
+                    content = text,
+                    colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
+                        inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
+                        tableBackground = c.surfaceContainer),
+                    typography = markdownTypography(
+                        h1 = type.headlineSmall.copy(color = ink), h2 = type.titleLarge.copy(color = ink),
+                        h3 = type.titleMedium.copy(color = ink), h4 = type.titleMedium.copy(color = ink),
+                        h5 = type.titleSmall.copy(color = ink), h6 = type.titleSmall.copy(color = ink),
+                        text = body, paragraph = body, quote = body, list = body, bullet = body, ordered = body,
+                        table = body.copy(color = c.onSurface), code = code, inlineCode = code,
+                        link = body.copy(color = c.primary, textDecoration = TextDecoration.Underline),
+                    ),
+                )
+                blocks.forEachIndexed { index, block ->
+                    TextButton({ clipboard.setText(AnnotatedString(block)) }) {
+                        Text(if (blocks.size == 1) "Copy code" else "Copy code block ${index + 1}")
+                    }
+                }
+            }
         }
     }
 }
@@ -494,10 +678,10 @@ private fun Bubble(
     mine: Boolean = false, streaming: Boolean = false, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val top by animateDpAsState(if (older) 6.dp else 22.dp, spring(.8f, 380f), label = "Older corner")
-    val bottom by animateDpAsState(if (newer) 6.dp else 12.dp, spring(.8f, 380f), label = "Newer corner")
-    val shape = if (mine) RoundedCornerShape(22.dp, top, bottom, 22.dp)
-        else RoundedCornerShape(top, 22.dp, 22.dp, bottom)
+    val top by animateDpAsState(if (older) 4.dp else 24.dp, spring(.8f, 380f), label = "Older corner")
+    val bottom by animateDpAsState(if (newer) 4.dp else 8.dp, spring(.8f, 380f), label = "Newer corner")
+    val shape = if (mine) RoundedCornerShape(24.dp, top, bottom, 24.dp)
+        else RoundedCornerShape(top, 24.dp, 24.dp, bottom)
     val cap = if (mine) minOf(320.dp, available * .8f) else minOf(520.dp, available - 36.dp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
@@ -509,7 +693,7 @@ private fun Bubble(
             contentColor = if (mine) colors.onPrimary else colors.onSurface,
             border = if (!mine && colors.background == androidx.compose.ui.graphics.Color.Black)
                 androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null) {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) { body() }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
         }
     }
 }

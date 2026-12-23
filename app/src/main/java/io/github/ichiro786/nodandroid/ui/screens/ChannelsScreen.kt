@@ -42,7 +42,7 @@ internal fun ChannelRow(title: String, subtitle: String, status: String, mark: S
     val content: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            ConnectionMark(mark, channel = true)
+            AppMark(mark, mark, channel = true)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -159,7 +159,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                 linkedMode -> "Linked device"
                 else -> "Cloud API"
             }
-            ChannelRow(summary.accountName ?: title, accountDetail, summary.status, title.take(1))
+            ChannelRow(summary.accountName ?: title, accountDetail, summary.status, provider)
             if (telegram) {
                 Panel {
                     Text(if (summary.allowedUserId != null) "Paired with your Telegram account" else "Pair with your Telegram account",

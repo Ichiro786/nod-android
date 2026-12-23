@@ -52,6 +52,7 @@ internal fun ChatComposer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pins by remember { mutableStateOf(emptyList<BotMention>()) }
     var attachMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
@@ -69,6 +70,7 @@ internal fun ChatComposer(
           catch (_: Exception) { error = "Couldn’t check attachment. Try again." }
     }
     val available = home.canSend && progress == null
+    val queue = home.canQueue && progress == null
     val colors = MaterialTheme.colorScheme
     SideEffect { busy(recorder != null || progress != null) }
     fun discard() {
@@ -174,6 +176,14 @@ internal fun ChatComposer(
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (home.botId == null && queue && recorder == null) {
+            MentionPicker(home.bots, draft) { pin, next ->
+                if (repository.safeInput(next.text)) {
+                    pins = validMentions(next.text, listOf(pin) + pins, home.bots)
+                    change(next)
+                }
+            }
+        }
         ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodySmall)
@@ -210,14 +220,18 @@ internal fun ChatComposer(
                                     error = "No file picker available."
                                 }
                             })
+                            repository.trust?.let { trust ->
+                                VaultActions(trust, home.online, chat = true) { attachMenu = false; repository.refresh() }
+                            }
                             DropdownMenuItem(text = { Text("From Artifacts") }, onClick = {
                                 attachMenu = false
                                 openArtifacts()
                             })
                         }
                     }
+                    if (home.botId == null) repository.models?.let { ChatModels(it) }
                     TextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).focusRequester(focus), enabled = available, maxLines = 4,
+                        Modifier.weight(1f).focusRequester(focus), enabled = progress == null, maxLines = 4,
                         placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
@@ -232,13 +246,15 @@ internal fun ChatComposer(
                 if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
                 else if (home.refusesCode(draft.text)) error = codeRefusal
-                else if (repository.send(draft.text, reply, files = listOfNotNull(attachment))) {
+                else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
+                        mentions = validMentions(draft.text, pins, home.bots))) {
+                    pins = emptyList()
                     changeAttachment(null)
                     error = null
                     clear()
                 }
             }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                enabled = available && (showMic || draft.text.isNotBlank() || attachment != null || recorder != null)) {
+                enabled = if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
                 ComposerIcon(!showMic)
             }
         }
