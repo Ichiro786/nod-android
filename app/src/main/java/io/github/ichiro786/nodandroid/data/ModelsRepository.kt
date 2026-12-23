@@ -42,10 +42,23 @@ internal class ModelsRepository(
             if (data.signIn != null || saved.size != 4) return@launch
             val remaining = (saved[0].toLongOrNull() ?: 0L) - System.currentTimeMillis()
             val restored = ModelAuthorization(saved[2], saved[3]).validated(saved[1], api.pair.origin)
-            if (remaining !in 1L..600_000L || restored == null) store.saveSignIn(null)
+            if (remaining !in 1L..600_000L || restored == null) runCatching { store.saveSignIn(null) }
             else {
                 expiresAt = SystemClock.elapsedRealtime() + remaining
                 data = data.copy(signIn = restored)
+            }
+        }
+    }
+
+    // A local exit must remain available while the initial network check is in flight.
+    fun deferSetup(advance: suspend () -> Unit) {
+        scope.launch {
+            try {
+                advance()
+                data = data.copy(setup = ModelSetup.None)
+            } catch (_: Exception) {
+                ensureActive()
+                data = data.copy(error = "Couldn’t save setup progress on this phone. Try again.")
             }
         }
     }
@@ -188,7 +201,9 @@ internal class ModelsRepository(
     suspend fun pollSignIn(signIn: ModelSignIn) {
         if (data.signIn !== signIn || data.busy) return
         if (SystemClock.elapsedRealtime() >= expiresAt) {
-            store.saveSignIn(null)
+            runCatching { store.saveSignIn(null) }
+            currentCoroutineContext().ensureActive()
+            if (data.signIn !== signIn) return
             data = data.copy(signIn = null, error = "Sign-in expired. Start a new connection.")
             return
         }

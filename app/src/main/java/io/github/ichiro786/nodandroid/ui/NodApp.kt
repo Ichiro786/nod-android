@@ -121,7 +121,11 @@ internal fun NodApp(
     val companion = repository.companion ?: return
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
-        key(models) { ModelsScreen(models, modelState, onboarding = true, onExit = { models.finishSetup { repository.finishSetup() } }) }
+        key(models) {
+            ModelsScreen(models, modelState, onboarding = true,
+                onExit = { models.deferSetup { repository.finishSetup(defer = true) } },
+                onFinish = { models.finishSetup { repository.finishSetup() } })
+        }
         return
     }
     val nav = rememberNavController()

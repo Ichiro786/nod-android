@@ -238,11 +238,11 @@ internal class NodRepository(private val store: PairingStore) {
         }
     }
 
-    suspend fun finishSetup() {
+    suspend fun finishSetup(defer: Boolean = false) {
         if (data.phoneSetup != PhoneSetup.Model) return
         val owner = checkNotNull(companion)
         check(!data.pairing)
-        owner.completeModelSetup()
+        if (!defer) owner.completeModelSetup()
         check(owner === companion && !data.pairing)
         store.saveSetup(PhoneSetup.Done)
         if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
