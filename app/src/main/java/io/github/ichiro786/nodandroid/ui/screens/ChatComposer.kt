@@ -87,6 +87,10 @@ internal fun ChatComposer(
             error = "Chat isn’t ready. Tap the microphone again when connected."
             return
         }
+        if (draft.text.clearsChat() || draft.text.length > MessageTextLimit) {
+            error = "Remove the command or shorten your caption before recording."
+            return
+        }
         if (home.verification.isNotEmpty()) {
             error = codeRefusal
             return
@@ -158,7 +162,8 @@ internal fun ChatComposer(
         progress = "Transcribing and sending…"
         scope.launch {
             try {
-                repository.voice(file, draft.text, reply, home.botId)
+                repository.voice(file, draft.text, reply, home.botId, validMentions(draft.text, pins, home.bots))
+                pins = emptyList()
                 clear()
             } catch (e: Exception) {
                 ensureActive()
@@ -245,6 +250,8 @@ internal fun ChatComposer(
             FilledIconButton({
                 if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
+                else if (draft.text.clearsChat()) error = "Use More chat options in the main chat to clear it."
+                else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
                 else if (home.refusesCode(draft.text)) error = codeRefusal
                 else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
                         mentions = validMentions(draft.text, pins, home.bots))) {

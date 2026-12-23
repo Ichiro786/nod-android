@@ -643,9 +643,12 @@ internal class NodRepository(private val store: PairingStore) {
     suspend fun upload(resolver: android.content.ContentResolver, uri: android.net.Uri) =
         checkNotNull(api).upload(resolver, uri)
 
-    suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?) {
+    suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?, pins: List<BotMention>) {
         check(data.canSend && botId == data.botId && safeInput(text) && data.verification.isEmpty())
-        val body = data.payload(text, UUID.randomUUID().toString(), reply)
+        require(!text.clearsChat() && text.length <= MessageTextLimit && validMentions(text, pins, data.bots) == pins)
+        val body = data.payload(text, UUID.randomUUID().toString(), reply) {
+            if (pins.isNotEmpty()) put("mentions", wire.encodeToJsonElement(pins))
+        }
         checkNotNull(api).voice(file, body)
         refresh()
     }
@@ -653,12 +656,14 @@ internal class NodRepository(private val store: PairingStore) {
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
     fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList(),
-        mentions: List<BotMention> = emptyList()): Boolean {
+        mentions: List<BotMention> = emptyList(), confirmedClear: Boolean = false): Boolean {
+        if (text.length > MessageTextLimit || text.clearsChat() != confirmedClear) return false
+        if (confirmedClear && (data.botId != null || !data.canSend || files.isNotEmpty() || reply != null)) return false
         if (!data.canQueue || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pins = if (data.botId == null) validMentions(text, mentions, data.bots) else emptyList()
         if (pins.size != mentions.size) return false
-        if (id in data.submitting || (text.trim().equals("/clear", true) && !data.canSend)) return false
+        if (id in data.submitting) return false
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files,
             mentions = pins, createdAt = java.time.Instant.now().toString())
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
@@ -668,7 +673,7 @@ internal class NodRepository(private val store: PairingStore) {
         return true
     }
 
-    fun clearChat(): Boolean = data.botId == null && send("/clear")
+    fun clearChat(): Boolean = send("/clear", retryId = data.outgoing.find { it.text.clearsChat() }?.id, confirmedClear = true)
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&

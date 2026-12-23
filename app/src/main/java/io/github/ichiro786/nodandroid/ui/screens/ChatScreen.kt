@@ -317,7 +317,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                    FilledTonalButton({ repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty()) },
+                                    FilledTonalButton({
+                                        if (message.text.clearsChat()) confirmClear = true
+                                        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty())
+                                    },
                                         enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
@@ -657,7 +660,12 @@ private fun ChoicesCard(message: Message, home: Home, repository: NodRepository)
                         if (it.isNotBlank() && !choices.multiple) selected = emptyList()
                     }
                 }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Write your own answer") })
-                Button({ repository.choose(id, selected, custom) }, enabled = enabled && choices.answer(selected, custom) != null) {
+                val answer = choices.answer(selected, custom)
+                if (answer == null && custom.isNotBlank()) {
+                    Text(if (custom.clearsChat()) "A chat command can’t be used as an answer." else "Shorten your answer.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+                Button({ repository.choose(id, selected, custom) }, enabled = enabled && answer != null) {
                     Text("Submit")
                 }
                 ProgressOrError(home, id)

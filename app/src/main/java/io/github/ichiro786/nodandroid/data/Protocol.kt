@@ -228,6 +228,10 @@ private val channelTarget = Regex("""[#@]?[\w.-]+""")
     val caption get() = description?.trim()?.takeIf { it.isNotEmpty() && !it.equals(label.trim(), true) }
         ?.let { "${label.trim()}: $it" } ?: label.trim()
 }
+// src/shared/message-limits.ts and the command branch in src/server/app.ts.
+internal const val MessageTextLimit = 100_000
+internal fun String.clearsChat() = trim { it.isWhitespace() || it == '\uFEFF' }.equals("/clear", ignoreCase = true)
+
 internal data class Answer(val ids: List<String>, val text: String, val custom: Boolean)
 @Serializable internal data class Choices(val options: List<Option>, val multiple: Boolean) {
     fun answer(ids: List<String>, written: String): Answer? {
@@ -236,7 +240,9 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
         if (selected.size != ids.size || ids.size > 6 || (ids.isEmpty() && !custom)) return null
         if (!multiple && (ids.size > 1 || (custom && ids.isNotEmpty()))) return null
         val lines = selected.map { it.caption } + listOfNotNull(written.trim().takeIf { custom })
-        return Answer(selected.map { it.id }, lines.joinToString("\n"), custom)
+        val text = lines.joinToString("\n")
+        if (text.length > MessageTextLimit || (custom && text.clearsChat())) return null
+        return Answer(selected.map { it.id }, text, custom)
     }
 }
 
