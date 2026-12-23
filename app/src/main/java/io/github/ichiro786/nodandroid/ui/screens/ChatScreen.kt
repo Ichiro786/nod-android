@@ -141,12 +141,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     LaunchedEffect(highlight) {
         if (highlight != null) { delay(1600); highlight = null }
     }
-    LaunchedEffect(home.jump) {
+    val context = LocalContext.current
+    val jumpIndex = home.jump?.let { id -> entries.indexOfFirst { it.message.id == id } } ?: -1
+    LaunchedEffect(home.jump, home.online, jumpIndex >= 0) {
         val target = home.jump ?: return@LaunchedEffect
-        val index = entries.indexOfFirst { it.message.id == target }
-        if (index >= 0) {
-            list.scrollToItem(offset + index)
+        if (jumpIndex >= 0) {
+            list.scrollToItem(offset + jumpIndex)
             highlight = target
+        } else {
+            if (!home.online) return@LaunchedEffect
+            try {
+                repository.jumpTo(target)
+                return@LaunchedEffect
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(context, "Message unavailable", Toast.LENGTH_SHORT).show()
+            }
         }
         repository.consumedJump()
     }
@@ -160,7 +171,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     var mediaBusy by remember { mutableStateOf(false) }
     val textEnabled = home.canQueue && !mediaBusy
-    val context = LocalContext.current
     val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
     fun read(entry: ChatEntry) {
         if (!canRead) {

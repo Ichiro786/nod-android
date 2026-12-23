@@ -323,7 +323,7 @@ internal fun NodApp(
                     composable<NodRoute.TaskDetail> { detail ->
                         key(currentWork, home.botId) {
                             TaskDetailScreen(detail.toRoute<NodRoute.TaskDetail>().id, home, repository, currentWork,
-                                currentModels, currentModelState, padding, currentPrefill)
+                                currentModels, currentModelState, padding, currentPrefill) { switchTab(NodTab.Chat) }
                         }
                     }
                     composable<NodRoute.Activity> {

@@ -455,7 +455,7 @@ internal class NodRepository(private val store: PairingStore) {
                         if (saved != null) data = data.restore(saved)
                     }
                     launch { loadList("Tasks") {
-                        val items = client.get<List<Task>>("tasks").filter { it.botId == botId }
+                        val items = client.get<List<Task>>("tasks").filter { it.visibleIn(botId) }
                         data = data.copy(tasks = items)
                     } }
                     launch { loadList("Scheduled") {
@@ -589,6 +589,14 @@ internal class NodRepository(private val store: PairingStore) {
         ).joinToString("&")
         val path = if (query.isEmpty()) "messages/around/$id" else "messages/around/$id?$query"
         return aroundMessages(request(path))
+    }
+
+    fun showTaskMessage(task: Task) {
+        val (bot, message) = checkNotNull(task.chatTarget())
+        check(data.online && task.visibleIn(data.botId) && wireUuid.matches(message))
+        selectChat(bot)
+        check(data.botId == bot)
+        data = data.copy(jump = message)
     }
 
     fun consumedJump() { data = data.copy(jump = null) }

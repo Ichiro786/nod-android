@@ -311,13 +311,24 @@ internal data class Streams(
     fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
+@Serializable internal data class Delegation(val messageId: String, val name: String)
 @Serializable internal data class Task(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
     val steps: List<String> = emptyList(), val stepIndex: Int = 0, val botId: String? = null,
     val model: ModelSelection? = null, val scheduleModel: ModelSelection? = null, val work: String? = null,
     val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
+    val messageId: String? = null, val questionMessageId: String? = null, val finishMessageId: String? = null,
+    val delegation: Delegation? = null, val browserHandoff: Boolean = false,
 ) {
+    fun visibleIn(chat: String?) = botId == chat || (chat == null && delegation != null)
+
+    // src/web/pages/tasks.tsx routes only the original delegation message to main.
+    fun chatTarget(): Pair<String?, String>? {
+        val target = (if (status == "done") finishMessageId else questionMessageId) ?: messageId ?: return null
+        return (if (target == delegation?.messageId) null else botId) to target
+    }
+
     fun showsToday(day: LocalDate, zone: ZoneId): Boolean =
         status in setOf("needs_you", "working", "queued") || runCatching {
             Instant.parse(updatedAt).atZone(zone).toLocalDate() == day

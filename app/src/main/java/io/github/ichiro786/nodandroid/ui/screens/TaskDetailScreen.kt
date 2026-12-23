@@ -25,7 +25,7 @@ import io.github.ichiro786.nodandroid.ui.components.frosted
 @Composable
 internal fun TaskDetailScreen(
     id: String, home: Home, repository: NodRepository, work: WorkRepository, models: ModelsRepository,
-    modelState: ModelsState, padding: PaddingValues, prefill: (String) -> Unit,
+    modelState: ModelsState, padding: PaddingValues, prefill: (String) -> Unit, openChat: () -> Unit,
 ) {
     val record = workRead(work to id, home.refreshCount) { work.task(id) }
     val usage = workRead(work, home.refreshCount) { work.costs() }
@@ -56,8 +56,23 @@ internal fun TaskDetailScreen(
                                 color = colors.onSurfaceVariant)
                         }
                     }
+                    task.delegation?.let { delegate -> item { Caption("Delegated to ${delegate.name}") } }
                     item { Text(task.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
                     val completed = if (task.status == "done") task.steps.size else task.stepIndex.coerceIn(0, task.steps.size)
+                    if (task.chatTarget() != null) item {
+                        FilledTonalButton({
+                            action.perform("This conversation is no longer available.") {
+                                repository.showTaskMessage(task)
+                                openChat()
+                            }
+                        }, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+                            Text(when {
+                                task.browserHandoff -> "Review browser request"
+                                task.questionMessageId != null -> "Review question in chat"
+                                else -> "Show in chat"
+                            })
+                        }
+                    }
                     if (task.steps.isNotEmpty()) {
                         item {
                             LinearWavyProgressIndicator(progress = { completed.toFloat() / task.steps.size },
