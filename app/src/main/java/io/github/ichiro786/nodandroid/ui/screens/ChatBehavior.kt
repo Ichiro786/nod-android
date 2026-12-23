@@ -29,13 +29,24 @@ internal fun firstUnseen(messages: List<String>, latest: String?): String? =
     latest?.let { messages.getOrNull(messages.indexOf(it) - 1) }
 
 internal fun emojiGroups(lines: Sequence<String>) =
-    lines.filterNot { it == "#" || it.startsWith("# ") }.groupBy(
+    lines.filterNot { it.isBlank() || it == "#" || it.startsWith("# ") }.groupBy(
         { line ->
             val name = line.substringAfter(' ')
-            if ("skin tone" in name) name.substringBefore(": ") else name
+            if ("skin tone" !in name) name else {
+                val details = name.substringAfter(": ").split(", ").filterNot { it.endsWith("skin tone") }
+                name.substringBefore(": ") + if (details.isEmpty()) "" else ": " + details.joinToString()
+            }
         },
         { it.substringBefore(' ') },
     )
 
 internal fun playbackProgress(position: Int, duration: Int): Float? =
     if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else null
+
+internal fun startsReply(x: Float, y: Float) = -x > kotlin.math.abs(y)
+
+internal fun quickReactions(current: String?, history: List<String>): List<String> {
+    val counts = history.groupingBy { it }.eachCount()
+    val frequent = counts.keys.sortedByDescending { counts[it] }
+    return (listOfNotNull(current) + frequent + listOf("👍", "❤️", "😂", "👎")).distinct().take(4)
+}

@@ -281,7 +281,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         val react: ((String) -> Unit)? = if (message.row == ChatRow.Reply && canReply &&
                             home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
                             { emoji ->
-                                if (emoji != message.reaction) recent = ArrayList((listOf(emoji) + recent).distinct().take(12))
+                                if (emoji != message.reaction) recent = ArrayList((listOf(emoji) + recent).take(64))
                                 repository.react(message, emoji)
                             }
                         } else null

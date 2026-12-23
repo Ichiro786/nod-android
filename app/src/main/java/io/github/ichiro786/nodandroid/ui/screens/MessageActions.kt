@@ -3,6 +3,8 @@ package io.github.ichiro786.nodandroid.ui.screens
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.Message
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MessageActions(
     message: Message, selected: Boolean, select: (Boolean) -> Unit, reply: (() -> Unit)?,
@@ -47,7 +50,8 @@ internal fun MessageActions(
     var anchor by remember { mutableStateOf(IntOffset.Zero) }
     var picker by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
-    val lift by animateFloatAsState(if (selected) 1.025f else 1f, label = "Lift message")
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val lift by animateFloatAsState(if (selected) 1.025f else 1f, spatial, label = "Lift message")
     fun open(point: IntOffset) {
         anchor = point
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -65,21 +69,29 @@ internal fun MessageActions(
         }
         if (selected) Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { anchor }) {
             DisposableEffect(message.id) { onDispose { select(false) } }
-            var drag by remember { mutableFloatStateOf(0f) }
+            var drag by remember { mutableStateOf<Float?>(null) }
+            val slide by animateFloatAsState(drag ?: 0f, spatial, label = "Settle options")
+            val pop = remember { Animatable(.8f) }
+            LaunchedEffect(Unit) { pop.animateTo(1f, spatial) }
             DropdownMenu(true, { select(false) }, shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 408.dp).pointerInput(Unit) {
+                modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 408.dp)
+                    .graphicsLayer { translationX = drag ?: slide }.pointerInput(Unit) {
                     detectHorizontalDragGestures(onDragStart = { drag = 0f },
-                        onDragEnd = { if (kotlin.math.abs(drag) > 56.dp.toPx()) select(false) },
-                        onHorizontalDrag = { _, amount -> drag += amount })
+                        onDragEnd = {
+                            if (kotlin.math.abs(drag ?: 0f) > 56.dp.toPx()) select(false)
+                            drag = null
+                        }, onDragCancel = { drag = null },
+                        onHorizontalDrag = { _, amount -> drag = (drag ?: 0f) + amount })
                 }) {
                 if (react != null) {
-                    Row(Modifier.padding(horizontal = 8.dp)) {
-                        (listOfNotNull(message.reaction) + recent + listOf("👍", "❤️", "😂", "👎"))
-                            .distinct().take(4).forEach { emoji ->
-                                IconToggleButton(message.reaction == emoji, { select(false); react(emoji) }) {
-                                    Text(emoji, style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
+                    FlowRow(Modifier.padding(horizontal = 8.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                        quickReactions(message.reaction, recent).forEach { emoji ->
+                            val active = message.reaction == emoji
+                            FilledTonalIconToggleButton(active, { select(false); react(emoji) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = if (active) "Remove $emoji reaction" else "React with $emoji"
+                                }) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                        }
                         FilledTonalIconButton({ select(false); picker = true }) {
                             Icon(Icons.Default.Add, "All emoji")
                         }
@@ -106,7 +118,7 @@ internal fun MessageActions(
             }
         }
     }
-    if (picker && react != null) EmojiSheet(recent, { picker = false }) { picker = false; react(it) }
+    if (picker && react != null) EmojiSheet(recent.distinct(), { picker = false }) { picker = false; react(it) }
     if (selecting) AlertDialog(onDismissRequest = { selecting = false },
         title = { Text("Select text") },
         text = { SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState())) } },
