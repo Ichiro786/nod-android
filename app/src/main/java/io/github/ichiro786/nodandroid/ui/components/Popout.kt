@@ -53,6 +53,7 @@ internal class PopoutReactions(val quick: List<String>, val current: String?, va
 internal class Popout(
     val id: String, val bounds: Rect, val finger: Offset, val mine: Boolean, val caption: String?,
     val reactions: PopoutReactions?, val actions: List<List<PopoutAction>>,
+    val sidebar: Boolean = false,
 )
 
 /** One popout at a time. The lifted row records itself into [layer], so the copy on top is the row itself, not a redraw. */
@@ -134,16 +135,17 @@ private fun PopoutContent(state: PopoutState, popout: Popout) {
             onDragEnd = { if (kotlin.math.abs(drag ?: 0f) > away) state.close(); drag = null },
             onDragCancel = { drag = null }) { _, amount -> drag = (drag ?: 0f) + amount }
     }
-    Box(Modifier.fillMaxSize().semantics { paneTitle = "Message options"; isTraversalGroup = true }) {
+    val optionsName = if (popout.sidebar) "Chat options" else "Message options"
+    Box(Modifier.fillMaxSize().semantics { paneTitle = optionsName; isTraversalGroup = true }) {
         Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { state.close() } }
-            .semantics { onClick("Close message options") { state.close(); true } }) {
+            .semantics { onClick(if (popout.sidebar) "Close chat options" else "Close message options") { state.close(); true } }) {
             drawRect(colors.scrim, alpha = (if (Build.VERSION.SDK_INT >= 31) .28f else .56f) * progress.value.coerceIn(0f, 1f))
         }
         Layout(content = {
             Canvas(Modifier.clearAndSetSemantics { }) {
                 val shown = progress.value.coerceIn(0f, 1f)
                 val room = 8.dp.toPx()
-                // Nod's replies have no bubble, so they get a card to lift out on.
+                // A backing for transparent areas of composite replies and lifted sidebar tiles.
                 if (!popout.mine) drawRoundRect(colors.surfaceContainerLowest.takeIf { colors.surface.luminance() > .5f } ?: colors.surfaceContainerHigh,
                     Offset(-room, -room), Size(size.width + 2 * room, size.height + 2 * room),
                     CornerRadius(24.dp.toPx()), alpha = shown)
@@ -188,7 +190,11 @@ private fun PopoutContent(state: PopoutState, popout: Popout) {
                     scaleX = lerp(.6f, 1f, p); scaleY = lerp(.6f, 1f, p)
                     translationY = (own - target) * (1 - p)
                 }
-                val menuX = if (popout.mine) width - margin - options.width else margin + 6.dp.roundToPx()
+                val menuX = when {
+                    popout.sidebar -> (popout.finger.x - options.width / 2).roundToInt().coerceIn(margin, maxOf(margin, width - margin - options.width))
+                    popout.mine -> width - margin - options.width
+                    else -> margin + 6.dp.roundToPx()
+                }
                 options.placeWithLayer(menuX, target + peek + gap) {
                     val p = progress.value
                     translationX = (drag ?: settle)

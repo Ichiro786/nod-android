@@ -15,6 +15,14 @@ class NodDrawerModelTest {
     private val ops = Bot(id = "b2", name = "  ops", job = "Keeps servers up", status = "working")
     private val home = Home(Connection.Connected, "https://studio.tail1234.ts.net", bots = listOf(research, ops))
 
+    @Test fun filtersUseUniqueLiveRowsAndTheMainPin() {
+        val chats = drawerChats(home.copy(bots = listOf(research, ops, research)))
+        assertEquals(3, chats.size)
+        assertEquals("b2", chats.single { DrawerFilter.Running.matches(it, emptyList()) }.id)
+        assertNull(chats.single { DrawerFilter.Pinned.matches(it, listOf("")) }.id)
+        assertTrue(chats.none { DrawerFilter.Attention.matches(it, emptyList()) })
+    }
+
     @Test fun recentChatsIgnoreRemovedBotsAndKeepUnvisitedChatsAvailable() {
         val recent = listOf("b2", "removed", "")
         assertEquals(listOf("b2", null, "b1"), drawerChats(home, recent).map { it.id })

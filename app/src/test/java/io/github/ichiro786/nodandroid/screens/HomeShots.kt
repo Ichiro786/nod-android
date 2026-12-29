@@ -76,6 +76,19 @@ class HomeShots : ScreenRig() {
         shot("drawer-search")
     }
 
+    @Test fun sidebarFiltersAndPeeksWithoutOpeningAChat() {
+        launch(); rule.onNodeWithContentDescription("Open menu").performClick(); settle()
+        rule.onNodeWithContentDescription("Filter chats").performClick(); settle()
+        rule.onNodeWithText("Pinned only").performClick(); settle()
+        rule.onNodeWithContentDescription("Unpin Nod").assertExists()
+        rule.onNodeWithContentDescription("Pin Scout").assertDoesNotExist()
+        rule.onNodeWithText("Main chat", useUnmergedTree = true).performTouchInput { longClick() }
+        await("Unpin chat"); shot("drawer-peek")
+        rule.onNodeWithText("Open chat").assertHasClickAction()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle(); rule.onNodeWithContentDescription("Unpin Nod").assertExists()
+    }
+
     @Test fun drawerDark() {
         launch(Appearance(themeMode = ThemeMode.Dark, amoled = true), dark = true)
         rule.onNodeWithContentDescription("Open menu").performClick(); shot("drawer-amoled")
