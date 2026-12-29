@@ -1,5 +1,7 @@
 # Follow-up rework: audit and concept inventory
 
+**0.14.0 update:** See [the PR #20 review draft](PR20-POLISH.md) for current behavior and evidence. The inventory below is the historical 0.13.0 baseline. The owner's later ring-and-dot artwork supersedes the concept face, and both speakers now use chat bubbles.
+
 The spec is `Nod_for_Android_concept.pdf`. The host contract is n8n-io/nod v0.11.4. This file is updated as each phase lands.
 
 ## Audit of 0.12.0 (what the recording showed, and why)
@@ -36,7 +38,7 @@ The spec is `Nod_for_Android_concept.pdf`. The host contract is n8n-io/nod v0.11
 | Apps and channels | Built | Complete | Real marks, connect names its blocker, channels right after the apps |
 | Settings | Built | Complete | Owner's name, computer awake or asleep, every row opens something |
 | Style sheet | Half-baked | Complete | One motion file, two live blurs a screen, pressed corners, connected groups |
-| Nod, alive | Half-baked | Complete | The scalloped mark with six states, drawn on Canvas, one component everywhere. The host project's own logo is a black ring with a pink ball. The brief names the concept's face as the official avatar, so that is what is used |
+| Nod, alive | Half-baked | Complete | Six states on Canvas at 0.13.0. Superseded by the official ring with nine states at 0.14.0. |
 
 | Component | Before | Now | Evidence |
 | --- | --- | --- | --- |
