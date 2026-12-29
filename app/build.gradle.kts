@@ -46,7 +46,7 @@ android {
         unitTests.all {
             // Screens render with the real graphics pipeline, so blur and clipping show up in the images.
             it.maxHeapSize = "3g"
-            it.maxParallelForks = if (Runtime.getRuntime().availableProcessors() >= 4) 2 else 1
+            it.maxParallelForks = if (Runtime.getRuntime().availableProcessors() >= 4) 3 else 1
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("nod.screens", System.getenv("NOD_SCREENS") ?: "build/outputs/screens")

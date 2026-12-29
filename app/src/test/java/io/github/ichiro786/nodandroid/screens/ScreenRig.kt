@@ -84,8 +84,18 @@ abstract class ScreenRig {
         settle()
     }
 
+    /** Advances [frames] display frames and no further, to look at a transition while it runs. */
+    internal fun step(frames: Int) {
+        rule.mainClock.autoAdvance = false
+        repeat(frames) {
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            rule.mainClock.advanceTimeByFrame()
+        }
+    }
+
     /** Lets running transitions finish. */
     internal fun settle(millis: Long = 1_200) {
+        rule.mainClock.autoAdvance = true
         repeat((millis / 16).toInt()) {
             shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
             rule.mainClock.advanceTimeByFrame()

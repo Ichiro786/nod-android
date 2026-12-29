@@ -92,6 +92,22 @@ internal class FakeHost : Interceptor {
 internal fun uuid(n: Int) = "00000000-0000-4000-8000-%012d".format(n)
 
 internal object Fixtures {
+    /** The two failures from the owner's recording, as the host's thread.ts writes them. */
+    val accessDenied = "I couldn't finish this. The model request failed: openai / gpt-6-luna: OpenAI API error (403): 403 " +
+        "{\"detail\":{\"error_code\":\"access_denied\"}} (HTTP 403) [request phase: response] Your Anthropic · Work connection " +
+        "is also set up: you can switch to it in Settings > Models.\n\n[Change the model or check its connection in Settings > Models](/settings/models)."
+    val usageLimit = "I couldn't finish this. The model request failed: openai / gpt-6-luna: The ChatGPT user has reached their " +
+        "Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead. " +
+        "(HTTP 200) [request phase: stream] Your Anthropic · Work connection is also set up: you can switch to it in Settings > Models." +
+        "\n\n[Change the model or check its connection in Settings > Models](/settings/models)."
+
+    /** A turn that ended with [text], posted by the host as a `model-failure:` message. */
+    fun failed(n: Int, text: String, minutes: Long, turn: Int = n + 500, stream: String = "model-failure") = reply(n,
+        kotlinx.serialization.json.JsonPrimitive(text).toString().drop(1).dropLast(1), minutes,
+        ""","turnId":"${uuid(turn)}","streamId":"$stream:${uuid(turn)}"""")
+    fun turn(n: Int, status: String, minutes: Long = 0, error: String? = null) =
+        """{"id":"${uuid(n)}","status":"$status","source":"user","createdAt":"${ago(minutes)}"${error?.let { ""","error":${kotlinx.serialization.json.JsonPrimitive(it)}""" }.orEmpty()}}"""
+
     private val now: Instant = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     fun ago(minutes: Long): String = now.minus(minutes, ChronoUnit.MINUTES).toString()
 
