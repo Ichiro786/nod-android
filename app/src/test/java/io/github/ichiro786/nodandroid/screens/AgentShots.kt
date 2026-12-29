@@ -1,0 +1,41 @@
+package io.github.ichiro786.nodandroid.screens
+
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import org.junit.Test
+
+/** Nod at work: the reply on its way, and the sheet that grows out of the avatar. */
+class AgentShots : ScreenRig() {
+    private fun working(tool: String?, task: Boolean = false, site: String? = null, recent: String = "[]") {
+        host.turns = """[{"id":"${uuid(95)}","status":"running","source":"user"}]"""
+        host.activity = """[{"turnId":"${uuid(95)}","since":"${Fixtures.ago(1)}",${if (task) "\"taskId\":\"${uuid(96)}\"," else ""}
+            ${if (tool == null) "\"doing\":\"model\"" else "\"doing\":\"tool\",\"tool\":\"$tool\""}${if (site == null) "" else ",\"site\":\"$site\""},"recent":$recent}]"""
+    }
+
+    private val steps = """[{"id":"a","summary":"Nod’s browser: click","site":"parkside.example"},{"id":"b","summary":"Nod’s browser: open","site":"parkside.example"},{"id":"c","summary":"Searched the web"}]"""
+
+    @Test fun replyDots() { working(null); launch(); await("On it."); shot("reply-dots") }
+
+    @Test fun replyDotsForATask() { working("Using Nod’s browser", task = true, site = "parkside.example"); launch(); await("Using Nod’s browser"); shot("reply-dots-task") }
+
+    @Test fun activitySheet() {
+        working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
+        launch(); await("Using Nod’s browser")
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        await("Clicked"); shot("agent-activity")
+    }
+
+    @Test fun browserSheet() {
+        working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
+        host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
+        launch(); await("Using Nod’s browser")
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        await("Clicked")
+        rule.onNodeWithText("Browser").performClick()
+        await("Nod is driving"); shot("agent-browser")
+    }
+
+    private fun hasClickLabel(label: String) = SemanticsMatcher("click label is $label") {
+        it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == label
+    }
+}

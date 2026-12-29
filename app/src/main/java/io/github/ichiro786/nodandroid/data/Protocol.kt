@@ -242,16 +242,19 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     }
 }
 
-@Serializable internal data class ActivitySummary(val id: String, val summary: String)
+@Serializable internal data class ActivitySummary(val id: String, val summary: String, val site: String? = null)
 @Serializable internal data class Step(
     val turnId: String, val since: String, val title: String? = null,
     val step: String? = null, val botId: String? = null,
     val background: Boolean = false, val taskId: String? = null, val runId: String? = null,
     val scheduleId: String? = null, val doing: String? = null,
     val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
+    val site: String? = null, val quietSince: String? = null, val model: String? = null,
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
     val foreground get() = !background && taskId == null && runId == null && scheduleId == null
+    /** Owner-started work the host has since given a task. The web chat keeps showing it, and so does this one. */
+    val delegated get() = !background && taskId != null && runId == null && scheduleId == null
 }
 
 // Turns this chat must not treat as its own: background, task and schedule-run activity, and non-owner sources.

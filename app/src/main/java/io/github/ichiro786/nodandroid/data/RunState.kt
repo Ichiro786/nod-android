@@ -102,6 +102,10 @@ internal val Home.pose get() = when {
     }
 }
 
+/** The run's own words, or the task's when the host moved this request into one. */
+internal fun Home.replyLabel(elapsed: Long = 0): String =
+    if (working) runLabel(elapsed) else delegated.firstOrNull()?.displayLabel ?: "Working"
+
 /** What is happening, in the owner's words. [elapsed] escalates the copy as a wait drags on. */
 internal fun Home.runLabel(elapsed: Long = 0): String = when (phase) {
     RunPhase.Sending -> "Sending"
@@ -138,7 +142,7 @@ internal fun elapsedLabel(ms: Long): String? {
 
 /** Stopping settles the chat on this phone; the next snapshot corrects it if the host is still at it. */
 internal fun Home.settleStop(failure: String?) = copy(
-    submitting = submitting - "stop", stopped = true, turns = emptySet(), current = emptyList(), accepted = emptySet(),
+    submitting = submitting - "stop", stopped = true, turns = emptySet(), current = emptyList(), delegated = emptyList(), accepted = emptySet(),
     inactiveTurns = inactiveTurns + turns + current.map { it.turnId }, streams = streams.retire(streams.active.keys.toList()),
     failures = if (failure == null) failures - "stop" else failures + ("stop" to failure),
 )

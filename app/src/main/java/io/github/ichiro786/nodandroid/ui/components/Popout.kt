@@ -130,10 +130,19 @@ private fun PopoutContent(state: PopoutState, popout: Popout) {
     val settle by animateFloatAsState(drag ?: 0f, spatial, label = "Settle options")
     val away = with(LocalDensity.current) { 56.dp.toPx() }
     // Sideways drag moves the whole group with the finger; past the detent it lets go, short of it it springs back.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val dismissDrag = Modifier.pointerInput(Unit) {
-        detectHorizontalDragGestures(onDragStart = { drag = 0f },
+        var past = false
+        detectHorizontalDragGestures(onDragStart = { drag = 0f; past = false },
             onDragEnd = { if (kotlin.math.abs(drag ?: 0f) > away) state.close(); drag = null },
-            onDragCancel = { drag = null }) { _, amount -> drag = (drag ?: 0f) + amount }
+            onDragCancel = { drag = null }) { _, amount ->
+                val moved = (drag ?: 0f) + amount
+                drag = moved
+                if ((kotlin.math.abs(moved) > away) != past) {
+                    past = !past
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
+                }
+            }
     }
     val optionsName = if (popout.sidebar) "Chat options" else "Message options"
     Box(Modifier.fillMaxSize().semantics { paneTitle = optionsName; isTraversalGroup = true }) {

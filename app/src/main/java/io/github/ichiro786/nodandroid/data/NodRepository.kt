@@ -55,6 +55,8 @@ internal data class Home(
     val runs: List<Run> = emptyList(),
     val activity: List<Step> = emptyList(),
     val current: List<Step> = emptyList(),
+    /** Work the owner started from this chat that the host tracks as a task. Not this chat's turn, but still a reply on its way. */
+    val delegated: List<Step> = emptyList(),
     /** The one owner of what this chat's run is doing. Null only in values built outside the repository. */
     val chatRun: ChatRun? = null,
     /** The newest owner turn the host knows, whatever became of it. */
@@ -93,6 +95,11 @@ internal data class Home(
     // Only the current chat turn: owner-started, not a task, schedule run, channel event or background turn.
     val phase get() = chatRun?.phase ?: livePhase() ?: if (finished) RunPhase.Done else RunPhase.Idle
     val working get() = phase.live
+    /**
+     * Something the owner asked for here is still on its way, so the timeline shows it. The host turns longer requests
+     * into tasks part way through, and those leave [turns]; without them the chat would look idle while Nod works.
+     */
+    val replying get() = working || (online && !stopped && phase != RunPhase.TimedOut && delegated.isNotEmpty())
     val stoppable get() = online && phase != RunPhase.Sending && (working || phase == RunPhase.TimedOut)
     val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
         messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
@@ -128,6 +135,7 @@ internal data class Home(
         val (foreground, other) = scoped.partition { it.foreground }
         val hidden = other.map { it.turnId }.toSet()
         return copy(current = foreground.filterNot { it.turnId in inactiveTurns || it.turnId in background || it.turnId in hidden }, background = background + hidden, turns = turns - hidden,
+            delegated = other.filter { it.delegated },
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
     }
@@ -459,7 +467,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val status = if (code == 401) Connection.Unauthorized else Connection.Offline
         val message = offlineReason(e)
         data = data.copy(connection = status, error = message, streams = Streams(), turns = emptySet(),
-            current = emptyList(), handoffs = emptyMap())
+            current = emptyList(), delegated = emptyList(), handoffs = emptyMap())
     }
 
     fun selectChat(id: String?) {
@@ -632,7 +640,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val older = if (same && s.hasEarlierMessages && overlap > 0)
             old.messages.take(overlap).filterNot { it.id in s.hiddenMessageIds } else emptyList()
         val streams = if (same) old.streams else Streams()
-        val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn !in running }.keys
+        // A request that became a task keeps writing its reply here, so its text stays until its turn is over.
+        val writing = running + turns.filter { it.owner && it.status == "running" }.map { it.id } - waiting
+        val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn !in writing }.keys
         val messages = older.map { it.withPending(pending) } + latest
         val failedTurn = failedOwnerTurn(turns, messages, background)
         val latestTurn = turns.filter { it.owner && it.id !in background }.maxByOrNull { it.createdAt }

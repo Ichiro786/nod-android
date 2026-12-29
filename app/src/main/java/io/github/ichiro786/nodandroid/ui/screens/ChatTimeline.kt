@@ -2,6 +2,11 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,11 +32,11 @@ import io.github.ichiro786.nodandroid.ui.components.*
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import kotlinx.coroutines.delay
 
-/** Nod at work in this chat: its living avatar, what it is doing now, and the steps so far on request. */
+/** A reply on its way: dancing dots from the moment of sending until the first words, what Nod is doing, and the steps so far on request. */
 @Composable
 internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
-    val steps = remember(home.current) { home.chatTimeline() }
-    var expanded by remember(home.current.firstOrNull()?.turnId) { mutableStateOf(false) }
+    val steps = remember(home.current, home.delegated) { home.chatTimeline() }
+    var expanded by remember(home.current.ifEmpty { home.delegated }.firstOrNull()?.turnId) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val elapsed = runElapsed(home.chatRun)
     Column(modifier.fillMaxWidth()) {
@@ -40,10 +45,18 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
                 expanded = !expanded
             }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(40.dp)) { NodAvatar(home.state, Modifier.size(30.dp), animated = false) }
-            if (home.phase == RunPhase.Queued && elapsed < 20_000)
-                QueuedPill(label = home.runLabel(elapsed), modifier = Modifier.weight(1f, fill = false))
-            else Text(home.runLabel(elapsed), Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val label = home.replyLabel(elapsed)
+            val plain = label in quietLabels
+            Row(Modifier.weight(1f, fill = false).clip(CircleShape).background(colors.surfaceContainerHigh)
+                .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
+                .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) { if (plain) contentDescription = label },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NodDots(colors.primary, dot = 6.dp)
+                // The dots say "a moment" by themselves. Words join them once there is something to say.
+                if (!plain) Text(label, Modifier.weight(1f, fill = false), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             elapsedLabel(elapsed)?.let {
                 Text(it, Modifier.padding(start = 8.dp).semantics { contentDescription = "Running for $it" }, color = colors.onSurfaceVariant, style = NodMono)
             }
@@ -52,7 +65,9 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
                 Icon(Icons.Default.KeyboardArrowDown, null, Modifier.padding(start = 4.dp).graphicsLayer { rotationZ = turn }, tint = colors.onSurfaceVariant)
             }
         }
-        AnimatedVisibility(expanded && steps.size > 1) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedVisibility(expanded && steps.size > 1, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
             Column(Modifier.padding(start = ReplyGutter, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 steps.forEachIndexed { index, label ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -64,6 +79,9 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** Labels the dots already say. */
+private val quietLabels = setOf("Sending", "Queued", "Thinking", "Working", "Writing")
 
 /** Ms since [run] started, ticking once a second only while the row that shows it is on screen. */
 @Composable

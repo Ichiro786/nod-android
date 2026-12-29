@@ -6,8 +6,10 @@ import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.NodState.*
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sin
 
@@ -48,12 +50,15 @@ internal fun shortestAngleDelta(from: Float, target: Float): Float {
 
 internal fun NodState.dotRadius(wave: Float): Float = when (this) {
     Thinking -> 136f
+    Working -> 158f
     Asleep -> hypot((287f + 6f * wave) - NodHub.x, 322f - NodHub.y)
     else -> SatelliteRadius
 }
 
-internal fun NodState.dotAngle(t: Float, wave: Float, motion: Boolean): Float = when (this) {
-    Thinking -> if (motion) t * NodTau / 3.2f + .28f * wave - .77f else -1.57f
+/** Where the dot sits when nothing moves. Circling poses have a place too, so a still picture tells them apart. */
+internal fun NodState.dotAngle(wave: Float): Float = when (this) {
+    Thinking -> -1.57f
+    Working -> 2.36f
     Asleep -> atan2(322f - NodHub.y, (287f + 6f * wave) - NodHub.x)
     else -> SatelliteAngle
 }
@@ -75,38 +80,94 @@ internal fun blendDotRadius(weights: FloatArray, target: NodState, wave: Float):
 internal fun dotOffset(radius: Float, angle: Float): Offset =
     NodHub + Offset(radius * cos(angle), radius * sin(angle))
 
-/**
- * Tracks a continuous polar angle across pose transitions so orbiting [Thinking] morphs never
- * re-wrap across the ±π branch cut and teleport mid-transition.
- *
- * When the target state changes, the shortest-arc delta from the target's angle back to the
- * previous rendered angle is captured once. Advancing [progress] from 0f to 1f smoothly eases
- * that fixed offset to zero while the target pose's own continuous angle (including Thinking's
- * live orbit) runs uninterrupted.
- */
-internal class DotAngleTracker {
-    var initialized = false
-        private set
-    private var trackedState: NodState? = null
-    private var startDelta = 0f
-    private var lastAngle = 0f
+/** How fast the dot circles the ring in each pose, in radians a second. Zero is a pose with a resting place. */
+internal fun NodState.orbitSpeed(): Float = when (this) {
+    Working -> NodTau / 1.9f
+    Thinking -> NodTau / 3.2f
+    else -> 0f
+}
 
-    fun resolve(state: NodState, t: Float, wave: Float, motion: Boolean, progress: Float): Float {
-        val targetAngle = state.dotAngle(t, wave, motion)
-        if (!initialized) {
-            initialized = true
-            trackedState = state
-            startDelta = 0f
-            lastAngle = targetAngle
-            return targetAngle
+/**
+ * Carries the dot around the ring. Speed eases towards what the pose asks for, so starting work winds the dot up and
+ * finishing lets it coast on to its resting place. The angle is never set, only moved: no pose change can teleport it.
+ */
+internal class OrbitMotor {
+    var angle = 0f
+        private set
+    var speed = 0f
+        private set
+    private var goal: Float? = null
+    private var coasting = false
+    private var placed = false
+
+    /** Puts the dot at [state]'s own place with no motion: the first frame, and every frame without animation. */
+    fun rest(state: NodState, wave: Float = 0f) {
+        angle = state.dotAngle(wave)
+        speed = 0f
+        goal = angle
+        placed = true
+    }
+
+    /** Whether the dot has nowhere left to go in [state]. */
+    fun settled(state: NodState) = placed && state.orbitSpeed() == 0f && speed == 0f && goal != null &&
+        abs(shortestAngleDelta(angle, state.dotAngle(0f))) < .01f
+
+    fun step(state: NodState, seconds: Float, wave: Float = 0f) {
+        if (!placed) { rest(state, wave); return }
+        var left = seconds.coerceIn(0f, .1f)
+        while (left > 0f) {
+            val dt = minOf(left, .008f)
+            left -= dt
+            advance(state, dt, wave)
         }
-        if (state != trackedState) {
-            trackedState = state
-            startDelta = shortestAngleDelta(targetAngle, lastAngle)
+    }
+
+    private fun advance(state: NodState, dt: Float, wave: Float) {
+        val wanted = state.orbitSpeed()
+        if (wanted > 0f) {
+            goal = null
+            coasting = false
+            speed += (wanted - speed) * (1f - exp(-dt / SpinUp))
+            angle += speed * dt
+            return
         }
-        val resolved = targetAngle + startDelta * (1f - progress)
-        lastAngle = resolved
-        return resolved
+        val rest = state.dotAngle(wave)
+        val old = goal
+        // Coasting stops at the next time round that leaves room to slow down; from a standstill the short way is best.
+        val target = if (old != null) old + shortestAngleDelta(old, rest) else {
+            val room = speed / Pull
+            coasting = speed >= .5f
+            if (!coasting) angle + shortestAngleDelta(angle, rest)
+            else angle + room + ((rest - angle - room) % NodTau + NodTau) % NodTau
+        }
+        goal = target
+        // Coasting keeps its pace until the last stretch, then fades out. Moving from rest is critically damped. Neither
+        // swings past, and neither ever speeds up to get home.
+        if (coasting) speed = minOf(speed, (Pull * (target - angle)).coerceAtLeast(0f))
+        else speed += (Pull * Pull * (target - angle) - 2 * Pull * speed) * dt
+        angle += speed * dt
+        if (abs(target - angle) < .003f && abs(speed) < .03f) { angle = target; speed = 0f }
+    }
+
+    private companion object {
+        const val SpinUp = .38f
+        const val Pull = 4.6f
+    }
+}
+
+/** The moving parts of one mark. Handing it to a second avatar lets the mark travel between screens without a skip. */
+@Stable
+internal class NodAvatarClock {
+    val motor = OrbitMotor()
+    val seconds = mutableFloatStateOf(0f)
+    val angle = mutableFloatStateOf(0f)
+    private var placed = false
+
+    fun place(state: NodState) {
+        if (placed) return
+        placed = true
+        motor.rest(state)
+        angle.floatValue = motor.angle
     }
 }
 
@@ -114,19 +175,17 @@ internal class DotAngleTracker {
 internal fun blendDotPosition(
     weights: FloatArray,
     target: NodState,
-    t: Float,
     wave: Float,
-    motion: Boolean,
 ): Offset {
     val entries = NodState.entries
-    val anchorAngle = target.dotAngle(t, wave, motion)
+    val anchorAngle = target.dotAngle(wave)
     var totalWeight = 0f
     var angleDelta = 0f
     for (i in entries.indices) {
         val w = weights[i]
         if (w == 0f) continue
         totalWeight += w
-        angleDelta += w * shortestAngleDelta(anchorAngle, entries[i].dotAngle(t, wave, motion))
+        angleDelta += w * shortestAngleDelta(anchorAngle, entries[i].dotAngle(wave))
     }
     val finalRadius = blendDotRadius(weights, target, wave)
     val finalAngle = if (totalWeight <= 0.0001f) anchorAngle else anchorAngle + angleDelta / totalWeight
@@ -153,10 +212,15 @@ internal fun blendDotSize(weights: FloatArray, pulse: Float, wave: Float, beat: 
         when (state) {
             NeedsYou -> 58f + pulse * 9f
             Listening -> 55f + 7f * wave
+            Working -> 47f
             Idle -> 55f + 4f * beat
             else -> 55f
         }
     }
+
+/** The mark rests off-centre to make room for its dot. While the dot circles, the ring moves to the middle. */
+internal fun blendCentring(weights: FloatArray): Float =
+    blendPoseScalar(weights) { if (it.orbitSpeed() > 0f) 1f else 0f }
 
 /** Smoothly interpolates vertical bob/bounce offset for the active blend of poses. */
 internal fun blendRise(weights: FloatArray, t: Float, pulse: Float): Float =

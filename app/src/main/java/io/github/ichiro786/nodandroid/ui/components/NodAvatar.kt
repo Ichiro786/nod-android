@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -43,7 +42,12 @@ private val DoneEnd = Offset(243f, 163f)
  * Only the header and explicit previews need motion. No polygon rebuilding or frame reads in composition. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
+internal fun NodAvatar(
+    state: NodState, modifier: Modifier = Modifier, animated: Boolean = true,
+    clock: NodAvatarClock = remember { NodAvatarClock() },
+    /** False follows a [clock] another avatar already runs, so the two are one mark in two places. */
+    drives: Boolean = true,
+) {
     val lightInk = colorResource(R.color.nod_ink)
     val pink = colorResource(R.color.nod_pink)
     val scheme = MaterialTheme.colorScheme
@@ -67,24 +71,42 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
     }
     val weightBuffer = remember { FloatArray(NodState.entries.size) }
     val fadeBuffer = remember { FloatArray(NodState.entries.size) }
-    val angleTracker = remember { DotAngleTracker() }
-    val angleProgress = remember(state) { Animatable(if (motion && angleTracker.initialized) 0f else 1f) }
-    if (motion) LaunchedEffect(angleProgress) {
-        if (angleProgress.value < 1f) angleProgress.animateTo(1f, spatial)
-    }
-    val seconds = remember { mutableFloatStateOf(0f) }
+    val motor = clock.motor
+    val seconds = clock.seconds
+    val angle = clock.angle
+    remember(clock) { clock.place(state) }
+    if (!motion && drives) SideEffect { motor.rest(state); angle.floatValue = motor.angle }
     val accent = remember { Animatable(0f) }
     if (motion) LaunchedEffect(state, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // A pose with a resting place only needs frames until the dot has coasted there.
+            if (drives && !state.needsClock()) {
+                var last = withFrameMillis { it }
+                motor.step(state, 0f)
+                while (!motor.settled(state)) withFrameMillis { now ->
+                    motor.step(state, (now - last) / 1000f)
+                    angle.floatValue = motor.angle
+                    last = now
+                }
+            }
+        }
+    }
+    if (motion) LaunchedEffect(state, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             when {
+                state.needsClock() && !drives -> accent.animateTo(0f, spatial)
                 state.needsClock() -> coroutineScope {
                     launch { accent.animateTo(0f, spatial) }
                     var last = withInfiniteAnimationFrameMillis { it }
-                    val period = if (state == Asleep) 64L else 16L
+                    // Asleep only drifts, so it runs at a quarter of the frames. Everything else follows the display.
+                    val period = if (state == Asleep) 64L else 1L
                     while (true) withInfiniteAnimationFrameMillis { now ->
                         val dt = now - last
                         if (dt >= period) {
-                            seconds.floatValue += dt.coerceAtMost(100) / 1000f
+                            val step = dt.coerceAtMost(100) / 1000f
+                            seconds.floatValue += step
+                            motor.step(state, step, sin(seconds.floatValue * NodTau / 2.4f))
+                            angle.floatValue = motor.angle
                             last = now
                         }
                     }
@@ -130,27 +152,16 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
         val rise = blendRise(weightBuffer, t, pulse)
         val errorTurn = fadeBuffer[NodState.Error.ordinal] * beat * 10f
         val dotRadius = blendDotRadius(weightBuffer, state, wave)
-        val dotAngle = angleTracker.resolve(state, t, wave, motion, if (motion) angleProgress.value else 1f)
-        val dot = dotOffset(dotRadius, dotAngle)
+        val dot = dotOffset(dotRadius, angle.floatValue)
+        val centring = blendCentring(weightBuffer)
         val radius = blendDotSize(weightBuffer, pulse, wave, beat).coerceAtLeast(1f)
         withTransform({
-            translate(center.x, center.y - rise * unit)
+            translate(center.x + (200f - NodHub.x) * centring * unit, center.y - (rise + (NodHub.y - 200f) * centring) * unit)
             scale(unit, unit, Offset.Zero)
             if (abs(errorTurn) > .01f) rotate(errorTurn, Offset.Zero)
             translate(-200f, -200f)
         }) {
             drawCircle(ring, 133f, NodHub, alpha, style = Band)
-
-            val working = fadeBuffer[Working.ordinal]
-            if (working > .005f) {
-                val sweep = (40f + wave * 20f) * working
-                val orbitTopLeft = NodHub - Offset(133f, 133f)
-                val orbitSize = Size(266f, 266f)
-                for (i in 0..2) {
-                    drawArc(pink, t * 150f + i * 120f, sweep, false,
-                        orbitTopLeft, orbitSize, alpha = working * alpha, style = Orbit)
-                }
-            }
 
             val listening = fadeBuffer[Listening.ordinal]
             if (listening > .005f) {

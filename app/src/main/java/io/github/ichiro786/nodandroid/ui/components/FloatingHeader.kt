@@ -3,16 +3,10 @@ package io.github.ichiro786.nodandroid.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +58,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
@@ -103,6 +100,8 @@ internal fun FloatingHeader(
     chat: String? = null,
     onChat: () -> Unit = {},
     scrollBlur: HeaderScrollBlur? = null,
+    /** Opens what Nod is doing. The sheet grows out of the avatar, which steps aside while the sheet's own is on screen. */
+    agent: AgentSheetState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -196,7 +195,15 @@ internal fun FloatingHeader(
                     tint = colors.onSurface,
                 )
             }
-            Box(Modifier.size(HeaderAvatar), contentAlignment = Alignment.Center) { NodAvatar(state) }
+            Box(
+                Modifier.size(HeaderAvatar).clip(CircleShape).then(if (agent == null) Modifier else Modifier
+                    .onGloballyPositioned { agent.origin = it.boundsInRoot() }
+                    .clickable(role = Role.Button, onClickLabel = "See what Nod is doing") { agent.show() }),
+                contentAlignment = Alignment.Center,
+            ) {
+                NodAvatar(state, Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f },
+                    clock = agent?.clock ?: remember { NodAvatarClock() })
+            }
             Box(
                 Modifier.align(Alignment.CenterEnd).size(HeaderButton).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onOpenSettings)
@@ -235,7 +242,7 @@ internal fun FloatingHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (shown != null) BouncingDots(colors.primary)
+                if (shown != null) NodDots(colors.primary, dot = 4.5.dp)
                 Text(
                     text = listOfNotNull(named, shown).joinToString(" · "),
                     color = colors.onSurface,
@@ -390,34 +397,5 @@ private object HeaderGlass : Shape {
             addOval(circle((size.width - avatar) / 2, avatar))
             addOval(circle(size.width - button, button))
         })
-    }
-}
-
-@Composable
-private fun BouncingDots(color: Color) {
-    val animation = rememberInfiniteTransition(label = "Working dots")
-    val offsets = List(3) { index ->
-        animation.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 850
-                    1f at 180
-                    0f at 380
-                },
-                initialStartOffset = StartOffset(index * 110),
-            ),
-            label = "Dot ${index + 1}",
-        )
-    }
-    Canvas(Modifier.size(width = 23.dp, height = 14.dp)) {
-        offsets.forEachIndexed { index, offset ->
-            drawCircle(
-                color = color,
-                radius = 2.dp.toPx(),
-                center = Offset((3.dp + 8.dp * index).toPx(), center.y - 4.dp.toPx() * offset.value),
-            )
-        }
     }
 }

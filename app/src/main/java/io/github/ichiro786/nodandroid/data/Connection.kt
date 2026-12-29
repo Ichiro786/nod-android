@@ -326,10 +326,31 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         }
 
     /** What the browser shows right now, or null when there is nothing to show or the host is keeping it private. */
-    suspend fun browserScreen(): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun browserScreen(): android.graphics.Bitmap? = (browserLook() as? BrowserLook.Page)?.image
+
+    /** src/server/app.ts readBrowserScreen: a picture with its state in headers, or the reason there is none. */
+    suspend fun browserLook(): BrowserLook = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(pair.origin + "/api/browser/screen").build()
-        val bytes = try { boundedBytes(request, 8L * 1024 * 1024) } catch (e: HttpFailure) { if (e.code in setOf(404, 409, 423)) null else throw e }
-        bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        client.newCall(request).execute().use { response ->
+            val source = response.body?.source() ?: throw IOException()
+            when (response.code) {
+                404 -> return@use BrowserLook.Empty
+                423 -> return@use BrowserLook.Private
+                409 -> {
+                    source.request(16_384)
+                    return@use BrowserLook.Unavailable(httpFailure(409, source.buffer.snapshot().utf8(), listOf(pair.token)).message)
+                }
+            }
+            if (!response.isSuccessful) throw HttpFailure(response.code)
+            val limit = 8L * 1024 * 1024
+            if (source.request(limit + 1)) throw HttpFailure(413)
+            val bytes = source.readByteArray()
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+            if (size.outWidth <= 0 || size.outHeight <= 0 || size.outWidth.toLong() * size.outHeight > 8_388_608) return@use BrowserLook.Unavailable(null)
+            val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use BrowserLook.Unavailable(null)
+            BrowserLook.Page(image, (response.header("X-Screen-State") ?: "live") == "live", response.header("X-Screen-Captured-At"))
+        }
     }
 
     suspend fun saveArtifact(id: String, open: () -> OutputStream?) = withContext(Dispatchers.IO) {

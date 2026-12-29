@@ -42,7 +42,7 @@ class NodLogoTest {
         weights[NodState.Idle.ordinal] = 0.5f
         weights[NodState.Asleep.ordinal] = 0.5f
 
-        val mid = blendDotPosition(weights, NodState.Asleep, t = 0f, wave = 0f, motion = true)
+        val mid = blendDotPosition(weights, NodState.Asleep, wave = 0f)
         val distFromHub = hypot(mid.x - NodHub.x, mid.y - NodHub.y)
         // Must orbit outside the ring (radius 133), not cut straight through the middle.
         assertTrue("Expected dot to stay outside ring center, got radius $distFromHub", distFromHub > 160f)
@@ -69,7 +69,7 @@ class NodLogoTest {
             this[NodState.Thinking.ordinal] = 0.5f
             this[NodState.Idle.ordinal] = 0.5f
         }
-        val midPos = blendDotPosition(thinkingToIdle, NodState.Idle, t = 0f, wave = 0f, motion = true)
+        val midPos = blendDotPosition(thinkingToIdle, NodState.Idle, wave = 0f)
         val midRadius = hypot(midPos.x - NodHub.x, midPos.y - NodHub.y)
         assertTrue("Expected radius between 136 and satellite (~182), got $midRadius", midRadius in 150f..170f)
 
@@ -82,7 +82,7 @@ class NodLogoTest {
 
         // Zero weights fall back cleanly to target pose without NaN.
         val zero = FloatArray(NodState.entries.size)
-        val fallback = blendDotPosition(zero, NodState.Idle, t = 0f, wave = 0f, motion = true)
+        val fallback = blendDotPosition(zero, NodState.Idle, wave = 0f)
         assertEquals(NodSatellite.x, fallback.x, 0.01f)
         assertEquals(NodSatellite.y, fallback.y, 0.01f)
     }
@@ -94,7 +94,7 @@ class NodLogoTest {
                     this[from.ordinal] = 0.4f
                     this[to.ordinal] = 0.6f
                 }
-                val pos = blendDotPosition(weights, to, t = 1.25f, wave = 0.3f, motion = true)
+                val pos = blendDotPosition(weights, to, wave = 0.3f)
                 assertTrue("x not finite for $from -> $to", pos.x.isFinite())
                 assertTrue("y not finite for $from -> $to", pos.y.isFinite())
                 assertTrue("size not finite for $from -> $to", blendDotSize(weights, 0.5f, 0.3f, 0.2f).isFinite())
@@ -103,68 +103,50 @@ class NodLogoTest {
         }
     }
 
-    @Test fun dotAngleTrackerNeverTeleportsAcrossThinkingOrbitOrAntipode() {
-        val dt = 0.016f
-        val maxAngleStep = 0.35f // Continuous spring + orbit step is small; a 2pi wrap would flip across the ring.
-        val maxPixelStep = 55f   // Teleporting across the 136..182 radius ring moves ~270..364 px.
+    private val frame = 1f / 60f
 
-        // Test entering and exiting Thinking at many phases including right near the +/-PI antipode.
-        for (startT in listOf(0f, 0.8f, 1.58f, 1.60f, 1.62f, 2.4f, 4.8f, 7.99f)) {
-            val tracker = DotAngleTracker()
-            var t = startT
-            var prevAngle = tracker.resolve(NodState.Idle, t, kotlin.math.sin(t * NodTau / 2.4f), motion = true, progress = 1f)
-            var prevPos = dotOffset(NodState.Idle.dotRadius(0f), prevAngle)
-            for (frame in 0..40) {
-                val p = frame / 40f
-                val wave = kotlin.math.sin(t * NodTau / 2.4f)
-                val angle = tracker.resolve(NodState.Thinking, t, wave, motion = true, progress = p)
-                val pos = dotOffset(NodState.Thinking.dotRadius(wave), angle)
-                val angleStep = kotlin.math.abs(shortestAngleDelta(prevAngle, angle))
-                val pixelStep = hypot(pos.x - prevPos.x, pos.y - prevPos.y)
-                assertTrue("Angle jump entering Thinking at t=$t frame=$frame: $prevAngle -> $angle (step=$angleStep)", angleStep < maxAngleStep)
-                if (frame > 0) {
-                    assertTrue("Pixel teleport entering Thinking at t=$t frame=$frame: $pixelStep px", pixelStep < maxPixelStep)
+    @Test fun theDotNeverTeleportsHoweverPosesChange() {
+        // The fastest the dot may go in one frame, a little over the working orbit.
+        val most = NodState.Working.orbitSpeed() * frame * 1.6f
+        for (hold in listOf(1, 4, 9, 23, 61, 140)) {
+            val motor = OrbitMotor().apply { rest(NodState.Idle) }
+            var before = motor.angle
+            for (pose in listOf(NodState.Thinking, NodState.Working, NodState.Idle, NodState.Working, NodState.Asleep, NodState.Thinking, NodState.Done, NodState.Idle)) {
+                repeat(hold) {
+                    motor.step(pose, frame)
+                    val moved = kotlin.math.abs(motor.angle - before)
+                    assertTrue("$pose held $hold frames moved $moved", moved <= most)
+                    before = motor.angle
                 }
-                prevAngle = angle
-                prevPos = pos
-                t += dt
-            }
-            // Exit Thinking -> Working while clock keeps running across the full orbit.
-            for (frame in 0..40) {
-                val p = frame / 40f
-                val wave = kotlin.math.sin(t * NodTau / 2.4f)
-                val angle = tracker.resolve(NodState.Working, t, wave, motion = true, progress = p)
-                val pos = dotOffset(NodState.Working.dotRadius(wave), angle)
-                val angleStep = kotlin.math.abs(shortestAngleDelta(prevAngle, angle))
-                val pixelStep = hypot(pos.x - prevPos.x, pos.y - prevPos.y)
-                assertTrue("Angle jump exiting Thinking->Working at t=$t frame=$frame: $prevAngle -> $angle (step=$angleStep)", angleStep < maxAngleStep)
-                if (frame > 0) {
-                    assertTrue("Pixel teleport exiting Thinking->Working at t=$t frame=$frame: $pixelStep px", pixelStep < maxPixelStep)
-                }
-                prevAngle = angle
-                prevPos = pos
-                t += dt
             }
         }
     }
 
-    @Test fun dotAngleTrackerKeepsContinuousAngleOnRapidInterruptions() {
-        val tracker = DotAngleTracker()
-        // Start in Thinking at antipodal phase relative to SatelliteAngle (-0.77).
-        var t = 1.6f
-        var prev = tracker.resolve(NodState.Thinking, t, kotlin.math.sin(t * NodTau / 2.4f), motion = true, progress = 1f)
+    @Test fun startingWorkWindsUpInsteadOfJumpingToSpeed() {
+        val motor = OrbitMotor().apply { rest(NodState.Idle) }
+        motor.step(NodState.Working, frame)
+        assertTrue(motor.speed < NodState.Working.orbitSpeed() * .1f)
+        var last = motor.speed
+        repeat(180) { motor.step(NodState.Working, frame); assertTrue(motor.speed >= last); last = motor.speed }
+        assertEquals(NodState.Working.orbitSpeed(), motor.speed, .05f)
+    }
 
-        // Rapidly interrupt Thinking -> Working -> Asleep -> Thinking mid-flight.
-        val sequence = listOf(NodState.Working, NodState.Asleep, NodState.Thinking, NodState.Idle)
-        for (target in sequence) {
-            for (frame in 0..6) {
-                val p = frame / 15f // deliberately interrupted before settling
-                val angle = tracker.resolve(target, t, kotlin.math.sin(t * NodTau / 2.4f), motion = true, progress = p)
-                val step = kotlin.math.abs(shortestAngleDelta(prev, angle))
-                assertTrue("Jump during interruption to $target frame=$frame: $prev -> $angle (step=$step)", step < 0.5f)
-                prev = angle
-                t += 0.016f
+    @Test fun finishingCoastsHomeWithoutSpeedingUpOrTurningBack() {
+        for (phase in 0..40) {
+            val motor = OrbitMotor().apply { rest(NodState.Idle) }
+            repeat(120 + phase * 3) { motor.step(NodState.Working, frame) }
+            var speed = motor.speed
+            var angle = motor.angle
+            var frames = 0
+            while (!motor.settled(NodState.Idle)) {
+                motor.step(NodState.Idle, frame)
+                assertTrue("sped up on the way home from phase $phase", motor.speed <= speed + .001f)
+                assertTrue("turned back from phase $phase", motor.angle >= angle - .001f)
+                speed = motor.speed
+                angle = motor.angle
+                assertTrue("never settled from phase $phase", ++frames < 60 * 6)
             }
+            assertEquals(0f, shortestAngleDelta(motor.angle, NodState.Idle.dotAngle(0f)), .01f)
         }
     }
 }

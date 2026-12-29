@@ -47,6 +47,7 @@ internal fun FloatingPillNav(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         modifier = modifier.frosted(hazeState, CircleShape).selectableGroup().padding(7.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -67,7 +68,10 @@ internal fun FloatingPillNav(
             )
             Box(
                 modifier = Modifier.size(width, 48.dp).clip(CircleShape).background(fill)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(tab) })
+                    .selectable(selected = selected, role = Role.Tab, onClick = {
+                        if (!selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                        onSelectTab(tab)
+                    })
                     .semantics {
                         contentDescription = tab.title
                         if (badge != null) stateDescription = badge.description

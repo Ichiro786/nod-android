@@ -36,6 +36,8 @@ internal fun HandoffViewer(turn: String, repository: NodRepository, close: () ->
     }
 }
 
+private const val InputBatch = 32
+
 @Composable
 private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -97,14 +99,39 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
         }
         onDispose { job.cancel(); call.cancel() }
     }
-    fun send(inputs: JsonArray) {
-        action.perform("Input could not be confirmed. Check the page before retrying.") {
-            api.request("browser-handoff", buildJsonObject { put("turnId", turn); put("inputs", inputs) })
+    // One request at a time, in order. What piles up meanwhile goes together, so a drag stays a drag. Nothing is ever sent twice.
+    val pending = remember { ArrayList<JsonObject>() }
+    var sending by remember { mutableStateOf(false) }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    fun send(inputs: List<JsonObject>) {
+        pending += inputs
+        if (sending) return
+        sending = true
+        inputError = null
+        scope.launch {
+            try {
+                while (pending.isNotEmpty()) {
+                    val batch = foldInputs(pending).take(InputBatch)
+                    val rest = foldInputs(pending).drop(InputBatch)
+                    pending.clear()
+                    pending += rest
+                    api.request("browser-handoff", buildJsonObject { put("turnId", turn); put("inputs", JsonArray(batch)) })
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                pending.clear()
+                inputError = "Input could not be confirmed. Check the page before retrying."
+            } finally {
+                sending = false
+            }
         }
     }
+    LaunchedEffect(failed) { if (failed) pending.clear() }
     val image = frame
     val ready = image != null && !action.busy
     Column(Modifier.safeDrawingPadding().imePadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ControlCue(if (image != null) BrowserControl.Owner else BrowserControl.Offered)
         Text(site ?: "Nod browser", style = MaterialTheme.typography.titleMedium, maxLines = 2)
         Row {
             for (nav in listOf("back", "reload")) TextButton({
@@ -120,29 +147,38 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
             else Image(image.asImageBitmap(), "Remote browser", Modifier
                 .aspectRatio(image.width.toFloat() / image.height)
                 .pointerInput(ready) {
+                    // The page follows the finger: remote pixels per screen pixel, with the fraction carried over.
                     var delta = 0f
-                    detectVerticalDragGestures(onDragStart = { delta = 0f }, onDragEnd = {
-                        if (ready && delta.toInt() != 0) send(buildJsonArray {
-                            addJsonObject { put("type", "wheel"); put("deltaX", 0); put("deltaY", -delta.toInt()) }
-                        })
-                    }) { _, dy -> delta += dy }
+                    detectVerticalDragGestures(onDragStart = { delta = 0f }) { change, dy ->
+                        change.consume()
+                        delta -= dy * image.height / size.height
+                        val whole = delta.toInt()
+                        if (ready && whole != 0) {
+                            delta -= whole
+                            send(listOf(browserWheel(0, whole)))
+                        }
+                    }
                 }
                 .pointerInput(ready) {
                     detectTapGestures { point ->
-                        if (ready) send(browserTap((point.x / size.width).coerceIn(0f, 1f), (point.y / size.height).coerceIn(0f, 1f)))
+                        if (ready) {
+                            val x = (point.x / size.width).coerceIn(0f, 1f)
+                            val y = (point.y / size.height).coerceIn(0f, 1f)
+                            send(listOf(browserMouse("down", x, y), browserMouse("up", x, y)))
+                        }
                     }
                 })
         }
-        WorkError(action.error)
+        WorkError(inputError ?: action.error)
         ConnectionSecret(typed, { if (api.pair.safeInput(it)) typed = it }, "Type into focused browser field", ready)
         Row {
             TextButton({
                 val value = typed
                 typed = ""
-                send(buildJsonArray { addJsonObject { put("type", "text"); put("text", value) } })
+                send(listOf(browserText(value)))
             }, enabled = ready && typed.isNotEmpty() && site?.startsWith("https://") == true) { Text("Type") }
             for (key in listOf("Tab", "Backspace", "Enter")) TextButton({
-                send(buildJsonArray { addJsonObject { put("type", "key"); put("key", key) } })
+                send(listOf(browserKey(key)))
             }, enabled = ready) { Text(key) }
         }
         Button({
@@ -152,6 +188,6 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
                 if (login == null) close()
                 refresh()
             }
-        }, enabled = !action.busy) { Text("Hand back") }
+        }, enabled = !action.busy && !sending) { Text("Hand back to Nod") }
     }
 }

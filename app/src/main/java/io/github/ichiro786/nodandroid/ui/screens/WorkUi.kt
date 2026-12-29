@@ -25,13 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
@@ -277,33 +270,9 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
     ink: Color = MaterialTheme.colorScheme.onTertiaryContainer,
     modifier: Modifier = Modifier,
 ) {
-    val animation = rememberInfiniteTransition(label = "Queued dots")
-    val offsets = List(3) { index ->
-        animation.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 850
-                    1f at 180
-                    0f at 380
-                },
-                initialStartOffset = StartOffset(index * 110),
-            ),
-            label = "Queued dot ${index + 1}",
-        )
-    }
     Surface(shape = MaterialTheme.shapes.extraSmall, color = fill,
         modifier = modifier.clearAndSetSemantics { contentDescription = label }) {
-        Canvas(Modifier.padding(horizontal = 10.dp, vertical = 7.dp).size(width = 18.dp, height = 8.dp)) {
-            offsets.forEachIndexed { index, offset ->
-                drawCircle(
-                    color = ink,
-                    radius = 1.75.dp.toPx(),
-                    center = Offset((2.dp + 6.dp * index).toPx(), center.y - 2.5.dp.toPx() * offset.value),
-                )
-            }
-        }
+        io.github.ichiro786.nodandroid.ui.components.NodDots(ink, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), dot = 4.dp)
     }
 }
 

@@ -1,6 +1,14 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import io.github.ichiro786.nodandroid.ui.components.NodLoading
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -139,7 +147,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val runRow = when {
         home.phase == RunPhase.TimedOut -> "stalled"
         home.phase == RunPhase.Cancelled && home.stopped -> "stopped"
-        home.working && entries.firstOrNull()?.streaming != true -> "working"
+        home.replying && entries.firstOrNull()?.streaming != true -> "working"
         else -> null
     }
     val offset = (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
@@ -282,28 +290,26 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
             val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
             val waitingTasks = home.tasks.count { it.status == "needs_you" }
-            // The floating toolbar: everything running and everything waiting, wherever it was started.
-            val running = (if (home.working) maxOf(home.turns.size, 1) else 0) + home.tasks.count { it.status == "working" }
-            // Once the computer is gone these counts are only what was true before.
-            if (home.awake && waiting + waitingTasks + running > 0) {
-                Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(Modifier.frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true, blur = false).heightIn(min = 48.dp).padding(start = 8.dp, end = if (waiting + waitingTasks > 0) 4.dp else 0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChatMark()
-                        val needs = waiting + waitingTasks
-                        Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
-                            .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
-                        if (needs > 0) Button({
-                            if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                            else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
-                            else tasks()
-                        }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
-                            Text("Review")
-                        }
-                        else TextButton(tasks) { Text("View") }
-                    }
+            // Only what waits on the owner. Work in progress shows where it happens: in the chat, and behind the avatar.
+            val needs = waiting + waitingTasks
+            val motion = MaterialTheme.motionScheme
+            // Once the computer is gone this count is only what was true before.
+            AnimatedVisibility(home.awake && needs > 0, Modifier.align(Alignment.CenterHorizontally),
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                // Hold the last count while it leaves.
+                val shown = remember { mutableIntStateOf(needs) }.apply { if (needs > 0) intValue = needs }.intValue
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true, blur = false)
+                    .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChatMark()
+                    Text("$shown ${if (shown == 1) "needs" else "need"} you", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
+                    Button({
+                        if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
+                        else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
+                        else tasks()
+                    }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Review") }
                 }
             }
             ComposerLine(reply, "Reply quote") { id ->
@@ -391,7 +397,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val previous = entries.getOrNull(index - 1)?.message
                     val newer = unread != previous?.id && joins(previous, message)
                     val tint by animateColorAsState(if (highlight == message.id) colors.secondaryContainer
-                        else Color.Transparent, label = "Original message")
+                        else Color.Transparent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "Original message")
                     Column(Modifier.fillMaxWidth().animateItem()
                         .padding(top = if (older) 8.dp else 20.dp)
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
@@ -645,19 +651,22 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
-            if (!atBottom || unreadIndex >= 0) {
+            val motion = MaterialTheme.motionScheme
+            AnimatedVisibility(!atBottom || unreadIndex >= 0, Modifier.align(Alignment.BottomEnd).padding(inner).padding(end = 12.dp, bottom = 8.dp),
+                enter = scaleIn(motion.fastSpatialSpec(), .8f) + fadeIn(motion.fastEffectsSpec()),
+                exit = scaleOut(motion.fastSpatialSpec(), .8f) + fadeOut(motion.fastEffectsSpec())) {
                 val count = unreadIndex + 1
+                val fill by animateColorAsState(if (count > 0) colors.primary else colors.surfaceContainerHigh, motion.fastEffectsSpec(), label = "Jump")
                 Surface({
                     scope.launch {
                         if (count > 0) list.animateScrollToItem(offset + unreadIndex)
                         else { list.animateScrollToItem(0); unread = null }
                     }
-                }, Modifier.align(Alignment.BottomEnd).padding(inner).padding(end = 12.dp, bottom = 8.dp).semantics {
+                }, Modifier.semantics {
                     contentDescription = if (count > 0) "Jump to $count new" else "Latest messages"
-                }, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 2.dp,
-                    color = if (count > 0) colors.primary else colors.surfaceContainerHigh,
+                }, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 2.dp, color = fill,
                     contentColor = if (count > 0) colors.onPrimary else colors.onSurface) {
-                    Row(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 12.dp),
+                    Row(Modifier.animateContentSize(motion.fastSpatialSpec()).heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
                         if (count > 0) Text("$count new", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge)
                         Icon(Icons.Default.KeyboardArrowDown, null)

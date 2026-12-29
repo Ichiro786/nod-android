@@ -59,6 +59,7 @@ import io.github.ichiro786.nodandroid.ui.components.LocalPopout
 import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.picker.*
+import io.github.ichiro786.nodandroid.data.AskForPage
 import io.github.ichiro786.nodandroid.ui.components.PopoutLayer
 import io.github.ichiro786.nodandroid.ui.components.behindPopout
 import io.github.ichiro786.nodandroid.ui.components.rememberPopoutState
@@ -168,6 +169,8 @@ internal fun NodApp(
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
     val headerScrollBlur = remember { HeaderScrollBlur() }
+    val agent = io.github.ichiro786.nodandroid.ui.components.rememberAgentSheetState()
+    var handoff by remember(home.origin, home.botId) { mutableStateOf<String?>(null) }
     headerScrollBlur.density = LocalDensity.current.density
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
@@ -465,10 +468,10 @@ internal fun NodApp(
                 when (chrome) {
                     Chrome.Settings -> SettingsHeader(haze, onBack = { nav.popBackStack() }, title = headerTitle[0])
                     Chrome.None -> Spacer(Modifier.fillMaxWidth())
-                    Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, headerStep(home, selected), ::openDrawer, openSettings,
+                    Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, null, ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
-                        scrollBlur = headerScrollBlur)
+                        scrollBlur = headerScrollBlur, agent = agent)
                 }
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
@@ -507,6 +510,9 @@ internal fun NodApp(
         }
     }
     }
+    AgentSheet(agent, home, work, if (selected == NodTab.Chat) voice.over(home.state) else home.state,
+        takeOver = { agent.close(); handoff = it }, ask = { repository.send(AskForPage); agent.close() }, stop = repository::stop)
+    handoff?.let { HandoffViewer(it, repository) { handoff = null } }
     PopoutLayer(popout)
     PickerLayer(picker, haze)
     AnimatedVisibility(changeAddress, enter = slideInVertically(motion.defaultSpatialSpec()) { it / 6 } + fadeIn(motion.defaultEffectsSpec()),
@@ -515,11 +521,4 @@ internal fun NodApp(
     }
     }
     }
-}
-
-/** The status pill says what Nod is doing on the screen in view, and only while it works. */
-internal fun headerStep(home: io.github.ichiro786.nodandroid.data.Home, tab: NodTab?): String? = when (tab) {
-    NodTab.Chat -> home.step.takeIf { home.working }
-    NodTab.Tasks -> home.tasks.count { it.status == "working" }.takeIf { it > 0 && home.online }?.let { "$it task${if (it == 1) "" else "s"} running" }
-    else -> null
 }
