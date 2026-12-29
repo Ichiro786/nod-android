@@ -124,7 +124,7 @@ internal fun NodApp(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onShowMessageInfoChange: (Boolean) -> Unit,
+    onShowMessageInfoChange: (Boolean) -> Unit = {},
 ) {
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }

@@ -72,7 +72,7 @@ internal fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onShowMessageInfoChange: (Boolean) -> Unit,
+    onShowMessageInfoChange: (Boolean) -> Unit = {},
     modelSummary: String?,
     onOpenModels: () -> Unit,
     onOpenApps: () -> Unit,
