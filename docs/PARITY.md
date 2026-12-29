@@ -1,4 +1,80 @@
-# Android compatibility with Nod 0.11.4
+# Android 0.15.0 (22) against Nod 0.11.4
+
+Checked GitHub `releases/latest` and [the tag](https://github.com/n8n-io/nod/releases/tag/nod-v0.11.4) on 2026-12-29: `06ac45b156f514ab4f60ff5d8f19924de22c90ce`. This is a source and fixture audit, not a claim about a particular paired server. The [180-method register](HOST-ROUTES.md) is separate from the feature counts below. A supported operation does not imply all optional fields, policy cases or device paths work.
+
+## Feature matrix: 15 Done, 10 Shallow, 7 Host-blocked, 3 Missing
+
+Done = principal client path exists. Shallow = partial. Missing = not implemented on Android, including deliberate exclusions. Host-blocked = no matching owner API. Tests named below are evidence for the implemented part, not live-device sign-off.
+
+| Surface | Status | Evidence or remaining gap |
+|---|---|---|
+| Pair, reconnect, unpair | Done | `Connection`, `PairLinkTest`, `ReopenTest` |
+| Offline queue, encrypted snapshots | Done | `NodRepository`, `OutboxTest`, `OfflineSendTest` |
+| Chat and SSE | Shallow | `state`, `events`, `ReplyStateTest`. Not every auxiliary field, e.g. audio captions, is rendered |
+| Terminal states, stalled run recovery, model preflight | Done | `LivenessTest`, `RunLifecycleTest`, `ModelsTest` |
+| Retry, switch model, safe details | Done | `HttpFailureTest`, `FailureCardTest` |
+| Reply dots through first content, avatar orbit and sheet | Done | `BrowserAgentTest`, `AgentShots`, `NodLogoTest`, `AvatarShots` |
+| Search, pins, reactions | Done | `messages/search`, `ReactionsTest`, `ReactionFlowTest`, `HomeShots` |
+| Reply and quote | Shallow | `ChatExtras`, `ChatProtocol`: reply ID and loaded context, not arbitrary quoted ranges |
+| Queue, steer, stop | Shallow | `NodRepository`, `thread/stop`, no restart-context UI |
+| Sent edit, delete or native regeneration | Host-blocked | Need revision-checked PATCH/DELETE `messages/:id` and POST `turns/:id/regenerate`. Retry is not editing |
+| Approval and presentation cards | Shallow | [Card limits](CARDS.md), `AnswerSafetyTest`. Unknown or incomplete targets stay on computer |
+| Tasks and delegation | Shallow | `WorkRepository`, `TaskRoutingTest`, `TeamTest`. Not every command or suggestion detail |
+| Artifacts and versions | Done | `LibraryRepository`, `ArtifactTest` |
+| Models, effort, routing and pricing | Done | `ModelsRepository`, `ModelsTest` |
+| Voice in and out | Shallow | `messages/audio`, `speech/preview`, no speech prepare or full caption display |
+| Photos, video, files, camera, multiselect, previews, uploads | Done | `MediaPickerTest`, `PickerThemeShots`, `UploadTrayTest`. Check provider permissions and retry on phone |
+| Spend, ledger, activity export | Shallow | `usage/work`, `trust/entries`, `trust/export`, `WorkWireTest`, `StreamCostTest`. Missing prices are not zero. Not every ledger field |
+| Apps, channels, settings | Shallow | `LibraryRepository`, `CompanionRepository`, `LibraryWireTest`. Setup is not full desktop onboarding |
+| Per-bot MCP grants | Host-blocked | Need GET/PUT `bots/:id/grants` with service IDs and revision |
+| Memory search, review, edit, archive, delete, import/export | Done | `MemoryScreen`, `TrustRepository`, `TrustWireTest`, `SecondaryShots` |
+| Thread-private memory | Host-blocked | `memory` has no thread isolation. Need scoped reads and writes plus host retrieval isolation. Bot work notes are not thread privacy |
+| Vault login and card CRUD, reveal, copy, expiry and age hints | Done | `VaultCards`, `VaultCardsTest`, `SecondaryShots`. Secure sheet, strong biometric reveal, 30 s window, stop invalidation. Clipboard cleanup is best effort |
+| Agent login requests and payment checks | Shallow | `VaultActions`, `Handoff`, `VaultWriteTest`. Payment code stays on computer |
+| Desktop, Chrome and local file access | Done | `ComputerSheet`, `LocalFilesSheet`, `ComputerAccessTest`, `LocalFilesTest` |
+| Create file or desktop keep-out | Host-blocked | Add POST `local-files/keep-out` with path and `computer-use/keep-out` with bundle, currently tool-only |
+| Routines, schedule runs and check-ins | Shallow | `WorkRepository`, `InboxTest`. Delivered messages and prepared items, not a complete digest center |
+| Proactive issue list and snooze | Host-blocked | `prepared/:id` only. Need GET `proactive` and POST `prepared/:id/feedback` with action and optional until |
+| Quiet hours and local alerts | Done | `PhoneAlerts`, `AlertOptions`, `PhoneAlertsTest` |
+| Remote push | Host-blocked | Need authenticated device register/revoke and a sender. Data-only wake should trigger authenticated refresh |
+| Browser watch, timeline, chat card | Done | `browser`, `browser/screen`, `AgentShots`, `BrowserAgentTest` |
+| Offered takeover and hand back | Done | `browser-handoff`, `HandoffTest`. Secure viewer, tap, scroll, keyboard, back/reload and done |
+| Forced takeover, pause/resume, cursor and origin guarantees | Host-blocked | [Proposed contract and fixture](BROWSER.md). Asking in chat is not authority |
+| Feedback drafts, diagnostics, traces, sleep notice | Missing | `feedback/drafts/:id`, `traces`, `sleep-notice`. No Android views for these |
+| Onboarding campaigns, surveys and link telemetry | Missing | No native campaign, survey or click tracking. Do not send consent implicitly |
+| Conversation reset and restart context | Missing | `conversation/reset`, `conversation/restart-context`. Local dismissal is not a server reset |
+
+### Contract examples, not current responses
+
+Absent capabilities must not create enabled controls. Examples of **proposed** host fixtures for integration tests:
+
+```json
+{
+  "memory": {"scope":"thread", "threadId":"t1", "notes":[]},
+  "proactive": {"issues":[{"id":"p1", "actions":["dismiss","snooze"]}]},
+  "feedback": {"action":"snooze", "until":"2027-01-02T12:00:00Z"},
+  "push": {"deviceId":"test-only", "wake":"refresh"},
+  "grants": {"revision":1, "services":[]},
+  "keepOut": [{"path":"Documents/Private"},{"bundle":"example.private"}],
+  "messageEdit": {"expectedRevision":2, "text":"Corrected"},
+  "regenerate": {"turnId":"t1", "expectedRevision":2}
+}
+```
+
+### PR #20 device verdict: pending
+
+- Install over 0.14.1. Pair and drop connectivity mid-reply. Check two sends, delegated tasks, first token, terminal failure and Stop. No running-count pill, no duplicate dots. Toggle message details.
+- In light, dark and AMOLED check all nine poses, idle corner, wind-up, orbit and coast. Swipe Activity / Browser / Work and cancel predictive back mid-gesture. Check reduced motion, large type, TalkBack and frame time on 120 Hz hardware.
+- Check denied/partial media permission, camera cancellation, mixed upload failure and retry. Try voice cancel, long press, reactions and swipe reply with IME visible.
+- Watch a page, switch tabs, test hidden and stale frames. Check ownership before input, hand back, expire a handoff and try a stale action. No real purchase required.
+- With dummy credentials check failed biometrics, backgrounding during reveal, timeout, screen capture protection and clipboard replacement. Verify memory export and quiet hours on a paired host.
+
+Motion diff from `9f0460f`: the count pill and its scroll shortcut were removed. The avatar's angle animation and separate dot loops were replaced by a continuous pose clock and shared dots. The sheet uses its own morph and predictive back. Composer, drawer, reply, reactions, navigation pill and popout were not replaced. Fixture frames cannot prove smoothness.
+
+## Historical baseline through Android 0.14.1
+
+The following notes describe earlier builds. The matrix above supersedes older restrictions on vault reveal, card entry and local file rules.
+
 
 The reference is n8n-io/nod tag nod-v0.11.4. Phases 0 to 7 below were checked at nod-v0.11.2 (7b3dfd3), and the section on 0.11.4 lists what changed since. New fields are optional in the client, so a v0.11.2 server still works. Checks below use source-derived fixtures. No production response captures or phone verdict are implied.
 
