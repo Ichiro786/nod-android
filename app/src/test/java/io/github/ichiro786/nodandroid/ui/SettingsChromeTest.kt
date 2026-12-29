@@ -12,7 +12,7 @@ class SettingsChromeTest {
         assertEquals("Memory", settingsChromeTitle(apps = false, trustPage = TrustSegment.Memory, usage = false, notifications = false))
         assertEquals("Vault", settingsChromeTitle(apps = false, trustPage = TrustSegment.Vault, usage = false, notifications = false))
         assertEquals("Approval rules", settingsChromeTitle(apps = false, trustPage = TrustSegment.Rules, usage = false, notifications = false))
-        assertEquals("Usage", settingsChromeTitle(apps = false, trustPage = null, usage = true, notifications = false))
+        assertEquals("All activity", settingsChromeTitle(apps = false, trustPage = null, usage = true, notifications = false))
         assertEquals("Notifications", settingsChromeTitle(apps = false, trustPage = null, usage = false, notifications = true))
     }
 

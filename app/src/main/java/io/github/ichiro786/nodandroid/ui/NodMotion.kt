@@ -1,5 +1,12 @@
 package io.github.ichiro786.nodandroid.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -53,6 +60,23 @@ internal fun chromeThrough(): ContentTransform = ContentTransform(fadeIn(fadeInS
  */
 internal fun morphThrough(size: FiniteAnimationSpec<IntSize>): ContentTransform =
     ContentTransform(fadeIn(fadeInSpec()), fadeOut(fadeOutSpec()), 0f, SizeTransform(clip = true) { _, _ -> size })
+
+/**
+ * A card that needs an answer springs up from the status line, once: [id] is remembered with the screen, so scrolling
+ * back to it doesn't replay the entrance.
+ */
+@Composable
+internal fun Modifier.springUp(id: String): Modifier {
+    var arrived by androidx.compose.runtime.saveable.rememberSaveable(id) { androidx.compose.runtime.mutableStateOf(false) }
+    val rise by androidx.compose.animation.core.animateFloatAsState(if (arrived) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "Card arrives")
+    androidx.compose.runtime.LaunchedEffect(id) { arrived = true }
+    return graphicsLayer {
+        translationY = (1 - rise) * 56.dp.toPx()
+        scaleX = .9f + .1f * rise; scaleY = scaleX
+        alpha = (rise * 2).coerceIn(0f, 1f)
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
+    }
+}
 
 /**
  * Where a tappable row was last placed, so a tap can open the next screen out of it. A plain holder, not state:

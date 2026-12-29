@@ -1,5 +1,18 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.theme.NodMono
+import io.github.ichiro786.nodandroid.ui.springUp
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -93,8 +106,22 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
     }
 }
 
+/** What the host says happened to a payment, for the owner. Only a pending one still has its details. */
+internal fun paymentState(state: String?, notEntered: Boolean = false): Pair<String, String>? = when {
+    notEntered -> "Payment stopped" to "No card details were entered. Ask Nod to start again if you still want this."
+    state == "entering" -> "Paying now" to "You confirmed on your computer. Nod is entering the details."
+    state == "submitted" -> "Card submitted" to "Nod checks the result and carries on with the task."
+    state == "uncertain" -> "The result isn’t known" to "The card may have reached the shop. Ask Nod to check the order before trying again."
+    state == "expired" -> "This check-in expired" to "Nothing was paid. Ask Nod to go through the checkout again."
+    else -> null
+}
+
+/**
+ * A payment waiting for the owner. This phone shows it and can turn it down, and that is all: the security code is typed
+ * on the computer, so there is no pay button here to promise otherwise. The host sends a total, not the items behind it.
+ */
 @Composable
-internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int) {
+internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend: TrustView?, enabled: Boolean, skip: () -> Unit, stop: () -> Unit) {
     val id = request.id?.takeIf(wireUuid::matches)
     if (id == null || request.kind != "payment") {
         ChatNotice(paymentNotice)
@@ -102,25 +129,61 @@ internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int) {
     }
     val read = workRead(api to id, refresh) {
         val path = "payment-requests/$id"
-        val status = api.get<JsonObject>("$path/status").text("status")
-        status to if (status == "pending") api.get<PaymentDetails>(path) else null
+        val answer = api.get<JsonObject>("$path/status")
+        val status = answer.text("status")
+        Triple(status, answer.text("notEntered") == "true", if (status == "pending") api.get<PaymentDetails>(path) else null)
     }
-    Panel {
-        Text("Spending check-in", style = MaterialTheme.typography.labelLarge)
-        val state = read.value?.first
-        Text(when (state) {
-            "pending" -> "Waiting for your confirmation"
-            "entering" -> "Nod is entering the details"
-            "expired" -> "Request expired"
-            null -> if (read.error) "Status unavailable" else "Checking status…"
-            else -> "Review this payment on your computer"
-        })
-        read.value?.second?.let {
-            Text(it.amount, style = MaterialTheme.typography.headlineLarge)
-            Text(it.origin)
-            Text(it.card, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val colors = MaterialTheme.colorScheme
+    val settled = read.value?.let { paymentState(it.first, it.second) }
+    val details = read.value?.third
+    Surface(Modifier.fillMaxWidth().springUp("payment:$id"), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(44.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+                    Icon(NodIcons.Card, null, tint = colors.onPrimaryContainer)
+                }
+                Column {
+                    Text("Spending check-in", color = colors.primary, style = MaterialTheme.typography.titleSmall)
+                    Text(if (settled == null) "Finish this one on your computer" else "Payment", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (settled != null) {
+                Text(settled.first, style = MaterialTheme.typography.headlineSmall)
+                Text(settled.second, color = colors.onSurfaceVariant)
+            } else if (details == null) {
+                if (read.error) WorkError("Payment status unavailable.") { read.retry++ } else WorkLoading()
+            } else {
+                val shop = details.origin.host()
+                Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
+                    Text("Pay ${details.amount}?", style = MaterialTheme.typography.headlineLarge)
+                    Text("at $shop", style = MaterialTheme.typography.titleLarge)
+                }
+                Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row { Text("Total", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); Text(details.amount, style = NodMono.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize)) }
+                        details.destinations.map { it.host() }.filter { it != shop }.distinct().takeIf { it.isNotEmpty() }
+                            ?.let { Text("Card details go to ${it.joinToString(", ")}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().border(1.dp, colors.outlineVariant, MaterialTheme.shapes.large).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Lock, null, Modifier.size(20.dp), tint = colors.tertiary)
+                    Text("${details.card}, from your vault", Modifier.weight(1f))
+                }
+                Text("Type the security code in Nod on your computer. This phone can’t take it, so it can’t pay, and the code is never saved. Never type it in chat.",
+                    style = MaterialTheme.typography.bodyMedium)
+                spend?.month?.let { month ->
+                    val limit = spend.limit?.monthlyUsd?.takeIf { it > 0 }
+                    if (month.spentUsd > 0 || limit != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row { Text("Model spend this month", Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Caption(dollars(month.spentUsd) + limit?.let { " of ${dollars(it).removeSuffix(".00")}" }.orEmpty()) }
+                        if (limit != null) LinearWavyProgressIndicator({ (month.spentUsd / limit).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+                    }
+                }
+                ConnectedActions(listOf("Skip this step" to skip, "Stop the task" to stop), enabled)
+            }
         }
-        if (state == "pending") Text("Confirm on your computer. Never type a card security code in chat.")
-        WorkError(if (read.error) "Payment status unavailable." else null) { read.retry++ }
     }
 }
+
+private fun String.host() = runCatching { java.net.URI(this).host }.getOrNull()?.removePrefix("www.") ?: this

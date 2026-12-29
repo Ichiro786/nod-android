@@ -35,4 +35,4 @@ internal fun loginImport(raw: String): JsonObject? {
 }
 
 @Serializable internal data class VaultImportResult(val imported: Int, val existing: Int, val skipped: Int)
-@Serializable internal data class PaymentDetails(val origin: String, val amount: String, val card: String)
+@Serializable internal data class PaymentDetails(val origin: String, val amount: String, val card: String, val destinations: List<String> = emptyList())

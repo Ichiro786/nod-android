@@ -68,7 +68,7 @@ class NavigationFramesTest : ScreenRig() {
     @Test fun aTaskOpensOutOfItsRowAndFoldsBack() {
         launch(); await("On it.")
         tab("Tasks"); await("Renew the parking")
-        rule.onAllNodesWithText("Compare standing", substring = true).onFirst().performClick()
+        rule.onAllNodesWithText("Book the dentist", substring = true).onFirst().performClick()
         for (at in 1..3) { step(3); frame("nav-task-$at") }
         settle(); shot("nav-task-open")
         rule.onNodeWithContentDescription("Back").performClick()

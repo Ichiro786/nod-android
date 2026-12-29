@@ -332,7 +332,8 @@ internal fun NodApp(
                                 requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null },
                                 { nav.navigate(NodRoute.Channel(it)) { launchSingleTop = true } }, {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
-                            }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage)
+                            }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
+                                { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } })
                         }
                     }
                     place<NodRoute.Tasks>(gate) {

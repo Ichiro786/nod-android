@@ -52,7 +52,7 @@ import io.github.ichiro786.nodandroid.ui.components.frosted
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
-    openModels: () -> Unit, openUsage: () -> Unit,
+    openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {},
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -127,6 +127,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val structure = home.streams
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
+    // What the host's ledger says each finished reply took. It arrives after the chat does, and only ever adds a line.
+    val ledger = repository.work?.let { work -> workRead(work, home.refreshCount, keep = "trust") { work.trust() }.value }
+    val receipts = remember(ledger) { ledger?.entries.orEmpty().mapNotNull { entry -> entry.messageId?.let { it to entry } }.toMap() }
+    val steps = remember(repository.work) { mutableStateMapOf<String, Int>() }
     val runRow = when {
         home.phase == RunPhase.TimedOut -> "stalled"
         home.phase == RunPhase.Cancelled && home.stopped -> "stopped"
@@ -342,7 +346,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         val api = repository.remote
                         if (home.paymentRequests.isEmpty() || api == null) ChatNotice(paymentNotice)
                         else home.paymentRequests.forEach { request ->
-                            key(request.id) { PaymentCard(request, api, home.refreshCount) }
+                            key(request.id) { PaymentCard(request, api, home.refreshCount, ledger, home.online,
+                                skip = { repository.send("Skip this payment. Don’t buy it, and carry on with the rest.") }, stop = { repository.stop() }) }
                         }
                     }
                 }
@@ -517,9 +522,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     if (text.isBlank() && card == null && message.id !in home.handoffs && message.answerChoices == null &&
                                         message.suggestions == null && message.attachments.isEmpty()) ChatNotice(unsupportedNotice)
                                     if (message.answerChoices != null) ChoicesCard(message, home, repository)
+                                    val latestBrief = message.id in deliveries && message.dateLabel() == "Today" && entries.firstOrNull { it.message.id in deliveries }?.message?.id == message.id
+                                    if (latestBrief) BriefTasks(home, openTask)
                                     val suggestions = message.suggestions?.tasks.orEmpty().ifEmpty {
                                         if (message.id in deliveries && message.answerChoices == null)
-                                            listOf(Suggestion("What’s urgent?"), Suggestion("Plan my day"))
+                                            briefReplies(if (latestBrief) home.tasks else emptyList())
                                         else emptyList()
                                     }
                                     SuggestionsRow(suggestions, textEnabled && draft.text.isBlank(), ::suggest)
@@ -558,7 +565,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         val lastSent = message.role == "user" && entries.take(index).none { !it.streaming }
                         if (!newer && message.turnId !in home.verification && (lastSent || showsTime(message, previous)) &&
-                            message.id !in deliveries && message.id !in home.failedSends && message.id !in home.submitting) {
+                            message.id !in deliveries && message.approval == null && message.id !in home.failedSends && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
                                 val sent = lastSent && home.outgoing.none { it.id == message.id }
@@ -567,6 +574,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
                         }
+                        val work = repository.work
+                        val receipt = receipts[message.id]
+                        if (receipt != null && work != null && message.role == "assistant" && !message.pending && message.turnId !in home.verification)
+                            Box(Modifier.padding(start = ReplyGutter - 6.dp)) { ReplyReceipt(receipt, snapshot, work, steps, openUsage) }
                     }
                 }
                 if (brief != null && messages.none { it.id == run?.messageId }) item {

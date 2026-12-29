@@ -852,6 +852,15 @@ internal class NodRepository(private val store: PairingStore, private val connec
         post(id, "messages", body, label)
     }
 
+    /**
+     * The owner's own wording for a pending action. The host reads a written reply to an approval as a no to that draft
+     * plus what to do instead, so nothing is sent: Nod drafts again and asks again.
+     */
+    fun reword(id: String, text: String): Boolean {
+        actionable(id)?.approval?.takeIf { it.state == "pending" && it.allowed } ?: return false
+        return send("Don’t send that draft. Use exactly this text instead, and ask me again before sending:\n\n${text.trim()}", reply = id)
+    }
+
     fun choose(id: String, ids: List<String>, written: String) {
         val message = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
         if (!safeInput(written)) return
