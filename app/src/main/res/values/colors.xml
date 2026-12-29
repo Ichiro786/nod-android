@@ -1,3 +1,5 @@
 <resources>
-    <color name="nod_icon">#FFF8F8</color>
+    <color name="nod_ink">#191919</color>
+    <color name="nod_pink">#FF91AC</color>
+    <color name="nod_icon">#F1F1F1</color>
 </resources>

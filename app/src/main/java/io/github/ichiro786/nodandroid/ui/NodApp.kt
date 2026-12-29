@@ -51,6 +51,8 @@ import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
+import io.github.ichiro786.nodandroid.ui.components.VoicePose
+import io.github.ichiro786.nodandroid.ui.components.LocalVoicePose
 import io.github.ichiro786.nodandroid.ui.components.LocalPopout
 import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
@@ -256,7 +258,8 @@ internal fun NodApp(
 
     val popout = rememberPopoutState()
     val picker = remember { PickerState() }
-    CompositionLocalProvider(LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
+    val voice = remember { VoicePose() }
+    CompositionLocalProvider(LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         modifier = Modifier.behindPopout(popout).then(if (popout.current == null && picker.request == null) Modifier else Modifier.clearAndSetSemantics { }),
@@ -455,7 +458,7 @@ internal fun NodApp(
                 when (chrome) {
                     Chrome.Settings -> SettingsHeader(haze, onBack = { nav.popBackStack() }, title = headerTitle[0])
                     Chrome.None -> Spacer(Modifier.fillMaxWidth())
-                    Chrome.Floating -> FloatingHeader(haze, home.state, headerStep(home, selected), ::openDrawer, openSettings,
+                    Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, headerStep(home, selected), ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" })
                 }

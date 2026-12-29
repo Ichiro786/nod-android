@@ -26,10 +26,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** All six states of the mark, at rest and in motion, and every other place the mark is drawn. */
+/** All nine states of the mark, at rest and in motion, and every other place the mark is drawn. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w480dp-h900dp-xhdpi", application = android.app.Application::class)
+@Config(sdk = [35], qualifiers = "w480dp-h1180dp-xhdpi", application = android.app.Application::class)
 class AvatarShots {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 

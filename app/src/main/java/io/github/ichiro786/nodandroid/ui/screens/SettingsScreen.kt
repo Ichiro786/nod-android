@@ -2,6 +2,11 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import io.github.ichiro786.nodandroid.ui.components.nodShape
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import io.github.ichiro786.nodandroid.ui.components.description
+import io.github.ichiro786.nodandroid.data.NodState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -93,6 +98,8 @@ internal fun SettingsScreen(
     val api = repository.remote
     var computer by remember(api) { mutableStateOf(false) }
     if (computer && api != null) ComputerSheet(api) { computer = false }
+    var preview by rememberSaveable { mutableStateOf(false) }
+    if (preview) AvatarPreview { preview = false }
     var quietHours by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -172,6 +179,8 @@ internal fun SettingsScreen(
                         )
                         SettingsDivider()
                         SettingsRow("Theme", appearance.themeMode.name, NodIcons.Moon) { choosingTheme = true }
+                        SettingsDivider()
+                        SettingsRow("Nod in motion", "Preview the nine avatar states", NodIcons.Spark) { preview = true }
                         SettingsDivider()
                         SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
                     }
@@ -330,5 +339,38 @@ internal fun SwitchRow(
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun AvatarPreview(close: () -> Unit) {
+    var selected by rememberSaveable { mutableStateOf(NodState.Thinking) }
+    var play by remember { mutableIntStateOf(0) }
+    WorkSheet("Nod in motion", close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            key(play) { NodAvatar(selected, Modifier.size(128.dp)) }
+            Text("Nod changes with your conversation. Tap a state to replay it.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NodState.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { state ->
+                            val active = state == selected
+                            Surface(selected = active, onClick = { selected = state; play++ },
+                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                                shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
+                                color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(state.description.replaceFirstChar { it.uppercase() }, Modifier.padding(4.dp),
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            TextButton(close) { Text("Done previewing") }
+        }
     }
 }

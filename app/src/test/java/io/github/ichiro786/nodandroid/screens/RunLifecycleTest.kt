@@ -22,7 +22,7 @@ class RunLifecycleTest : ScreenRig() {
         host.messages += Fixtures.failed(31, Fixtures.accessDenied, 0, turn = 530)
         settle(9_000)
         pump { repository.home.value.phase == RunPhase.Failed }
-        assertEquals(NodState.Idle, repository.home.value.state.takeIf { it != NodState.NeedsYou } ?: NodState.Idle)
+        assertEquals(if (repository.home.value.needsYou) NodState.NeedsYou else NodState.Error, repository.home.value.state)
         assertFalse(repository.home.value.stoppable)
     }
 

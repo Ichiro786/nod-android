@@ -96,6 +96,7 @@ internal val Home.pose get() = when {
         RunPhase.Tool, RunPhase.Streaming -> NodState.Working
         RunPhase.Sending, RunPhase.Queued, RunPhase.Connecting, RunPhase.Thinking -> NodState.Thinking
         RunPhase.Done -> NodState.Done
+        RunPhase.Failed, RunPhase.TimedOut -> NodState.Error
         // This chat is quiet, but Nod is still at work on a task.
         else -> if (tasks.any { it.status == "working" }) NodState.Working else NodState.Idle
     }

@@ -64,7 +64,7 @@ internal class Pairing private constructor(val origin: String, val token: String
     }
 }
 
-internal enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
+internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, NeedsYou, Done, Error, Asleep }
 
 @Serializable internal data class Snapshot(
     val threadId: String,

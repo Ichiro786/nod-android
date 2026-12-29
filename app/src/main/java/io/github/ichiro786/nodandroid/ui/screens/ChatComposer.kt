@@ -86,7 +86,11 @@ internal fun ChatComposer(
     val available = home.canSend && progress == null
     val queue = (home.canQueue || home.canHold) && progress == null
     val colors = MaterialTheme.colorScheme
-    SideEffect { busy(recorder != null || progress != null) }
+    val voice = io.github.ichiro786.nodandroid.ui.components.LocalVoicePose.current
+    SideEffect {
+        voice.recording = recorder != null
+        busy(recorder != null || progress != null)
+    }
     fun discard() {
         recorder?.release()
         recorder = null
@@ -94,7 +98,7 @@ internal fun ChatComposer(
         clip = null
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { discard() }
-    DisposableEffect(Unit) { onDispose { discard() } }
+    DisposableEffect(Unit) { onDispose { voice.recording = false; discard() } }
     fun record() {
         if (recorder != null) return
         if (!available) {

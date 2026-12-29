@@ -48,7 +48,7 @@ class RunStateTest {
         val stuck = live.at(120_000)
         assertEquals(RunPhase.TimedOut, stuck.phase)
         assertEquals(RunPhase.Thinking, stuck.chatRun?.stalled)
-        assertEquals("the avatar rests", NodState.Idle, stuck.state)
+        assertEquals("the avatar rests on the failure pose", NodState.Error, stuck.state)
         assertTrue("and the host can still be stopped", stuck.stoppable)
         assertFalse(stuck.working)
         val moved = stuck.copy(current = listOf(Step("u", at(121_000), doing = "tool", tool = "Reading"))).at(121_000)
