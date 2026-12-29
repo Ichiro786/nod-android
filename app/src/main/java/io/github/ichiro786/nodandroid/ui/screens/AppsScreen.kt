@@ -145,12 +145,28 @@ internal fun AppsScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton({ showAll = true }, Modifier.fillMaxWidth()) { Text("View all ${visible.size} apps") }
             }
+        }
+        if (query.isBlank() && category == null && !showAll) item(key = "channels", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() })
+                Text("One conversation everywhere. Questions go to wherever you wrote last.")
+                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "phone")
+                WorkError(if (channels.error) "Couldn’t load channel status." else null) { channels.retry++ }
+                for ((id, name, subtitle) in channelOptions) {
+                    val status = channels.value?.channels?.find { it.provider == id }
+                    ChannelRow(name, subtitle, status?.status ?: if (channels.value != null) "Set up" else "Open",
+                        id) { onChannel(id) }
+                }
+            }
+        }
+        if (browsing && visible.size > 6) {
             items(categories, key = { "category:$it" }, span = { GridItemSpan(maxLineSpan) }) { name ->
                 val entries = remember(visible, name) { visible.filter { name in it.service.categories } }
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton({ category = name }) { Text("View all (${entries.size})") }
+                        if (entries.size > 2) TextButton({ category = name }) { Text("View all (${entries.size})") }
                     }
                     LazyRow(Modifier.bleed(16.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         railItems(entries, key = { it.service.slug }) { group ->
@@ -164,16 +180,6 @@ internal fun AppsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ mcp = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("+  Add an MCP server") }
                 FilledTonalButton({ paste = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("Open an app setup link") }
-                Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() })
-                Text("One conversation everywhere. Questions go to wherever you wrote last.")
-                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "phone")
-                WorkError(if (channels.error) "Couldn’t load channel status." else null) { channels.retry++ }
-                for ((id, name, subtitle) in channelOptions) {
-                    val status = channels.value?.channels?.find { it.provider == id }
-                    ChannelRow(name, subtitle, status?.status ?: if (channels.value != null) "Set up" else "Open",
-                        id) { onChannel(id) }
-                }
             }
         }
     }
@@ -302,7 +308,7 @@ private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifie
             AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server")
             Text(group.service.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
-            StatusPill(label, warning = label == "Reconnect")
+            StatusPill(label, warning = label == "Reconnect", quiet = label == "Connect")
         }
     }
 }

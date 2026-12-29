@@ -40,10 +40,14 @@ abstract class ScreenRig {
     @Before fun keystore() = TestKeystore.install()
     @After fun leave() { if (::repository.isInitialized) repository.visible(false) }
 
-    internal fun launch(appearance: Appearance = Appearance(), dark: Boolean = false) {
+    internal fun launch(appearance: Appearance = Appearance(), dark: Boolean = false, paired: Boolean = true, setup: Boolean = false) {
         val store = PairingStore(rule.activity)
         val pair = checkNotNull(Pairing.create("https://nod.example.com", "t".repeat(48)))
-        runBlocking { store.save(pair, newPairing = false) }
+        runBlocking {
+            // Tests in one process share the store: an unfinished setup must not follow into the next.
+            store.save(null, newPairing = false)
+            if (paired) store.save(pair, newPairing = setup)
+        }
         repository = NodRepository(store) { NodApi(it, host) }
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
         rule.setContent {
@@ -61,7 +65,7 @@ abstract class ScreenRig {
             repository.visible(true)
         }
         pump({ "Not connected: ${repository.home.value.connection} ${host.requests.map { it.first }}" }) {
-            repository.home.value.online && repository.home.value.refreshCount > 0
+            if (paired) repository.home.value.online && repository.home.value.refreshCount > 0 else repository.home.value.connection == io.github.ichiro786.nodandroid.data.Connection.Unpaired
         }
         rule.waitForIdle()
     }

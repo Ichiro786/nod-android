@@ -1,5 +1,10 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -27,7 +32,7 @@ internal enum class TrustSegment { Memory, Vault, Rules }
 @Composable
 internal fun TrustScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    requested: TrustSegment?, requestHandled: () -> Unit, openSkills: () -> Unit, openActivity: () -> Unit,
+    requested: TrustSegment?, requestHandled: () -> Unit, openSkills: () -> Unit, openTask: (String) -> Unit, openActivity: () -> Unit,
 ) {
     var segment by rememberSaveable { mutableStateOf(TrustSegment.Memory) }
     LaunchedEffect(requested) {
@@ -39,7 +44,7 @@ internal fun TrustScreen(
     key(segment) {
         when (segment) {
             TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, { segment = it }, openSkills, openActivity)
-            TrustSegment.Vault -> VaultScreen(home, trust, work, padding, { segment = it }, openActivity)
+            TrustSegment.Vault -> VaultScreen(home, trust, work, padding, { segment = it }, openTask, openActivity)
             TrustSegment.Rules -> RulesScreen(trust, home.online, padding, { segment = it }, openActivity)
         }
     }
@@ -48,11 +53,11 @@ internal fun TrustScreen(
 @Composable
 internal fun TrustPageScreen(
     segment: TrustSegment, home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    openSkills: () -> Unit, openUsage: () -> Unit,
+    openSkills: () -> Unit, openTask: (String) -> Unit, openUsage: () -> Unit,
 ) {
     when (segment) {
         TrustSegment.Memory -> MemoryScreen(trust, home.online, padding, segment, null, openSkills, openUsage)
-        TrustSegment.Vault -> VaultScreen(home, trust, work, padding, null, openUsage)
+        TrustSegment.Vault -> VaultScreen(home, trust, work, padding, null, openTask, openUsage)
         TrustSegment.Rules -> RulesScreen(trust, home.online, padding, null, openUsage)
     }
 }
@@ -121,7 +126,7 @@ internal fun TrustConfirm(title: String, detail: String, actionLabel: String, cl
 @Composable
 private fun VaultScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
-    choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
+    choose: ((TrustSegment) -> Unit)?, openTask: (String) -> Unit, openActivity: () -> Unit,
 ) {
     val status = workRead(trust, home.refreshCount, keep = "vault") { trust.vault() }
     val activity = workRead(work, home.refreshCount, keep = "vaultActivity") { work.vault() }
@@ -129,21 +134,24 @@ private fun VaultScreen(
     var next by remember(activity.value) { mutableStateOf(activity.value?.next) }
     val action = rememberWorkAction()
     val colors = MaterialTheme.colorScheme
+    var opened by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    status.value?.find { it.id == picked }?.let { entry -> VaultEntrySheet(entry, (activity.value?.entries.orEmpty() + older).filter { it.of(entry) }, home) { picked = null } }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your Nod server is offline")
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your computer is asleep or offline")
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
                 contentColor = colors.onTertiaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(60.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
+                    Box(Modifier.size(76.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Lock, null, tint = colors.onTertiary)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("The model only sees names.", style = MaterialTheme.typography.headlineSmall)
-                        Text("Logins and cards stay encrypted on your Nod server. Add a login with biometrics. Reveal or edit saved secrets on your computer.")
+                        Text("The model only sees names.", style = MaterialTheme.typography.headlineMedium)
+                        Text("Logins and cards stay encrypted on your computer. Nod types them into private forms the model can’t read.")
                     }
                 }
             }
@@ -158,23 +166,28 @@ private fun VaultScreen(
                     VaultActions(trust, home.online) { status.retry++ }
                 }
             }
+            val uses = activity.value?.entries.orEmpty() + older
             listOf("Logins" to logins, "Cards" to cards).forEach { (title, group) ->
-                item { Text(title, style = MaterialTheme.typography.titleMedium) }
-                if (group.isEmpty()) item { Text("None saved", color = colors.onSurfaceVariant) }
-                items(group) { entry ->
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                        val detail = when {
-                            entry.unreadable -> "Needs attention on your computer"
-                            entry.kind == "card" -> "Payment approvals stay on your computer"
-                            else -> entry.origin.orEmpty().ifBlank { "Saved login" }
-                        }
-                        SettingsRow(entry.displayTitle, detail,
-                            if (entry.kind == "card") io.github.ichiro786.nodandroid.ui.components.NodIcons.Wallet else Icons.Default.Lock)
-                    }
+                item { Text(title, Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
+                if (group.isEmpty()) item { Text(if (title == "Cards") "No cards. Add one in Nod on your computer." else "No logins yet.", Modifier.padding(start = 4.dp), color = colors.onSurfaceVariant) }
+                val whole = title in opened || group.size <= 6
+                items(if (whole) group else group.take(5), key = { it.id }) { entry ->
+                    VaultEntryRow(entry, entry.usage(uses, complete = next == null && activity.value != null)) { picked = entry.id }
                 }
+                if (!whole) item { TextButton({ opened = opened + title }) { Text("View all (${group.size})") } }
             }
         }
-        item { Text("Vault activity", style = MaterialTheme.typography.titleMedium) }
+        val waiting = home.tasks.filter { it.browserHandoff }
+        if (waiting.isNotEmpty() || home.paymentRequests.isNotEmpty()) {
+            item { Text("Waiting for you", Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
+            items(waiting, key = { "wait:${it.id}" }) { task ->
+                VaultLine(NodIcons.Key, null, task.title, "Take over the page once to sign in", colors.errorContainer, colors.onErrorContainer, needed = true) { openTask(task.id) }
+            }
+            items(home.paymentRequests, key = { "pay:${it.id}" }) {
+                VaultLine(NodIcons.Card, null, "A payment", "Type the security code on your computer", colors.errorContainer, colors.onErrorContainer, needed = true, open = null)
+            }
+        }
+        item { Text("Vault activity", Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
         item { TrustReadStatus(activity, "Couldn’t load vault activity.") }
         activity.value?.let { page ->
             val rows = (page.entries + older).distinctBy { it.id }
@@ -197,6 +210,74 @@ private fun VaultScreen(
     }
 }
 
+private fun String.site() = trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':').removePrefix("www.").lowercase()
+
+/** Whether a line of vault activity is about [entry]. Cards carry no id there, so only a lone card can claim them. */
+internal fun VaultUse.of(entry: VaultStatus) = if (entry.kind == "card") filter == ActivityFilter.Cards else
+    filter == ActivityFilter.SignIns && origin.site().let { it.isNotEmpty() && it == (entry.origin?.ifBlank { null } ?: entry.label).site() }
+
+/** "Used 2 times · last 9:42 AM". A count only when the whole history is loaded; otherwise just the last time. */
+internal fun VaultStatus.usage(uses: List<VaultUse>, complete: Boolean): String? {
+    val mine = uses.filter { it.of(this) }
+    val last = mine.maxByOrNull { it.at } ?: return if (complete) "Not used yet" else null
+    val times = if (mine.size == 1) "Used once" else "Used ${mine.size} times"
+    return if (complete) "$times · last ${moment(last.at)}" else "Last used ${moment(last.at)}"
+}
+
+@Composable
+private fun VaultEntryRow(entry: VaultStatus, usage: String?, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val card = entry.kind == "card"
+    VaultLine(if (card) NodIcons.Card else null, entry.displayTitle.firstOrNull()?.uppercase(), entry.displayTitle,
+        when {
+            entry.unreadable -> "Needs attention on your computer"
+            card -> "You type the security code each time"
+            else -> usage ?: entry.origin.orEmpty().site().takeIf { it.isNotEmpty() && it != entry.label.site() } ?: "Saved login"
+        }, if (card) colors.primaryContainer else colors.surfaceContainerHighest, if (card) colors.onPrimaryContainer else colors.onSurface, open = open)
+}
+
+@Composable
+private fun VaultLine(icon: ImageVector?, letter: String?, title: String, detail: String, fill: Color, ink: Color, needed: Boolean = false, open: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(fill, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+                if (icon != null) Icon(icon, null, tint = ink) else Text(letter.orEmpty(), color = ink, style = MaterialTheme.typography.titleMedium)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (needed) Text("Needed", Modifier.background(colors.errorContainer, MaterialTheme.shapes.small).padding(horizontal = 10.dp, vertical = 5.dp), color = colors.onErrorContainer, style = MaterialTheme.typography.labelLarge)
+            else if (open != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+        }
+    }
+    if (open != null) Surface(open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer, content = content)
+    else Surface(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer, content = content)
+}
+
+@Composable
+private fun VaultEntrySheet(entry: VaultStatus, uses: List<VaultUse>, home: Home, close: () -> Unit) {
+    WorkSheet(entry.displayTitle, close, secure = true) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(when {
+                    entry.unreadable -> "Nod can’t read this entry. Open the vault on your computer to fix or replace it."
+                    entry.kind == "card" -> "Nod asks before each payment, and you type the security code on your computer every time."
+                    else -> "Nod fills this in for you. The password can only be shown or changed on your computer."
+                }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item { Text(if (uses.isEmpty()) "No recorded use" else "Where it was used", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
+            items(uses, key = { it.id }) { VaultRow(it, home, dated = true) }
+        }
+    }
+}
+
+/** Common rules, ready to add. They are plain text like any other rule: the owner reads and saves them. */
+internal val ruleIdeas = listOf("Always ask before sending anything to a new person." to "New people",
+    "Ask before booking or cancelling anything." to "Bookings", "Ask before spending more than $20 of model usage on one task." to "Costly tasks",
+    "Never contact anyone from work after 7 PM." to "Quiet evenings")
+
 @Composable
 private fun RulesScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
@@ -213,9 +294,14 @@ private fun RulesScreen(
             item {
                 val draft = edited ?: preferences.rules
                 Panel {
-                    Text("Approval rules", style = MaterialTheme.typography.headlineMedium)
-                    Text("Tell Nod when to ask and what to check before acting.")
+                    Text("Your rules", style = MaterialTheme.typography.headlineMedium)
+                    Text("Say it in your own words. Nod checks these before it acts.")
                     WorkField(draft, { edited = it }, "Rules", !action.busy, singleLine = false)
+                    val ideas = ruleIdeas.filter { it.first !in draft }
+                    if (ideas.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ideas.forEach { (rule, name) -> SuggestionChip({ edited = listOf(draft.trimEnd(), rule).filter { it.isNotEmpty() }.joinToString("\n") }, { Text(name) }, enabled = !action.busy,
+                            icon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) }, shape = MaterialTheme.shapes.small) }
+                    }
                     Text("${draft.length} / $RulesLimit", style = MaterialTheme.typography.labelLarge)
                     Button({
                         action.perform("Couldn’t save rules.") {
@@ -228,7 +314,16 @@ private fun RulesScreen(
                 }
             }
         }
-        item { Panel { Text("Payment, saved sign-ins, vault and unclear approvals are computer only.") } }
+        item { Text("Always asks", Modifier.padding(start = 4.dp).semantics { heading() }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                listOf(Triple(NodIcons.Card, "Payments", "Finished on your computer, with your security code"),
+                    Triple(NodIcons.Key, "Saved sign-ins and vault access", "Confirmed on your computer"),
+                    Triple(Icons.Default.Info, "Anything Nod can’t show you in full", "Reviewed on your computer")).forEachIndexed { index, (icon, title, detail) ->
+                    Surface(shape = groupShape(index, 3), color = MaterialTheme.colorScheme.surfaceContainer) { SettingsRow(title, detail, icon) }
+                }
+            }
+        }
         usageLink(openActivity)
     }
 }

@@ -443,12 +443,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val code = (e as? HttpFailure)?.code
         if (data.connection == Connection.Unauthorized && code != 401) return
         val status = if (code == 401) Connection.Unauthorized else Connection.Offline
-        val message = when {
-            code == 401 || code == 403 -> e.explanation()
-            code != null && code >= 400 -> "Nod couldn’t refresh (HTTP $code)."
-            e !is java.io.IOException -> "Couldn’t read the response from Nod."
-            else -> "Nod is offline. Showing what’s saved on this phone."
-        }
+        val message = offlineReason(e)
         data = data.copy(connection = status, error = message, streams = Streams(), turns = emptySet(),
             current = emptyList(), handoffs = emptyMap())
     }
@@ -1004,5 +999,20 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     private suspend fun NodApi.getResponse(path: String, body: JsonObject) {
         wire.decodeFromString<JsonObject>(request(path, body))
+    }
+}
+
+/** Why the phone can't reach Nod, for the banner. 502–504 and Cloudflare's 52x and 530 all mean a proxy with no Nod behind it. */
+internal fun offlineReason(e: Exception): String {
+    val code = (e as? HttpFailure)?.code
+    return when {
+        code == 401 || code == 403 -> e.explanation()
+        code in 502..504 || code in 520..530 -> "The address works, but Nod isn’t behind it. Your computer may be asleep, or its tunnel address changed."
+        code == 404 -> "There’s no Nod at this address any more. It probably changed."
+        code != null && code >= 500 -> "Nod had a problem on your computer. Showing what’s saved on this phone."
+        code != null && code >= 400 -> "Nod turned this phone’s request down. Update Nod on your computer if this keeps happening."
+        e is java.net.UnknownHostException -> "This address no longer exists, or the phone is offline. Showing what’s saved here."
+        e !is java.io.IOException -> "Nod answered with something this app can’t read. Update Nod or this app."
+        else -> "Your computer is asleep or offline. Showing what’s saved on this phone."
     }
 }

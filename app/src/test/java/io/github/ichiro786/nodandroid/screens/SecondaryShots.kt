@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.screens
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 
 /** Every screen behind the four tabs, at phone width. */
@@ -21,7 +22,10 @@ class SecondaryShots : ScreenRig() {
 
     @Test fun providers() {
         launch(); settings(); rule.onNodeWithText("Model").performClick(); await("Your models")
-        rule.onNodeWithText("Add a provider").performScrollTo().performClick(); await("Featured"); shot("models-providers")
+        // The row answers only once the models request is done.
+        rule.onNodeWithText("Add a provider").performScrollTo()
+        pump({ "Add a provider stayed disabled" }) { runCatching { rule.onNodeWithText("Add a provider").assertIsEnabled() }.isSuccess }
+        rule.onNodeWithText("Add a provider").performClick(); await("Featured"); shot("models-providers")
     }
 
     @Test fun apps() {
@@ -33,6 +37,24 @@ class SecondaryShots : ScreenRig() {
         launch(); rule.onNodeWithContentDescription("Trust").performClick(); await("Tell it once"); shot("trust-memory")
         rule.onNodeWithText("Vault").performClick(); await("parksidedental"); shot("trust-vault")
         rule.onNodeWithText("Rules").performClick(); await("Save rules"); shot("trust-rules")
+    }
+
+    /** The swipe shows Forget; only a tap and a yes forget anything. */
+    @Test fun forgettingANoteTakesASwipeATapAndAYes() {
+        launch(); rule.onNodeWithContentDescription("Trust").performClick(); await("Tell it once")
+        val row = rule.onAllNodesWithText("No calls before", substring = true).onFirst()
+        row.performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(-20.dp.toPx(), 0f)) } }
+        step(2); shot("trust-forget"); row.performTouchInput { up() }; settle()
+        assert(host.requests.none { it.first.startsWith("DELETE") })
+        rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 48.dp.toPx(), row.fetchSemanticsNode().boundsInRoot.center.y)) }
+        await("Forget this note?"); rule.onAllNodesWithText("Forget").onLast().performClick()
+        pump { host.requests.any { it.first.startsWith("DELETE memory/notes/") } }
+    }
+
+    @Test fun vaultEntry() {
+        launch(dark = true); rule.onNodeWithContentDescription("Trust").performClick(); await("Tell it once")
+        rule.onNodeWithText("Vault").performClick(); await("Used once"); shot("trust-vault-dark")
+        tap("parksidedental.com"); await("Where it was used"); shot("trust-vault-entry")
     }
 
     @Test fun artifacts() { launch(); settings(); tap("Artifacts"); await("Pricing 2027"); shot("artifacts") }

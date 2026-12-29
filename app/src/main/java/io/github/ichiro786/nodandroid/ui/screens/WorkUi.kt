@@ -254,9 +254,9 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
         verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 }
 
-@Composable internal fun StatusPill(label: String, warning: Boolean = false) {
+@Composable internal fun StatusPill(label: String, warning: Boolean = false, quiet: Boolean = false) {
     val c = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.medium, color = if (warning) c.errorContainer else c.tertiaryContainer) {
+    Surface(shape = MaterialTheme.shapes.medium, color = if (warning) c.errorContainer else if (quiet) c.surfaceContainerHighest else c.tertiaryContainer) {
         Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
     }
 }

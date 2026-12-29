@@ -2,6 +2,7 @@
 
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Favorite
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
@@ -74,6 +75,7 @@ internal fun ModelsScreen(
     onExit: () -> Unit,
     onFinish: () -> Unit = onExit,
     health: ModelHealth = ModelHealth(),
+    limits: WorkRepository? = null,
 ) {
     var page by remember { mutableStateOf<ModelPage>(ModelPage.Overview) }
     var parents by remember { mutableStateOf(emptyList<ModelPage>()) }
@@ -189,7 +191,7 @@ internal fun ModelsScreen(
                                         state, repository, { openModelLink(context, it) },
                                         openCatalog = { navigate(ModelPage.Catalog) },
                                         chooseModel = { navigate(ModelPage.Pick(ModelTarget.Chat)) },
-                                        onExit = onExit, onFinish = onFinish,
+                                        onExit = onExit, onFinish = onFinish, limits = limits,
                                     )
                                 } else {
                                     ModelOverview(
@@ -506,6 +508,7 @@ private fun ModelOnboarding(
     chooseModel: () -> Unit,
     onExit: () -> Unit,
     onFinish: () -> Unit = onExit,
+    limits: WorkRepository? = null,
 ) {
     var mode by remember { mutableStateOf("key") }
     var provider by remember { mutableStateOf(modelProviders.first()) }
@@ -531,17 +534,16 @@ private fun ModelOnboarding(
         }
         if (configured) {
             ModelRow("Chat model selected", snapshot?.let { it.describe(it.selection) }.orEmpty(), Icons.Default.Check, enabled, true, onClick = chooseModel)
-            ModelPrimary("Finish setup", enabled, onFinish)
         }
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SetupOption("Sign in with ChatGPT", "Use your ChatGPT plan.", "chatgpt", mode, enabled, {
+            SetupOption("Sign in with ChatGPT", "Uses your plan. Usage shows plan limits, not task costs.", "chatgpt", mode, enabled, {
                 repository.clearError()
                 mode = it
             }) {
                 ModelPrimary("Sign in with ChatGPT", enabled) { repository.beginSignIn("openai", onOpen = openLink) }
                 state.error?.let { ModelError(it) }
             }
-            SetupOption("Use an API key", "Connect a provider you already use.", "key", mode, enabled, {
+            SetupOption("Use an API key", "Pay per task. Every task gets a receipt.", "key", mode, enabled, {
                 repository.clearError()
                 mode = it
             }) {
@@ -564,7 +566,7 @@ private fun ModelOnboarding(
                 state.error?.let { ModelError(it) }
                 FilledTonalButton(openCatalog, enabled = enabled) { Text("Browse all providers") }
             }
-            SetupOption("Run a local model", "Use an endpoint that your Nod server can reach.", "local", mode, enabled, {
+            SetupOption("Run a local model", "Ollama or LM Studio on your computer. Free, slower.", "local", mode, enabled, {
                 repository.clearError()
                 mode = it
             }) {
@@ -580,6 +582,8 @@ private fun ModelOnboarding(
             }
         }
     }
+    if (state.setup != ModelSetup.Checking) limits?.let { SetupLimit(it) }
+    if (configured) ModelPrimary("Finish setup", enabled, onFinish)
     if (!configured) {
         ModelHint("You can finish setup in Settings. Nod needs a chat model before it can reply.")
         FilledTonalButton(onExit, Modifier.fillMaxWidth(), enabled = enabled || state.setup == ModelSetup.Checking) {
@@ -610,7 +614,7 @@ private fun SetupOption(
             Box(
                 Modifier.size(40.dp).background(colors.surfaceContainerLowest, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(if (id == "local") Icons.Default.Settings else Icons.Default.Lock, null, tint = colors.primary) }
+            ) { Icon(when (id) { "local" -> NodIcons.Computer; "key" -> NodIcons.Key; else -> Icons.Default.Person }, null, tint = colors.primary) }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 ModelHint(detail)

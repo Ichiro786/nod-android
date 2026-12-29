@@ -92,6 +92,8 @@ internal fun SettingsHeader(
 internal fun SetupProgress(step: Int) {
     LinearWavyProgressIndicator(
         progress = { step / 2f },
+        // The last step still waves: it is where you are, not something finished.
+        amplitude = { 1f },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         color = MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.secondaryContainer,

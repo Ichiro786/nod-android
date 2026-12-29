@@ -1,6 +1,8 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import io.github.ichiro786.nodandroid.ui.components.nodShape
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -48,10 +50,13 @@ import io.github.ichiro786.nodandroid.ui.theme.NodMono
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun PairScreen(home: Home, repository: NodRepository) {
-    var pairing by rememberSaveable { mutableStateOf(false) }
+internal fun PairScreen(home: Home, repository: NodRepository, recovered: (() -> Unit)? = null) {
+    // Recovery: this phone is paired but the saved address stopped answering, as a tunnel's does when it restarts.
+    // The old pairing stays until a new one passes its check, so leaving changes nothing.
+    val recovery = recovered != null
+    var pairing by rememberSaveable { mutableStateOf(recovery) }
     var showScanner by rememberSaveable { mutableStateOf(true) }
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(if (recovery) home.origin.orEmpty() else "") }
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -78,6 +83,14 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
         showScanner = false
         pairing = true
 
+    }
+    var checking by remember { mutableStateOf(false) }
+    LaunchedEffect(home.pairing) {
+        if (home.pairing) checking = true
+        else if (checking) {
+            checking = false
+            if (home.pairErrors == PairErrors()) recovered?.invoke()
+        }
     }
     LaunchedEffect(pairing, home.pairErrors) {
         if (!pairing) return@LaunchedEffect
@@ -135,7 +148,7 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
             error = null
             repository.updatePairScan(false)
             repository.clearPairErrors()
-            pairing = false
+            if (recovered != null) recovered() else pairing = false
         }
     }
 
@@ -156,28 +169,17 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("Step 1 of 2", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            if (!recovery) Text("Step 1 of 2", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    SetupProgress(1)
+                    if (!recovery) SetupProgress(1)
                 }
                 Column(
                     Modifier.verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (!pairing) {
-                        Box(
-                            Modifier.fillMaxWidth().height(264.dp).clip(MaterialTheme.shapes.extraLarge)
-                                .background(colors.surfaceContainer),
-                        ) {
-                            Box(Modifier.align(Alignment.CenterStart).offset(x = (-24).dp, y = (-32).dp)
-                                .size(124.dp).background(colors.tertiaryContainer, MaterialShapes.Clover4Leaf.toShape()))
-                            Box(Modifier.align(Alignment.TopEnd).offset(x = 24.dp, y = (-28).dp)
-                                .size(126.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()))
-                            Box(Modifier.align(Alignment.BottomEnd).offset(y = 20.dp)
-                                .size(124.dp).background(colors.primary, MaterialShapes.SoftBurst.toShape()))
-                            NodAvatar(NodState.Idle, Modifier.align(Alignment.Center).size(154.dp))
-                        }
+                        WelcomeArt()
                         Text("No nod,\nno action.", style = MaterialTheme.typography.displayMedium)
                         Text(
                             "Nod runs errands on your computer, in your apps and on real websites. Your phone is where you nod them through.",
@@ -195,28 +197,37 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                         }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             Text("Start nodding", style = MaterialTheme.typography.titleMedium)
                         }
-                        FilledTonalButton({
+                        TextButton({
                             showScanner = false
                             pairing = true
-                        }, Modifier.fillMaxWidth()) { Text("Connect to a Nod server") }
+                        }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Run Nod on a server instead") }
                         home.pairErrors.connection?.let { PairConnectionError(it) }
                     } else {
                         Text(
-                            if (showScanner) "Pair with your computer" else "Connect to a Nod server",
+                            if (recovery) "Find your computer again" else if (showScanner) "Pair with your computer" else "Connect to a Nod server",
                             style = MaterialTheme.typography.headlineLarge,
                         )
                         Text(
-                            if (showScanner) "Scan a Nod pairing QR code, paste a pairing link or enter your Nod server details."
-                            else "Paste a pairing link or enter your Nod server’s HTTPS address and token.",
+                            when {
+                                recovery -> "If its address changed, open Nod there, then Settings, Devices, Pair a phone, and scan the new code. Nothing here changes until the new address answers."
+                                showScanner -> "Nod lives on your Mac, PC or server. Open Nod there, then Settings, Devices, Pair a phone, and scan the code."
+                                else -> "Paste a pairing link or enter your Nod server’s HTTPS address and token."
+                            },
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant,
                         )
+                        if (recovery) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = if (home.online) colors.tertiaryContainer else colors.errorContainer) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(if (home.online) "Connected now" else "Not answering", style = MaterialTheme.typography.titleMedium)
+                                Text(home.origin.orEmpty().removePrefix("https://"), style = NodMono)
+                            }
+                        }
                         fromLink?.takeIf { it == url && token.isNotEmpty() }?.let { origin ->
                             PairLinkNote(serverName(origin) ?: origin)
                         }
                         if (showScanner) Surface(
                             onClick = ::scan, enabled = enabled,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(248.dp),
                             shape = MaterialTheme.shapes.extraLarge,
                             color = MaterialTheme.colorScheme.inverseSurface,
                             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -224,10 +235,10 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                             Column(
                                 Modifier.padding(18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                             ) {
                                 ScanViewfinder()
-                                Text(if (home.scanning) "Opening QR scanner…" else "Scan QR code", style = MaterialTheme.typography.titleMedium)
+                                Text(if (home.scanning) "Opening the camera…" else "Tap to scan the code on your computer", textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.titleMedium)
                             }
                         }
                         (home.scanError ?: error)?.let { PairConnectionError(it) }
@@ -241,6 +252,17 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                             val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
                             readLink(clip?.getItemAt(0)?.text?.toString(), connect = false)
                         }, Modifier.fillMaxWidth(), enabled) { Text("Paste pairing link") }
+                        if (showScanner) {
+                            OutlinedButton({ showScanner = false }, Modifier.fillMaxWidth().heightIn(min = 60.dp), enabled) {
+                                Icon(NodIcons.Computer, null, Modifier.size(20.dp))
+                                Text(if (recovery) "Enter the address and token" else "Connect to a Nod server instead", Modifier.weight(1f).padding(horizontal = 12.dp))
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.Lock, null, Modifier.padding(top = 2.dp).size(16.dp), tint = colors.onSurfaceVariant)
+                                Text("Your phone never stores logins or cards. It only carries your nod back to the computer.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else {
                         ServerAddress(url, enabled, home.pairErrors.address, Modifier.bringIntoViewRequester(addressField)) {
                             url = it
                             repository.clearPairErrors(token = false)
@@ -267,13 +289,26 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                         }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled) {
                             Text(if (home.pairing) "Checking connection…" else "Connect", style = MaterialTheme.typography.titleMedium)
                         }
-                        if (!showScanner) {
-                            FilledTonalButton({ showScanner = true }, Modifier.fillMaxWidth(), enabled) { Text("Use a pairing QR code") }
+                            FilledTonalButton({ showScanner = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled) { Text("Scan a code instead") }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** The concept's welcome: Nod, content, in front of the shapes the rest of the app is cut from. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WelcomeArt() {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().height(304.dp).clip(RoundedCornerShape(48.dp)).background(colors.surfaceContainer)) {
+        Box(Modifier.offset(x = (-26).dp, y = 26.dp).size(150.dp).background(colors.tertiaryContainer, MaterialShapes.Clover4Leaf.toShape()))
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-30).dp).size(156.dp).background(colors.secondaryContainer, MaterialShapes.Cookie7Sided.toShape()))
+        Box(Modifier.align(Alignment.BottomStart).offset(x = 42.dp, y = (-28).dp).size(68.dp).background(colors.surfaceContainerHighest, MaterialShapes.Flower.toShape()))
+        Box(Modifier.align(Alignment.BottomEnd).offset(x = (-26).dp, y = 38.dp).size(158.dp).background(colors.primary, MaterialShapes.SoftBurst.toShape()))
+        NodAvatar(NodState.Done, Modifier.align(Alignment.Center).offset(x = (-4).dp, y = (-8).dp).size(188.dp))
     }
 }
 
@@ -354,7 +389,7 @@ internal fun PairLinkPrompt(offer: PairLinkOffer, home: Home, repository: NodRep
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun WelcomeBenefit(icon: ImageVector, text: String, container: Color, ink: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).background(container, nodShape()), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).background(container, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = ink)
         }
         Text(text, style = MaterialTheme.typography.bodyLarge)

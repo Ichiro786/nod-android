@@ -2,6 +2,8 @@
 
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Add
 import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import io.github.ichiro786.nodandroid.ui.springUp
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
@@ -30,9 +32,22 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolean = false, reload: () -> Unit) {
     var show by remember(trust) { mutableStateOf(false) }
+    var importing by remember(trust) { mutableStateOf(false) }
     var result by remember(trust) { mutableStateOf<String?>(null) }
     if (chat) DropdownMenuItem({ Text("Save login to vault") }, { show = true }, enabled = enabled)
-    else FilledTonalButton({ show = true; result = null }, enabled = enabled) { Text("Add login") }
+    else {
+        var more by remember { mutableStateOf(false) }
+        Box {
+            SplitButtonLayout(
+                leadingButton = { SplitButtonDefaults.LeadingButton({ show = true; result = null; importing = false }, enabled = enabled) {
+                    Icon(Icons.Default.Add, null, Modifier.size(SplitButtonDefaults.LeadingIconSize)); Spacer(Modifier.size(8.dp)); Text("Add login") } },
+                trailingButton = { SplitButtonDefaults.TrailingButton(more, { more = it }, enabled = enabled) { Icon(Icons.Default.KeyboardArrowDown, "More ways to add") } })
+            DropdownMenu(more, { more = false }, shape = MaterialTheme.shapes.large) {
+                DropdownMenuItem({ Text("Import from a file") }, { more = false; result = null; importing = true; show = true })
+                DropdownMenuItem({ Column { Text("Payment card"); Text("Add it in Nod on your computer", style = MaterialTheme.typography.bodySmall) } }, {}, enabled = false)
+            }
+        }
+    }
     result?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
     if (!show) return
     val action = rememberWorkAction()
@@ -61,6 +76,12 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
         }
     }
     val close = { show = false }
+    LaunchedEffect(Unit) {
+        if (importing) {
+            importing = false
+            runCatching { picker.launch(arrayOf("application/json")) }.onFailure { action.error = "No file picker available." }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         password = ""
         user = ""

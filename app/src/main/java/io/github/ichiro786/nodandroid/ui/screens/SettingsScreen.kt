@@ -77,6 +77,7 @@ internal fun SettingsScreen(
     onOpenSkills: () -> Unit,
     onFeedback: () -> Unit,
     onOpenArtifacts: () -> Unit,
+    onReconnect: () -> Unit,
     section: SettingsSection? = null,
 ) {
     val list = rememberLazyListState()
@@ -88,8 +89,6 @@ internal fun SettingsScreen(
             list.scrollToItem(section.item)
         }
     }
-    var editing by remember(home.origin) { mutableStateOf(false) }
-    if (editing) AddressDialog(home, repository) { editing = false }
     var choosingTheme by remember { mutableStateOf(false) }
     val api = repository.remote
     var computer by remember(api) { mutableStateOf(false) }
@@ -194,7 +193,7 @@ internal fun SettingsScreen(
                     SettingsBlock.Server -> SettingsGroup("Server") {
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()
-                            editing = true
+                            onReconnect()
                         }.takeIf { !home.pairing })
                         SettingsDivider()
                         SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
@@ -329,38 +328,4 @@ internal fun SwitchRow(
         }
         Switch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
-}
-
-@Composable
-internal fun AddressDialog(home: Home, repository: NodRepository, dismiss: () -> Unit) {
-    var address by remember { mutableStateOf(home.origin.orEmpty()) }
-    var token by remember { mutableStateOf("") }
-    AlertDialog(
-        properties = androidx.compose.ui.window.DialogProperties(
-            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-        ),
-        onDismissRequest = { if (!home.pairing) dismiss() },
-        title = { Text("Change address") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ServerAddress(address, !home.pairing, home.pairErrors.address) {
-                    address = it
-                    token = ""
-                    repository.clearPairErrors()
-                }
-                Text("Enter the token for the new server. Your current pairing stays until the check passes.")
-                OutlinedTextField(token, { token = it; repository.clearPairErrors() },
-                    enabled = !home.pairing, singleLine = true, label = { Text("Server token") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                (home.pairErrors.token ?: home.pairErrors.connection)?.let { PairConnectionError(it) }
-            }
-        },
-        confirmButton = {
-            TextButton({ repository.pair(address, token) },
-                enabled = !home.pairing && token.isNotBlank() && address.isNotBlank()) {
-                Text(if (home.pairing) "Checking…" else "Check and save")
-            }
-        },
-        dismissButton = { TextButton(dismiss, enabled = !home.pairing) { Text("Cancel") } },
-    )
 }

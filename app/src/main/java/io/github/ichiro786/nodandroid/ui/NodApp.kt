@@ -139,7 +139,7 @@ internal fun NodApp(
     val modelState by models.state.collectAsStateWithLifecycle()
     if (modelState.setup != ModelSetup.None) {
         key(models) {
-            ModelsScreen(models, modelState, onboarding = true,
+            ModelsScreen(models, modelState, onboarding = true, limits = work,
                 onExit = { models.deferSetup { repository.finishSetup(defer = true) } },
                 onFinish = { models.finishSetup { repository.finishSetup() } })
         }
@@ -241,7 +241,7 @@ internal fun NodApp(
     val chatName by rememberUpdatedState(home.bot?.name ?: "chat")
     val currentPrefill by rememberUpdatedState(prefill)
     val currentModelState by rememberUpdatedState(modelState)
-    var changeAddress by remember(work) { mutableStateOf(false) }
+    var changeAddress by remember { mutableStateOf(false) }
     var bannerHeight by remember { mutableStateOf(72.dp) }
     val density = LocalDensity.current
     val slide = with(density) { 30.dp.roundToPx() } * if (layoutDirection == LayoutDirection.Rtl) -1 else 1
@@ -364,7 +364,7 @@ internal fun NodApp(
                     place<NodRoute.Trust>(gate) {
                         key(currentTrust) {
                             TrustScreen(home, currentTrust, currentWork, padding, null, {},
-                                openSkills) { switchTab(NodTab.Activity) }
+                                openSkills, { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } }) { switchTab(NodTab.Activity) }
                         }
                     }
                     place<NodRoute.Skills>(gate) {
@@ -390,6 +390,7 @@ internal fun NodApp(
                             onOpenVoice = { nav.navigate(NodRoute.Voice) { launchSingleTop = true } },
                             onFeedback = { feedback = true },
                             onOpenArtifacts = openArtifacts,
+                            onReconnect = { repository.clearPairErrors(); changeAddress = true },
                             onOpenSpending = openUsage,
                             onOpenTrust = { nav.navigate(NodRoute.TrustPage(it.name)) { launchSingleTop = true } },
                             onOpenSkills = openSkills,
@@ -398,7 +399,7 @@ internal fun NodApp(
                     place<NodRoute.TrustPage>(gate) { page ->
                         val segment = trustSegment(page.toRoute<NodRoute.TrustPage>().segment) ?: TrustSegment.Memory
                         key(currentTrust, currentWork) {
-                            TrustPageScreen(segment, home, currentTrust, currentWork, padding, openSkills, openUsage)
+                            TrustPageScreen(segment, home, currentTrust, currentWork, padding, openSkills, { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } }, openUsage)
                         }
                     }
                     place<NodRoute.Usage>(gate) {
@@ -463,16 +464,16 @@ internal fun NodApp(
             chatPanel?.let { action ->
                 ChatPanel(action, home, repository, modelState.snapshot, searchTerm) { chatPanel = null }
             }
-            if (changeAddress) AddressDialog(home, repository) { changeAddress = false }
             home.error?.let { error ->
                 Surface(Modifier.align(Alignment.TopCenter).padding(top = safe.calculateTopPadding() + topSpace)
-                    .padding(horizontal = 16.dp).onSizeChanged { bannerHeight = with(density) { it.height.toDp() + 8.dp } }, shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                        Text(error, style = MaterialTheme.typography.bodySmall)
-                        Row {
-                            TextButton(repository::retry, enabled = !home.refreshing) { Text("Retry") }
-                            TextButton({ repository.clearPairErrors(); changeAddress = true }) { Text("Change address") }
+                    .padding(horizontal = 16.dp).widthIn(max = 640.dp).fillMaxWidth().onSizeChanged { bannerHeight = with(density) { it.height.toDp() + 8.dp } }, shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (home.connection == Connection.Unauthorized) "This phone isn’t paired any more" else "Can’t reach your computer", style = MaterialTheme.typography.titleMedium)
+                        Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton({ repository.clearPairErrors(); changeAddress = true }) { Text(if (home.connection == Connection.Unauthorized) "Pair again" else "Find it again") }
+                            TextButton(repository::retry, enabled = !home.refreshing) { Text(if (home.refreshing) "Trying…" else "Try again") }
                         }
                     }
                 }
@@ -497,6 +498,10 @@ internal fun NodApp(
     }
     PopoutLayer(popout)
     PickerLayer(picker, haze)
+    AnimatedVisibility(changeAddress, enter = slideInVertically(motion.defaultSpatialSpec()) { it / 6 } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.fastSpatialSpec()) { it / 6 } + fadeOut(motion.fastEffectsSpec())) {
+        PairScreen(home, repository) { changeAddress = false }
+    }
     }
     }
 }
