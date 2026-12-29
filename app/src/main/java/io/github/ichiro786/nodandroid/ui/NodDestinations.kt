@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,7 +36,24 @@ import androidx.navigation.compose.composable
  *  - swiping back: the current screen is a solid card under the finger, with the previous one dimmed behind it.
  */
 @Stable
+/** What a destination lays out inside. */
+internal class PlaceScope(val padding: PaddingValues)
+
+/** The current entry's id and the room the chrome leaves it. */
+internal val LocalChrome = compositionLocalOf<Pair<String?, PaddingValues>> { null to PaddingValues() }
+
 internal class DestinationGate {
+    private val rooms = HashMap<String, PlaceScope>()
+
+    /** The chrome changes for the current screen only: one on its way out keeps the room it had, so it never re-lays out under the bars. */
+    @Composable
+    fun room(id: String): PlaceScope {
+        val (current, padding) = LocalChrome.current
+        val known = rooms[id]
+        if (known != null && (current != id || known.padding == padding)) return known
+        return PlaceScope(padding).also { rooms[id] = it }
+    }
+
     private class Place(val shown: State<Float>, val target: State<Boolean>)
 
     private val places = mutableStateMapOf<String, Place>()
@@ -128,6 +147,10 @@ internal class DestinationGate {
                                 this@drawWithContent.drawContent()
                             }
                         }
+                        // Leaving: stop at the header's edge, so the header can fade without uncovering what had scrolled under it.
+                        !target.value && places.size > 1 && !covering -> clipRect(top = (rooms[id]?.padding?.calculateTopPadding() ?: 0.dp).toPx()) {
+                            this@drawWithContent.drawContent()
+                        }
                         else -> {
                             drawContent()
                             if (covering) drawRect(scrim, alpha = .32f * (1 - (if (growing) 1 - (grown?.let { places[it.first]?.shown?.value } ?: 0f) else part)).coerceIn(0f, 1f))
@@ -153,5 +176,5 @@ private fun Path.rounded(rect: Rect, radius: Float) {
 }
 
 /** A NavHost destination that draws only when [gate] says so. */
-internal inline fun <reified T : Any> NavGraphBuilder.place(gate: DestinationGate, noinline content: @Composable (NavBackStackEntry) -> Unit) =
-    composable<T> { entry -> gate.Destination(entry, this) { content(entry) } }
+internal inline fun <reified T : Any> NavGraphBuilder.place(gate: DestinationGate, noinline content: @Composable PlaceScope.(NavBackStackEntry) -> Unit) =
+    composable<T> { entry -> gate.Destination(entry, this) { gate.room(entry.id).content(entry) } }

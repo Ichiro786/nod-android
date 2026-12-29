@@ -250,13 +250,13 @@ internal fun NodApp(
     val gate = remember { DestinationGate() }
 
     val pillNav = !settingsChrome && !inModels && !inTask
-    val padding by rememberUpdatedState(ChromePadding(safe, keyboard,
+    val chromePadding = ChromePadding(safe, keyboard,
         top = topSpace + if (home.error != null) bannerHeight else 0.dp,
-        bottom = navClearance(pillNav), side = 16.dp))
+        bottom = navClearance(pillNav), side = 16.dp)
 
     val popout = rememberPopoutState()
     val picker = remember { PickerState() }
-    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
+    CompositionLocalProvider(LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         modifier = Modifier.behindPopout(popout).then(if (popout.current == null && picker.request == null) Modifier else Modifier.clearAndSetSemantics { }),
@@ -480,7 +480,7 @@ internal fun NodApp(
             }
             AnimatedVisibility(pillNav, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+                exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(pillOutSpec()),
             ) { FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,

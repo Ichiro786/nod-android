@@ -275,7 +275,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             // Once the computer is gone these counts are only what was true before.
             if (home.awake && waiting + waitingTasks + running > 0) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(Modifier.frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true).heightIn(min = 48.dp).padding(start = 8.dp, end = if (waiting + waitingTasks > 0) 4.dp else 0.dp),
+                    Row(Modifier.frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true, blur = false).heightIn(min = 48.dp).padding(start = 8.dp, end = if (waiting + waitingTasks > 0) 4.dp else 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatMark()

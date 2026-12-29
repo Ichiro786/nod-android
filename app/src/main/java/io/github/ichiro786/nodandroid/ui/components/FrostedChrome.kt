@@ -28,9 +28,13 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 
-/** [sheet] is for a large surface that carries text over whatever is behind it, so it lets less through. */
+/**
+ * [sheet] is for a large surface that carries text over whatever is behind it, so it lets less through.
+ * [blur] off draws the same glass without sampling the screen. A screen gets two live blurs, the composer or a sheet and
+ * the navigation pill; anything smaller, or over a plain background, goes without.
+ */
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false, sheet: Boolean = false): Modifier {
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false, sheet: Boolean = false, blur: Boolean = true): Modifier {
     val colors = MaterialTheme.colorScheme
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
@@ -38,7 +42,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     val tint = (if (dark) .62f else .56f) + if (sheet) .22f else 0f
     val fallback = .92f
     val hairline = if (dark) colors.onSurface.copy(alpha = .10f) else colors.surfaceContainerLowest.copy(alpha = .80f)
-    val backdrop = if (Build.VERSION.SDK_INT >= 31) {
+    val backdrop = if (Build.VERSION.SDK_INT >= 31 && blur) {
         Modifier.hazeEffect(hazeState) {
             backgroundColor = surface
             tints = listOf(HazeTint(surface.copy(alpha = tint)))
@@ -47,7 +51,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
             noiseFactor = 0f
         }
     } else {
-        Modifier.background(surface.copy(alpha = fallback))
+        Modifier.background(if (blur) surface.copy(alpha = fallback) else surface)
     }
 
     if (scrim) return then(backdrop)

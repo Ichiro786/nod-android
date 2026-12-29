@@ -15,6 +15,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +50,9 @@ private const val FadeThroughScale = 0.92f
 
 private fun fadeInSpec() = tween<Float>(FadeInMillis, delayMillis = FadeOutMillis, easing = LinearOutSlowInEasing)
 private fun fadeOutSpec() = tween<Float>(FadeOutMillis, easing = FastOutLinearInEasing)
+
+/** The navigation pill leaving. It is gone before the next screen starts to show, so nothing is ever read through it. */
+internal fun pillOutSpec() = spring<Float>(dampingRatio = 1f, stiffness = 14_000f)
 
 /** The header changing hands. Its height is not animated: content clearance already moves on its own spring. */
 internal fun chromeThrough(): ContentTransform = ContentTransform(fadeIn(fadeInSpec()), fadeOut(fadeOutSpec()), 0f, null)

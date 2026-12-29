@@ -14,36 +14,51 @@ The spec is `Nod_for_Android_concept.pdf`. The host contract is n8n-io/nod v0.11
 | Where does Activity's number come from? | `GET /api/trust` → `month.spentUsd`, `month.forecastUsd`, `limit.monthlyUsd`: what the host recorded for model calls this month. A ChatGPT plan reports usage but no price, so $0.00 is what the host knows, not what the work cost. |
 | How far is the avatar from the mark? | Same component everywhere already, with six states. The body uses Material's shallow `Cookie9Sided`, not the deeper scallop of the mark, the dark theme swaps it to `primary`, and the face weights differ from the drawing. |
 
-## Concept inventory (state at 0.12.0)
+## Concept inventory
 
-| Screen | 0.12.0 | Evidence |
-| --- | --- | --- |
-| Welcome | Built | "No nod, no action", three benefits, two routes |
-| Pair | Half-baked | Scan and server route exist; no "Found on this Wi-Fi" |
-| Model setup | Half-baked | Opens the provider list; no three-way choice, monthly limit or check-in |
-| Chat, light and dark | Half-baked | Brief card has no item rows; no receipts on finished work; status pill covers text |
-| Approval | Half-baked | Yes / Skip / Stop; no Edit, no separate source citation |
-| Spending check-in | Half-baked | Status card only; no items, no model-spend context, reason not stated |
-| Tasks | Built | State groups, chips, search, FAB menu |
-| Task detail | Half-baked | No step checklist, no live view card, no running cost line |
-| Scheduled | Half-baked | Cost and next run shown; cadence, pause state and ideas missing from the list |
-| Activity | Half-baked | Ring present; unlabelled as model spend, no reset date or counts, receipts log hidden behind "View all" |
-| Memory | Built | Search, provenance, edit; Forget only inside the editor |
-| Vault | Half-baked | Logins and cards; no usage per login, no "Waiting for you" |
-| Rules | Built | Editable rules, limits link |
-| Apps and channels | Built | Real marks, connect, reconnect, channels |
-| Settings | Built | All rows navigate |
-| Style sheet | Half-baked | Colour, type and shape match; ad-hoc tweens remain, approvals do not spring up |
-| Nod, alive | Half-baked | Six states, wrong silhouette |
+"Before" is 0.12.0, the build in the recording. "Now" is 0.13.0. **Host limit** means the concept asks for something nod v0.11.4 has no data or route for, so the screen says so or leaves it out.
 
-| Component | 0.12.0 | Evidence |
-| --- | --- | --- |
-| Morning brief | Half-baked | Text only |
-| Suggested reply chips | Half-baked | Only when the host sends suggestions, and on briefs |
-| FAB menu for new work | Built | Watch a page, Daily brief, New schedule, ideas |
-| Floating toolbar over the composer | Half-baked | "n running · n needs you" with Review, hidden unless something waits |
-| Connected button group | Built | Segments and approvals |
-| Split buttons | Half-baked | Export only; Add login is a plain button |
-| Wavy progress | Half-baked | Spend ring and setup; not on task detail |
-| Status pill | Half-baked | Overlaps timeline text |
-| Receipts | Half-baked | Approval receipts only; no model · cost · steps |
+| Screen | Before | Now | Evidence |
+| --- | --- | --- | --- |
+| Welcome | Built | Complete | Concept art with the official mark, one main action, "Run Nod on a server instead" |
+| Pair | Half-baked | Complete, one host limit | Scan first, server route behind one row, footer about secrets. Reused to find a computer whose address moved. **Host limit:** nothing is advertised on the local network, so there is no "Found on this Wi-Fi" |
+| Model setup | Half-baked | Complete | Sign in, API key or local model, monthly limit slider saved to the host, check-in amount, Finish setup |
+| Chat, light and dark | Half-baked | Complete | Brief card with rows, approval with reply chips, "2 running · 1 needs you", receipts with model and cost |
+| Approval | Half-baked | Complete, one host limit | Yes, Edit, Skip this step, Stop the task. Springs up, folds to a receipt. **Host limit:** the source shown is the task, since approvals carry no row or page |
+| Spending check-in | Half-baked | Complete, host limit | Amount, site, card, model spend, and where to finish. **Host limit:** no line items, and payment is status only on phones, so there is no Pay button |
+| Tasks | Built | Complete | State groups, chips, search, new-work menu |
+| Task detail | Half-baked | Complete, two host limits | Step checklist, wavy progress, cost, what Nod did, stop, ask. **Host limits:** no pause route. The live view shows only when the browser is provably on this task |
+| Scheduled | Half-baked | Complete | Cadence, next run, monthly cost, pause switch, ideas from messages. A schedule the host hasn't priced says so |
+| Activity | Half-baked | Complete | "Model spend this month" with limit, reset date and counts, then receipts by day with filters and Export. Says "Spend unavailable from your Nod" when there is no figure |
+| Memory | Built | Complete | Search, provenance, swipe to Forget with a confirmation |
+| Vault | Half-baked | Complete | Last use per login, cards, "Waiting for you", Add login split button. Writes stay behind biometrics |
+| Rules | Built | Complete | Your rules, ideas to add, what always asks |
+| Apps and channels | Built | Complete | Real marks, connect names its blocker, channels right after the apps |
+| Settings | Built | Complete | Owner's name, computer awake or asleep, every row opens something |
+| Style sheet | Half-baked | Complete | One motion file, two live blurs a screen, pressed corners, connected groups |
+| Nod, alive | Half-baked | Complete | The scalloped mark with six states, drawn on Canvas, one component everywhere. The host project's own logo is a black ring with a pink ball. The brief names the concept's face as the official avatar, so that is what is used |
+
+| Component | Before | Now | Evidence |
+| --- | --- | --- | --- |
+| Morning brief | Half-baked | Complete | Rows for what needs you and what is running |
+| Suggested reply chips | Half-baked | Complete | On approvals, briefs and questions. They write to the composer or answer |
+| Menu for new work | Built | Complete | Watch a page, Daily brief, New schedule |
+| Floating toolbar over the composer | Half-baked | Complete | Counts with Review or View. Hidden while the computer is away |
+| Connected button group | Built | Complete | Selected stays round, neighbours square off |
+| Split buttons | Half-baked | Complete | Export, Add login |
+| Wavy progress | Half-baked | Complete | Spend, task detail, setup, loading |
+| Status pill | Half-baked | Complete | Has its own room under the header |
+| Receipts | Half-baked | Complete | Model, cost and steps in mono where the host reports them |
+
+## Motion and gestures kept
+
+Compared with 0.12.0 (`git diff 425f77e`), the lines removed that touch animation or gestures are in two places.
+
+- **Navigation transitions**, replaced in Phase 3. The old ones let a back swipe draw two screens together. Back is still finger-tracked and can be cancelled.
+- **The avatar**, redrawn in Phase 5 as asked. It keeps its state behaviour.
+
+Not removed or replaced: the floating navigation, composer growth and send/stop morph, keyboard tracking, drawer, swipe to reply, long-press popout and peek, reaction row and picker, emoji picker.
+
+## Late find in Phase 9
+
+Frames from the dark themes showed the last of the ghosting: opening Settings made Chat lay itself out again while it faded, so its composer slid under the navigation pill and old messages showed through the header. A screen on its way out now keeps the room it had. `NavigationFramesTest.everyWayInDark` and `everyWayInAmoled` hold it.

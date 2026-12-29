@@ -88,4 +88,29 @@ class NavigationFramesTest : ScreenRig() {
         for (at in 1..3) { step(4); frame("nav-drawer-$at") }
         settle()
     }
+
+    /** Chat to each place and back, looking at frames on the way, in the two dark themes. */
+    private fun everyWay(theme: String, appearance: Appearance) {
+        launch(appearance, dark = true); await("On it.")
+        for (name in listOf("Tasks", "Chat", "Trust", "Chat")) {
+            tab(name)
+            for (at in 1..3) { step(2); assertTrue("$theme $name $at: ${shown()}", shown().size <= 1); if (at == 2) frame("nav-$theme-$name") }
+            settle(); assertEquals(setOf(name), shown())
+        }
+        fun composer() = rule.onAllNodesWithText("Message Nod…", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y
+        val rest = composer()
+        rule.onNodeWithContentDescription("Open Settings").performClick()
+        for (at in 1..5) {
+            step(1); assertTrue(shown().size <= 1); frame("nav-$theme-Settings-$at")
+            // Chat keeps its place while it leaves. It used to drop under the navigation pill.
+            composer()?.let { assertEquals("frame $at", rest!!, it, .5f) }
+        }
+        settle(); rule.onNodeWithContentDescription("Back").performClick()
+        step(4); frame("nav-$theme-Settings-back"); settle(); assertEquals(setOf("Chat"), shown())
+        rule.onNodeWithContentDescription("Open menu").performClick()
+        step(6); frame("nav-$theme-drawer-open"); settle()
+    }
+
+    @Test fun everyWayInDark() = everyWay("dark", Appearance())
+    @Test fun everyWayInAmoled() = everyWay("amoled", Appearance(amoled = true))
 }

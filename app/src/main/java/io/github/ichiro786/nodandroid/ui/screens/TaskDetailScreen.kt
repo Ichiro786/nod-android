@@ -169,7 +169,7 @@ internal fun TaskDetailScreen(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canStop) {
                     // Stop only: the host can't pause a task, so there is no pause button to press for nothing.
-                    Box(Modifier.frosted(haze, CircleShape, sheet = true).padding(4.dp)) {
+                    Box(Modifier.frosted(haze, CircleShape, sheet = true, blur = false).padding(4.dp)) {
                         FilledIconButton({ stop = true }, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)) {
                             Icon(NodIcons.Stop, "Stop this task")
