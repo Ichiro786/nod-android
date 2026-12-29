@@ -1,7 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,6 +29,11 @@ internal fun AppMark(slug: String, fallback: String, accent: Boolean = false, ch
         "telegram" -> R.drawable.app_telegram
         "whatsapp" -> R.drawable.app_whatsapp
         else -> null
+    }
+    if (slug == "phone") {
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Phone, null, Modifier.size(40.dp).padding(4.dp),
+            tint = MaterialTheme.colorScheme.onSurface)
+        return
     }
     if (icon == null) ConnectionMark(fallback, channel, accent)
     else Image(painterResource(icon), null, Modifier.size(40.dp),

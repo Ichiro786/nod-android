@@ -33,7 +33,7 @@ internal fun MemoryScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
     segment: TrustSegment, choose: ((TrustSegment) -> Unit)?, openSkills: () -> Unit, openActivity: () -> Unit,
 ) {
-    val read = workRead(trust, online) { trust.memory() }
+    val read = workRead(trust, online, keep = "memory") { trust.memory() }
     val action = rememberWorkAction()
     var query by remember { mutableStateOf("") }
     var area by remember { mutableStateOf<String?>(null) }
@@ -54,13 +54,15 @@ internal fun MemoryScreen(
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         trustHeading(segment, choose)
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Tell it once.", style = MaterialTheme.typography.headlineMedium)
                     Text("Your Nods share these notes. Each keeps its own work notes and files. Edit or forget a shared note here.", color = colors.onSurfaceVariant)
                 }
-                Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()))
+                Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()), contentAlignment = Alignment.Center) {
+                    Icon(io.github.ichiro786.nodandroid.ui.components.NodIcons.Memory, null, tint = colors.onSecondaryContainer)
+                }
             }
         }
         item { TrustReadStatus(read, "Memory is unavailable. Check the server’s Memory settings and try again.") }
@@ -93,11 +95,11 @@ internal fun MemoryScreen(
                         note.sources.isNotEmpty() -> "From your message"
                         else -> memoryStages[note.status] ?: "Memory note"
                     }
-                    TrustCard(note.text, "$source · ${local(note.updated)}",
+                    TrustCard(note.text, "$source · ${moment(note.updated)}",
                         Icons.Default.Edit, "Edit note", groupShape(index, active.size)) { editing = note }
                 }
                 itemsIndexed(inactive, key = { _, item -> "${item.path}/${item.archived}" }) { index, note ->
-                    TrustCard(note.text, "Let go · ${local(note.archived)}", Icons.Default.Info, "Review note", groupShape(index, inactive.size)) { archived = note }
+                    TrustCard(note.text, "Let go · ${moment(note.archived)}", Icons.Default.Info, "Review note", groupShape(index, inactive.size)) { archived = note }
                 }
             }
             item {
@@ -127,7 +129,7 @@ internal fun MemoryScreen(
         }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                SettingsRow("Skills", "Learned procedures and skills you added", Icons.Default.Info, openSkills)
+                SettingsRow("Skills", "Learned procedures and skills you added", io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark, openSkills)
             }
         }
         usageLink(openActivity)

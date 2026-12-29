@@ -66,7 +66,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val action = rememberWorkAction()
     var refresh by remember { mutableIntStateOf(0) }
-    val status = workRead(library, refresh) { library.channelSettings() }
+    val status = workRead(library, refresh, keep = "channels") { library.channelSettings() }
     val summary = status.value?.channels?.find { it.provider == provider }
     var edit by rememberSaveable { mutableStateOf(false) }
     var unlink by rememberSaveable { mutableStateOf(false) }

@@ -35,7 +35,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** From the content clearance down to the pill: a 56dp button centred on it. */
-private val FabBesideNav = 15.dp - io.github.ichiro786.nodandroid.ui.navClearance(true)
+private val FabRise = io.github.ichiro786.nodandroid.ui.navClearance(true) - 15.dp
 
 internal enum class TaskSegment { Today, All, Scheduled }
 
@@ -79,7 +79,8 @@ internal fun TasksScreen(
     val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val beside = width in 408.dp..640.dp
     val end = if (beside) 12.dp else padding.calculateEndPadding(LocalLayoutDirection.current)
-    val bottom = padding.calculateBottomPadding() + if (beside) FabBesideNav else 16.dp
+    // While the screen leaves, the pill's clearance is already gone, so this can't go below the edge.
+    val bottom = if (beside) (padding.calculateBottomPadding() - FabRise).coerceAtLeast(0.dp) else padding.calculateBottomPadding() + 16.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         WorkRefresh(home.refreshing, repository::refreshManually, padding, Modifier.fillMaxSize().hazeSource(haze)) {
@@ -94,8 +95,8 @@ internal fun TasksScreen(
                         }
                     }
                 }
-                item { NodSegments(TaskSegment.entries.map { it.name }, segment.ordinal) { segment = TaskSegment.entries[it] } }
-                if (searching) item { WorkField(query, { query = it }, if (scheduled) "Search schedules" else "Search tasks") }
+                item { Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { NodSegments(TaskSegment.entries.map { it.name }, segment.ordinal) { segment = TaskSegment.entries[it] } } }
+                if (searching) item { Box(Modifier.padding(bottom = 12.dp)) { TrustSearch(query, { query = it }, if (scheduled) "Search schedules" else "Search tasks") } }
                 if (stale && updated != null) item {
                     Caption("Last updated · ${local(java.time.Instant.ofEpochMilli(updated).toString())}")
                 }

@@ -80,7 +80,7 @@ internal fun ChatPanel(
                         shape = groupShape(index, home.bots.size + 1),
                     ) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ChatMark(entry.name.take(1))
+                            io.github.ichiro786.nodandroid.ui.components.BotAvatar(id, entry.name.take(1), 40.dp)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(entry.name, style = MaterialTheme.typography.titleMedium)
                                 val summary = when (entry.status) {

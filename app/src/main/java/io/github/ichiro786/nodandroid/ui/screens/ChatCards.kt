@@ -39,10 +39,11 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChatMark(label: String = "") {
+    if (label.isBlank()) return io.github.ichiro786.nodandroid.ui.components.NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle, Modifier.size(32.dp), animated = false)
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(if (label.isBlank()) 32.dp else 40.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+    Box(Modifier.size(40.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
         contentAlignment = Alignment.Center) {
-        if (label.isNotBlank()) Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
+        Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }
 }
 

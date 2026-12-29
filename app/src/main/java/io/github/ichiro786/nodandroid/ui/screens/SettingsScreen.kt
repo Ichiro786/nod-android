@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -97,13 +98,13 @@ internal fun SettingsScreen(
     val colors = MaterialTheme.colorScheme
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     // Live summaries. Each row falls back to a plain description while loading, offline or on error.
-    val phone = workRead(companion, home.online) { companion.preferences() }
-    val speech = workRead(companion, home.online) { companion.speech() }
-    val memory = workRead(trust, home.online) { trust.memory() }
-    val vault = workRead(trust, home.online) { trust.vault() }
-    val rules = workRead(trust, home.online) { trust.preferences() }
-    val spend = workRead(work, home.online) { work.trust() }
-    val apps = workRead(library, home.online) { library.apps() }
+    val phone = workRead(companion, home.online, keep = "phonePreferences") { companion.preferences() }
+    val speech = workRead(companion, home.online, keep = "speech") { companion.speech() }
+    val memory = workRead(trust, home.online, keep = "memory") { trust.memory() }
+    val vault = workRead(trust, home.online, keep = "vault") { trust.vault() }
+    val rules = workRead(trust, home.online, keep = "rules") { trust.preferences() }
+    val spend = workRead(work, home.online, keep = "trust") { work.trust() }
+    val apps = workRead(library, home.online, keep = "apps") { library.apps() }
 
     LazyColumn(
         state = list,
@@ -134,22 +135,22 @@ internal fun SettingsScreen(
                         }
                     }
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
-                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", Icons.Outlined.Star, onOpenModels)
+                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", NodIcons.Spark, onOpenModels)
                         SettingsDivider()
                         SettingsRow("Apps and channels", apps.value?.let(::appsSummary) ?: "Accounts, Telegram and WhatsApp",
-                            Icons.Outlined.Share, onOpenApps)
+                            NodIcons.Apps, onOpenApps)
                         SettingsDivider()
-                        SettingsRow("Artifacts", "Browse files Nod created", Icons.Outlined.Info, onOpenArtifacts)
+                        SettingsRow("Artifacts", "Browse files Nod created", NodIcons.Document, onOpenArtifacts)
                         SettingsDivider()
                         SettingsRow("Spending", spend.value?.let(::spendSummary) ?: "Model spending and limits",
-                            Icons.Outlined.ShoppingCart, onOpenSpending)
+                            NodIcons.Wallet, onOpenSpending)
                     }
                     SettingsBlock.Trust -> SettingsGroup("Trust") {
                         SettingsRow("Approval rules", rules.value?.let { rulesSummary(it.rules) } ?: "When Nod asks before acting",
                             Icons.Outlined.CheckCircle) { onOpenTrust(TrustSegment.Rules) }
                         SettingsDivider()
                         SettingsRow("Memory", memory.value?.let(::memorySummary) ?: "What Nod remembers about you",
-                            Icons.Outlined.Create) { onOpenTrust(TrustSegment.Memory) }
+                            NodIcons.Memory) { onOpenTrust(TrustSegment.Memory) }
                         SettingsDivider()
                         SettingsRow("Vault", vault.value?.let(::vaultSummary) ?: "Saved logins and cards",
                             Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
@@ -158,8 +159,8 @@ internal fun SettingsScreen(
                         SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
                             Icons.Outlined.Notifications, onOpenNotifications)
                         SettingsDivider()
-                        SettingsRow("Quiet hours", phone.value?.let(::quietSummary) ?: "Delay proactive check-ins",
-                            Icons.Outlined.DateRange, { quietHours = true }.takeIf { phone.value != null && home.online })
+                        SettingsRow("Quiet hours", (phone.value?.let(::quietSummary) ?: "Delay proactive check-ins").orOffline(home.online),
+                            NodIcons.Clock, { quietHours = true }.takeIf { phone.value != null && home.online })
                         SettingsDivider()
                         SwitchRow(
                             "Dynamic color",
@@ -167,7 +168,7 @@ internal fun SettingsScreen(
                             dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable, Icons.Outlined.Face,
                         )
                         SettingsDivider()
-                        SettingsRow("Theme", appearance.themeMode.name, Icons.Outlined.Refresh) { choosingTheme = true }
+                        SettingsRow("Theme", appearance.themeMode.name, NodIcons.Moon) { choosingTheme = true }
                         SettingsDivider()
                         SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
                     }
@@ -178,7 +179,7 @@ internal fun SettingsScreen(
                     SettingsBlock.General -> GeneralPreferences(companion, home.online, phone)
                     SettingsBlock.Voice -> SettingsGroup(null) {
                         SettingsRow("Voice & audio", speech.value?.let(::voiceSummary) ?: "Voice messages and spoken replies",
-                            Icons.Outlined.PlayArrow, onOpenVoice)
+                            NodIcons.Speak, onOpenVoice)
                     }
                     SettingsBlock.Skills -> SettingsGroup(null) {
                         SettingsRow("Skills", memory.value?.let(::skillsSummary) ?: "Learned and added skills",
@@ -263,7 +264,10 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     }
 }
 
-/** A row that opens something when [onClick] is set (chevron, ripple), otherwise a visibly static row. */
+/** Says why a row can't be changed right now, instead of only dropping its arrow. */
+internal fun String.orOffline(online: Boolean) = if (online) this else "$this · change it when Nod is connected"
+
+/** A row that opens something when [onClick] is set (chevron, ripple). Without it the row is information, so it reads at full strength. */
 @Composable
 internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) =
     SettingsRowLayout(title, detail, icon, onClick, danger = false)
@@ -282,13 +286,11 @@ private fun SettingsRowLayout(
         ) {
             Icon(icon, null, Modifier.size(22.dp), tint = when {
                 danger -> colors.error
-                static -> colors.outline
                 else -> colors.onSurfaceVariant
             })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = when {
                     danger -> colors.error
-                    static -> colors.onSurfaceVariant
                     else -> colors.onSurface
                 })
                 if (detail.isNotBlank()) {

@@ -2,6 +2,9 @@
 
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -292,12 +295,13 @@ private fun ModelOverview(
         "Schedules and preparation", when (snapshot.scheduleRoute) {
             JsonPrimitive("light") -> "Light model · ${snapshot.describe(snapshot.light) ?: "follows chat if unavailable"}"
             else -> snapshot.describe(snapshot.scheduledSelection) ?: "Same as chat"
-        }, Icons.Default.Settings, enabled,
+        }, NodIcons.Clock, enabled,
     ) { pick(ModelTarget.Schedule) }
 
     ModelHeading("Backups")
     snapshot.backups.forEachIndexed { index, backup ->
-        ModelRow("Backup ${index + 1}", snapshot.describe(backup).orEmpty(), Icons.Default.Settings, enabled) {
+        ModelRow("Backup ${index + 1}", snapshot.describe(backup).orEmpty(), NodIcons.Spark, enabled,
+            provider = snapshot.connections.find { it.id == backup.connectionId }?.provider) {
             pick(ModelTarget.Backup(index))
         }
     }
@@ -664,13 +668,13 @@ internal fun ModelPicker(
         if (target == ModelTarget.Schedule) {
             item {
                 ModelRow("Same as chat", snapshot.describe(snapshot.selection).orEmpty(),
-                    if (snapshot.scheduleRoute in listOf(null, JsonNull)) Icons.Default.Check else Icons.Default.Settings, enabled) {
+                    NodIcons.Spark, enabled, current = snapshot.scheduleRoute in listOf(null, JsonNull)) {
                     onDefault(false)
                 }
             }
             if (snapshot.light != null) item {
                 ModelRow("Use the light model", snapshot.describe(snapshot.light).orEmpty(),
-                    if (snapshot.scheduleRoute == JsonPrimitive("light")) Icons.Default.Check else Icons.Default.Settings, enabled) {
+                    NodIcons.Spark, enabled, current = snapshot.scheduleRoute == JsonPrimitive("light")) {
                     onDefault(true)
                 }
             }
@@ -687,13 +691,20 @@ internal fun ModelPicker(
                 val active = selected?.connectionId == connection.id && selected?.modelId == model.id
                 if (active) {
                     ModelCard(highlight = true) {
-                        ModelHeading(model.name)
                         val key = "${connection.id}/${model.id}"
-                        FilterChip(key in favourites, {
-                            favourites = if (key in favourites) favourites - key else favourites + key
-                            prefs.edit().putStringSet("ids", favourites).apply()
-                        }, { Text(if (key in favourites) "Favourite" else "Add to favourites") })
-                        ModelHint(model.id)
+                        val favourite = key in favourites
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            providerLogo(connection.provider)?.let { Icon(androidx.compose.ui.res.painterResource(it), null, Modifier.size(28.dp)) }
+                            Column(Modifier.weight(1f)) {
+                                ModelHeading(model.name)
+                                ModelHint(model.id)
+                            }
+                            IconToggleButton(favourite, {
+                                favourites = if (favourite) favourites - key else favourites + key
+                                prefs.edit().putStringSet("ids", favourites).apply()
+                            }) { Icon(if (favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                if (favourite) "Remove from favourites" else "Add to favourites") }
+                        }
                         model.textModelName?.let { ModelHint("Uses $it for text work") }
                         priceLabel(connection, model)?.let { Text(it, style = NodMono) }
                         EffortControl(model.efforts, selected?.effort, enabled) { effort ->
@@ -705,9 +716,10 @@ internal fun ModelPicker(
                         }
                     }
                 } else {
-                    ModelRow(model.name, priceLabel(connection, model) ?: model.id,
-                        if (saved?.modelId == model.id && saved.connectionId == connection.id) Icons.Default.Check else Icons.Default.Settings,
-                        enabled) { selected = ModelSelection(connection.id, model.id, model.defaultEffort) }
+                    ModelRow(model.name, listOfNotNull("Favourite".takeIf { "${connection.id}/${model.id}" in favourites },
+                        priceLabel(connection, model) ?: model.id).joinToString(" · "),
+                        NodIcons.Spark, enabled, provider = connection.provider,
+                        current = saved?.modelId == model.id && saved.connectionId == connection.id) { selected = ModelSelection(connection.id, model.id, model.defaultEffort) }
                 }
             }
         }

@@ -77,7 +77,7 @@ internal fun TrustHeading(title: String) {
 internal fun LazyListScope.usageLink(openActivity: () -> Unit) {
     item {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            SettingsRow("Usage and limits", "Model spending and activity", Icons.Default.Info, openActivity)
+            SettingsRow("Usage and limits", "Model spending and activity", io.github.ichiro786.nodandroid.ui.components.NodIcons.Wallet, openActivity)
         }
     }
 }
@@ -118,8 +118,8 @@ private fun VaultScreen(
     home: Home, trust: TrustRepository, work: WorkRepository, padding: PaddingValues,
     choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
 ) {
-    val status = workRead(trust, home.refreshCount) { trust.vault() }
-    val activity = workRead(work, home.refreshCount) { work.vault() }
+    val status = workRead(trust, home.refreshCount, keep = "vault") { trust.vault() }
+    val activity = workRead(work, home.refreshCount, keep = "vaultActivity") { work.vault() }
     var older by remember(activity.value) { mutableStateOf<List<VaultUse>>(emptyList()) }
     var next by remember(activity.value) { mutableStateOf(activity.value?.next) }
     val action = rememberWorkAction()
@@ -149,7 +149,7 @@ private fun VaultScreen(
             val cards = entries.filter { it.kind == "card" }
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${logins.size} logins · ${cards.size} cards", Modifier.weight(1f))
+                    Text(vaultSummary(entries), Modifier.weight(1f))
                     VaultActions(trust, home.online) { status.retry++ }
                 }
             }
@@ -164,7 +164,7 @@ private fun VaultScreen(
                             else -> entry.origin.orEmpty().ifBlank { "Saved login" }
                         }
                         SettingsRow(entry.displayTitle, detail,
-                            if (entry.kind == "card") Icons.Default.AccountBox else Icons.Default.Lock)
+                            if (entry.kind == "card") io.github.ichiro786.nodandroid.ui.components.NodIcons.Wallet else Icons.Default.Lock)
                     }
                 }
             }
@@ -197,7 +197,7 @@ private fun RulesScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
     choose: ((TrustSegment) -> Unit)?, openActivity: () -> Unit,
 ) {
-    val read = workRead(trust, online) { trust.preferences() }
+    val read = workRead(trust, online, keep = "rules") { trust.preferences() }
     val action = rememberWorkAction()
     var edited by remember { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,

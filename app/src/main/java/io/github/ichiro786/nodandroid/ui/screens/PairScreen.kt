@@ -217,8 +217,8 @@ internal fun PairScreen(home: Home, repository: NodRepository) {
                             onClick = ::scan, enabled = enabled,
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.extraLarge,
-                            color = Color(0xFF282024),
-                            contentColor = Color(0xFFEFDFE2),
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                         ) {
                             Column(
                                 Modifier.padding(18.dp),
@@ -362,13 +362,15 @@ private fun WelcomeBenefit(icon: ImageVector, text: String, container: Color, in
 
 @Composable
 private fun ScanViewfinder() {
+    val frame = MaterialTheme.colorScheme.inversePrimary
+    val dots = MaterialTheme.colorScheme.inverseOnSurface
     Canvas(Modifier.size(124.dp)) {
         val square = 36.dp.toPx()
         val radius = CornerRadius(11.dp.toPx())
         val edge = 3.dp.toPx()
         val far = size.width - square - edge
         for (x in listOf(edge, far)) for (y in listOf(edge, far)) {
-            drawRoundRect(Color(0xFFB75B78), Offset(x, y), Size(square, square), radius, style = Stroke(edge))
+            drawRoundRect(frame, Offset(x, y), Size(square, square), radius, style = Stroke(edge))
         }
         val cell = 5.dp.toPx()
         for (y in 0..4) for (x in 0..4) {
@@ -378,7 +380,7 @@ private fun ScanViewfinder() {
                 3 -> x in listOf(0, 1, 3)
                 else -> x != 2
             }
-            if (filled) drawRect(Color(0xFFEFDFE2), Offset(center.x + (x - 2.5f) * cell, center.y + (y - 2.5f) * cell), Size(cell * .82f, cell * .82f))
+            if (filled) drawRect(dots, Offset(center.x + (x - 2.5f) * cell, center.y + (y - 2.5f) * cell), Size(cell * .82f, cell * .82f))
         }
     }
 }

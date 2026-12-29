@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -45,10 +46,11 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
                 SettingsRow("Microphone", if (settings.transcription) "Tap the microphone in Chat to record."
                     else "Nod needs a transcription provider for voice messages.", Icons.Default.Info)
                 val voice = settings.voices.find { it.id == settings.speechVoice }
-                SettingsRow("Voice", voice?.name ?: if (settings.speechVoice == null) "Automatic"
-                    else "Saved voice is unavailable", Icons.Default.Settings,
+                val named = voice?.name ?: if (settings.speechVoice == null) "Automatic" else "Saved voice is unavailable"
+                SettingsRow("Voice", if (settings.voices.isEmpty()) "$named · your voice provider lists no other voices" else named.orOffline(online),
+                    io.github.ichiro786.nodandroid.ui.components.NodIcons.Speak,
                     { editor = "Voice" }.takeIf { canEdit && settings.voices.isNotEmpty() })
-                SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", Icons.Default.Settings,
+                SettingsRow("Spoken replies", (replyModes[settings.speechReply] ?: "Automatic").orOffline(online), androidx.compose.material.icons.Icons.Outlined.PlayArrow,
                     { editor = "Spoken replies" }.takeIf { canEdit })
             }
             if (!settings.synthesis) {

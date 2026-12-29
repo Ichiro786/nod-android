@@ -32,9 +32,9 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
         if (saved == null && !read.error) WorkLoading()
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SettingsRow("Region", saved.locale ?: "Automatic", Icons.Default.Settings, { editor = "Region" }.takeIf { canEdit })
-            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, Icons.Default.Settings, { editor = "Clock" }.takeIf { canEdit })
-            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", Icons.Default.Settings,
+            SettingsRow("Region", (saved.locale ?: "Automatic").orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Globe, { editor = "Region" }.takeIf { canEdit })
+            SettingsRow("Clock", (clocks[saved.hourCycle] ?: saved.hourCycle).orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock, { editor = "Clock" }.takeIf { canEdit })
+            SettingsRow("Time zone", (saved.timeZone ?: "Automatic · UTC for quiet hours").orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Globe,
                 { editor = "Time zone" }.takeIf { canEdit })
         }
     }
@@ -155,7 +155,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
             SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", Icons.Default.Info) {
                 privacy = true
             }
-            SettingsRow("Local files and remove all data", "Computer only", Icons.Default.Lock)
+            SettingsRow("Local files and remove all data", "Only on the computer that runs Nod", Icons.Default.Lock)
         }
     }
     read.value?.let { account ->

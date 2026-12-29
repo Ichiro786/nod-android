@@ -34,9 +34,9 @@ internal fun AppsScreen(
     val context = LocalContext.current
     val action = rememberWorkAction()
     var refresh by remember { mutableIntStateOf(0) }
-    val apps = workRead(library, refresh) { library.apps() }
-    val catalog = workRead(library, Unit) { library.catalog() }
-    val channels = workRead(library, refresh) { library.channelSettings() }
+    val apps = workRead(library, refresh, keep = "apps") { library.apps() }
+    val catalog = workRead(library, Unit, keep = "catalog") { library.catalog() }
+    val channels = workRead(library, refresh, keep = "channels") { library.channelSettings() }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var connected by rememberSaveable { mutableStateOf(false) }
@@ -115,7 +115,7 @@ internal fun AppsScreen(
                 Text("Apps", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 NodSegments(listOf("All", "Connected"), if (connected) 1 else 0) { connected = it == 1 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { WorkField(query, { if (library.safeInput(it)) query = it.take(200) }, "Search apps") }
+                    Box(Modifier.weight(1f)) { TrustSearch(query, { if (library.safeInput(it)) query = it.take(200) }, "Search apps") }
                     OutlinedButton({ filters = true }) { Text(category ?: "Categories", maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 92.dp)) }
                 }
@@ -152,7 +152,7 @@ internal fun AppsScreen(
                         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                         TextButton({ category = name }) { Text("View all (${entries.size})") }
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(Modifier.bleed(16.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         railItems(entries, key = { it.service.slug }) { group ->
                             AppTile(group, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
                         }
@@ -167,7 +167,7 @@ internal fun AppsScreen(
                 Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() })
                 Text("One conversation everywhere. Questions go to wherever you wrote last.")
-                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "▯")
+                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "phone")
                 WorkError(if (channels.error) "Couldn’t load channel status." else null) { channels.retry++ }
                 for ((id, name, subtitle) in channelOptions) {
                     val status = channels.value?.channels?.find { it.provider == id }
@@ -298,9 +298,10 @@ private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifie
     }
     Surface(onClick = open, enabled = enabled, modifier = modifier,
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.heightIn(min = 116.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.height(148.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server")
-            Text(group.service.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(group.service.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
             StatusPill(label, warning = label == "Reconnect")
         }
     }

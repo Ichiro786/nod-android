@@ -60,7 +60,7 @@ internal fun ArtifactsScreen(
         delay(250)
         search = query.trim()
     }
-    val page = workRead(Triple(library, filters, refresh), Unit) { library.artifacts(search, type, artifactSorts[sort]) }
+    val page = workRead(Triple(library, filters, refresh), Unit, keep = "artifacts:$filters:$refresh") { library.artifacts(search, type, artifactSorts[sort]) }
     val paging = key(filters, refresh) { rememberWorkAction() }
     val action = rememberWorkAction()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -68,9 +68,9 @@ internal fun ArtifactsScreen(
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Artifacts", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-                WorkField(query, { if (library.safeInput(it)) query = it.take(200) }, "Search artifacts")
+                TrustSearch(query, { if (library.safeInput(it)) query = it.take(200) }, "Search artifacts")
                 NodSegments(listOf("Newest", "Oldest", "Title"), sort) { sort = it }
                 OutlinedButton({ filter = true }) { Text(type?.let { artifactTypes[it] } ?: "All file types") }
                 WorkError(if (page.error) "Couldn’t load artifacts." else null) { page.retry++ }
@@ -87,13 +87,12 @@ internal fun ArtifactsScreen(
                 shape = groupShape(index, page.value?.artifacts.orEmpty().size)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ConnectionMark(if (entry.type == "images") "▧" else "▤", accent = entry.type == "images")
+                    ArtifactMark(entry.type)
                     Column(Modifier.weight(1f)) {
                         Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${artifactTypes[entry.type] ?: "File"} · Version ${entry.version}", style = MaterialTheme.typography.labelMedium)
-                        Text(local(entry.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${artifactTypes[entry.type] ?: "File"} · Version ${entry.version} · ${moment(entry.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton({ delete = entry }) { Icon(Icons.Default.Delete, "Delete ${entry.title}") }
+                    IconButton({ delete = entry }) { Icon(Icons.Default.Delete, "Delete ${entry.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
