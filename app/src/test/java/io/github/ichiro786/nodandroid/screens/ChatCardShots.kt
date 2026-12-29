@@ -72,6 +72,6 @@ class ChatCardShots : ScreenRig() {
 
     @Test fun receipts() {
         host.overrides["trust"] = Fixtures.trust.replace(uuid(572), uuid(9)).replace(uuid(573), uuid(7))
-        launch(); await("On it. I’ll pull"); await("Claude Sonnet · ${'$'}0.12"); shot("cards-receipts")
+        launch(io.github.ichiro786.nodandroid.data.settings.Appearance(showMessageInfo = true)); await("On it. I’ll pull"); await("Claude Sonnet · ${'$'}0.12"); shot("cards-receipts")
     }
 }
