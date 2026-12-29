@@ -84,7 +84,8 @@ internal class WorkAction(private val scope: CoroutineScope) {
         private set
     var error by mutableStateOf<String?>(null)
 
-    fun perform(label: String, block: suspend () -> Unit) {
+    /** [explain] turns a failure into the exact blocker, when there is one. [label] covers the rest. */
+    fun perform(label: String, explain: (Exception) -> String? = { null }, block: suspend () -> Unit) {
         if (busy) return
         error = null
         busy = true
@@ -94,7 +95,7 @@ internal class WorkAction(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? HttpFailure)?.code) {
+                error = explain(e) ?: when ((e as? HttpFailure)?.code) {
                     409 -> "Nod’s state changed. Review the latest update and try again."
                     413 -> "This export is too large to share from the phone."
                     else -> label
@@ -224,6 +225,12 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkLoading() {
+    // Offline there is nothing to wait for: a bar that never ends would be a lie.
+    if (LocalConnection.current != Connection.Connected) {
+        Text("This lives on your computer. It loads when Nod is back.", Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     LinearWavyProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
 }
 

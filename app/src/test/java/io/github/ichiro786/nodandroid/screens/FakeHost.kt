@@ -28,6 +28,7 @@ internal class FakeHost : Interceptor {
     var activity = "[]"
     /** Paths answered with this status instead of a fixture. */
     val failing = mutableMapOf<String, Int>()
+    var failureText = "Unavailable"
     var overrides = mutableMapOf<String, String>()
 
     /** Paths that answer with a picture instead of JSON. */
@@ -46,7 +47,7 @@ internal class FakeHost : Interceptor {
         val failure = failing.entries.firstOrNull { path.matches(Regex(it.key)) }?.value
         // As the host does: a confirmed stop cancels the running turns before it answers.
         if (path == "thread/stop" && failure == null) turns = turns.replace("\"running\"", "\"cancelled\"")
-        val body = if (failure != null) """{"error":"Unavailable"}""" else overrides[path] ?: answer(path)
+        val body = if (failure != null) """{"error":"$failureText"}""" else overrides[path] ?: answer(path)
         return builder.code(failure ?: if (body == null) 404 else 200).message("Answer")
             .body((body ?: """{"error":"Not found"}""").toResponseBody("application/json".toMediaType())).build()
     }

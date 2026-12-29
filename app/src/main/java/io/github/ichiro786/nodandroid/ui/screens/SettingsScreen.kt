@@ -105,6 +105,8 @@ internal fun SettingsScreen(
     val rules = workRead(trust, home.online, keep = "rules") { trust.preferences() }
     val spend = workRead(work, home.online, keep = "trust") { work.trust() }
     val apps = workRead(library, home.online, keep = "apps") { library.apps() }
+    val account = workRead(companion, home.online, keep = "account") { companion.account() }
+    val owner = account.value?.user?.name?.trim()?.takeIf { it.isNotEmpty() }
 
     LazyColumn(
         state = list,
@@ -125,11 +127,12 @@ internal fun SettingsScreen(
                             Modifier.size(62.dp).background(colors.secondaryContainer, nodShape()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
+                            Text(owner?.take(1)?.uppercase() ?: serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
                                 color = colors.onSecondaryContainer)
                         }
                         Column(Modifier.weight(1f)) {
-                            Text("Nod", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                            Text(owner ?: "Nod", Modifier.semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.headlineSmall)
                             Text(pairedLine(home.origin, home.connection),
                                 color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
                         }
@@ -189,7 +192,7 @@ internal fun SettingsScreen(
                         SettingsRow("Computer use", "Apps, permissions, keep-out list and Chrome",
                             Icons.Outlined.AccountBox, { computer = true }.takeIf { api != null })
                     }
-                    SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
+                    SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online, account)
                     SettingsBlock.Server -> SettingsGroup("Server") {
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()

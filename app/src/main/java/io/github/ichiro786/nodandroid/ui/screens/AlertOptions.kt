@@ -43,8 +43,8 @@ internal fun AlertOptions(prompt: Boolean = false) {
     if (prompt && (dismissed || enabled || asked)) return
     Panel {
         Text(if (prompt) "Get notified when Nod needs you" else "Alerts on this phone", style = MaterialTheme.typography.titleMedium)
-        Text(if (PushConfig.available(context)) "Firebase configured · No host push registration" else "Push not registered", style = MaterialTheme.typography.labelLarge)
-        Text("Checks about every 15 minutes while online. Android may delay checks. Quiet hours apply.")
+        Text("This phone looks for anything waiting on you about every 15 minutes. Android may stretch that to save battery, and quiet hours apply. Nod can’t push to phones yet, so for the moment something happens, connect Telegram.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (failed) Text("Couldn’t schedule alerts. Try again.")
         if (!allowed && (asked || Build.VERSION.SDK_INT < 33)) {
             FilledTonalButton({

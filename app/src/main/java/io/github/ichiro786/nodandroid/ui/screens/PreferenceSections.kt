@@ -130,8 +130,7 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
 }
 
 @Composable
-internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean) {
-    val read = workRead(repository, online) { repository.account() }
+internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean, read: WorkRead<OwnerSession>) {
     val action = rememberWorkAction()
     var privacy by remember { mutableStateOf(false) }
     var theme by remember { mutableStateOf(false) }
@@ -163,7 +162,8 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
                 SettingsRow("Delete saved tool outputs", (outputRetention[days] ?: "After $days days").orOffline(online),
                     io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock, { retention = true }.takeIf { canEdit })
             }
-            SettingsRow("Local files and remove all data", "Only on the computer that runs Nod", Icons.Default.Lock)
+            Text("Local files and removing all data are managed on the computer that runs Nod.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
     read.value?.let { account ->

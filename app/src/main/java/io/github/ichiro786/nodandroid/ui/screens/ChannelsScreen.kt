@@ -169,7 +169,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                         Button({ launch(url, true) }, Modifier.fillMaxWidth()) { Text("Open Telegram") }
                     }
                     if (freshPairing == null || summary.allowedUserId != null) OutlinedButton({
-                        action.perform("Couldn’t create a Telegram pairing link.") {
+                        action.perform("Couldn’t create a Telegram pairing link.", ::connectBlocker) {
                             accept(library.channelAction(provider, "pairing"))
                         }
                     }, Modifier.fillMaxWidth(), enabled = !action.busy) {
@@ -199,7 +199,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                         if (link?.activeQr(now) == null) {
                             val pairingId = link?.pairingId
                             OutlinedButton({
-                                action.perform("Couldn’t restart WhatsApp linking.") {
+                                action.perform("Couldn’t restart WhatsApp linking.", ::connectBlocker) {
                                     if (pairingId != null) link = library.restartWhatsApp(pairingId)
                                     else {
                                         accept(library.channelAction(provider, "reconnect"))
@@ -220,7 +220,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                             PairingQr(url, "WhatsApp phone pairing QR code")
                             Button({ launch(url, true) }, Modifier.fillMaxWidth()) { Text("Open WhatsApp pairing message") }
                         } ?: OutlinedButton({
-                            action.perform("Couldn’t create a WhatsApp pairing message.") {
+                            action.perform("Couldn’t create a WhatsApp pairing message.", ::connectBlocker) {
                                 accept(library.channelAction(provider, "phone"))
                             }
                         }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Pair another phone") }
@@ -236,7 +236,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
                 }
             }
             OutlinedButton({
-                action.perform("Couldn’t reconnect $title.") {
+                action.perform("Couldn’t reconnect $title.", ::connectBlocker) {
                     accept(library.channelAction(provider, "reconnect"))
                     link = null
                 }

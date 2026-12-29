@@ -16,7 +16,8 @@ internal data class PhonePreferences(
     val notificationRule: String = "",
 )
 
-@Serializable internal data class OwnerSession(val settings: OwnerSettings, val capabilities: OwnerCapabilities = OwnerCapabilities())
+@Serializable internal data class OwnerSession(val settings: OwnerSettings, val capabilities: OwnerCapabilities = OwnerCapabilities(), val user: OwnerUser? = null)
+@Serializable internal data class OwnerUser(val name: String? = null)
 @Serializable internal data class OwnerSettings(val theme: String = "system", val usageData: Boolean, val traces: Boolean, val onboardingCompleted: Boolean = true,
     val toolOutputRetentionDays: Int? = null)
 @Serializable internal data class OwnerCapabilities(val traces: Boolean = false)

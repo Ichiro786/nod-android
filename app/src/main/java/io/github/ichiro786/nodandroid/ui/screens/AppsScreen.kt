@@ -86,7 +86,7 @@ internal fun AppsScreen(
     }
 
     fun connect(group: IntegrationGroup, account: NodIntegration? = null) {
-        action.perform("Couldn’t start sign-in. Check your server address and try again.") {
+        action.perform("Couldn’t start sign-in. Check your server address and try again.", ::connectBlocker) {
             val template = if (account == null) group.additionalAccountTemplate else null
             handleLaunch(library.connect(group.service.slug, account?.connectionId ?: template, template != null), group.service.name)
         }
@@ -330,7 +330,7 @@ private fun McpForm(library: LibraryRepository, close: () -> Unit, review: (Stri
         }
         WorkError(action.error)
         Button({
-            action.perform("Couldn’t prepare this MCP server. Check the name and public HTTPS address.") {
+            action.perform("Couldn’t prepare this MCP server. Check the name and public HTTPS address.", ::connectBlocker) {
                 val proposal = library.addMcp(name.trim(), endpoint.trim(), listOf("oauth", "bearer", "x-api-key")[auth], auth == 0 && clientId)
                 require(wireUuid.matches(proposal.id))
                 review(proposal.id)
@@ -382,7 +382,7 @@ private fun DiscoveryForm(
                 NodSegments(listOf("Sign in", "Use a token"), if (useToken) 1 else 0) { if (!action.busy) useToken = it == 1 }
                 if (useToken) ConnectionSecret(token, { token = it.take(8192) }, "Access token", !action.busy)
                 Button({
-                    action.perform("Couldn’t connect to this instance. Check the address and access.") {
+                    action.perform("Couldn’t connect to this instance. Check the address and access.", ::connectBlocker) {
                         val result = library.discoveryAction(id, "instance", buildJsonObject {
                             put("instanceUrl", address.trim())
                             put("returnTo", "window")
@@ -407,7 +407,7 @@ private fun DiscoveryForm(
                     WorkField(client, { client = it.take(500) }, "OAuth client ID", !action.busy)
                 }
                 Button({
-                    action.perform("Couldn’t start sign-in with this provider.") {
+                    action.perform("Couldn’t start sign-in with this provider.", ::connectBlocker) {
                         if (pending != null) return@perform launch(AppLaunch(url = pending))
                         launch(library.discoveryAction(id, "authorize", buildJsonObject {
                             put("returnTo", "window")
@@ -433,7 +433,7 @@ private fun DiscoveryForm(
                         discovery.credentialLabels[key] ?: key, !action.busy)
                 }
                 Button({
-                    action.perform("Couldn’t verify this connection. Check its credentials and try again.") {
+                    action.perform("Couldn’t verify this connection. Check its credentials and try again.", ::connectBlocker) {
                         library.discoveryAction(id, "complete", buildJsonObject {
                             put("accountName", account.trim())
                             if (fields.isEmpty()) put("token", token.trim())

@@ -233,6 +233,26 @@ internal fun Throwable.serverMessage(): String? {
     return if (message.startsWith(label, ignoreCase = true)) message else "$label: $message"
 }
 
+/**
+ * What stands between the owner and a connection, in the host's own words where it gave any: it writes its 4xx
+ * messages for people ("This sign-in changed. Use the newest window or try again."). Null when nothing specific is known.
+ */
+internal fun connectBlocker(e: Exception): String? {
+    val failure = e as? HttpFailure
+    return serverMessageFor(failure) ?: when (failure?.code) {
+        null -> if (e is IOException) "Can’t reach your computer. Nothing was connected." else null
+        404, 405 -> "The Nod on your computer can’t do this yet. Update Nod there, then try again."
+        429 -> "Too many tries in a row. Wait a minute, then try again."
+        501, 503 -> "This isn’t set up on your computer yet. Open Nod there, then Settings, Apps, to finish it."
+        in 502..504 -> "Can’t reach your computer. Nothing was connected."
+        in 500..599 -> "Nod couldn’t finish this on your computer. Its log there has the reason."
+        else -> null
+    }
+}
+
+/** 5xx texts are the host's generic apology, so only 4xx ones are worth repeating. */
+private fun serverMessageFor(failure: HttpFailure?) = failure?.takeIf { it.code in 400..499 }?.serverMessage()
+
 /** Secret-looking string values in a request body (keys, tokens, passwords) to scrub from error text. */
 internal fun secretValues(body: JsonObject?): List<String> = body?.entries.orEmpty().mapNotNull { (name, value) ->
     val lower = name.lowercase()
