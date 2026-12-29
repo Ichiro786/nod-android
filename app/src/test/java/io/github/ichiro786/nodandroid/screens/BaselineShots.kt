@@ -35,6 +35,6 @@ class BaselineShots : ScreenRig() {
         launch(); await("Parkside Dental has")
         rule.onNodeWithText("Parkside Dental has", substring = true, useUnmergedTree = true).performTouchInput { longClick() }
         shot("reactions")
-        rule.onNodeWithContentDescription("All emoji").performClick(); await("Hold an emoji"); shot("reaction-picker")
+        rule.onNodeWithContentDescription("All emoji").performClick(); await("Smileys"); shot("reaction-picker")
     }
 }

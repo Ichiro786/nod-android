@@ -135,7 +135,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
     var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
     var pinned by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
-    var selectedMessage by remember { mutableStateOf<String?>(null) }
     var speaking by remember(repository.remote, home.thread, home.botId, home.cleared) { mutableStateOf<ChatEntry?>(null) }
     var recent by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var highlight by remember { mutableStateOf<String?>(null) }
@@ -194,6 +193,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         reply = message.id
         focus.requestFocus()
         keyboard?.show()
+    }
+    fun resend(message: Message) {
+        if (message.text.clearsChat()) confirmClear = true
+        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty())
     }
     fun suggest(value: String) {
         if (!repository.safeInput(value)) return
@@ -335,9 +338,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val newer = unread != previous?.id && joins(previous, message)
                     val tint by animateColorAsState(if (highlight == message.id) colors.secondaryContainer
                         else Color.Transparent, label = "Original message")
-                    val opacity by animateFloatAsState(if (selectedMessage == null || selectedMessage == message.id)
-                        1f else .36f, label = "Dim other messages")
-                    Column(Modifier.fillMaxWidth().animateItem().graphicsLayer { alpha = opacity }
+                    Column(Modifier.fillMaxWidth().animateItem()
                         .padding(top = if (older) (if (message.role == "user") 4.dp else 8.dp) else 20.dp)
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
                         if (entry.streaming) {
@@ -384,28 +385,37 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         val canReply = message.answerChoices == null && !message.pending && message.id !in home.hidden &&
                             message.turnId !in home.verification && message.id !in home.failedSends
-                        val react: ((String) -> Unit)? = if (message.row == ChatRow.Reply && canReply &&
-                            home.canSend && !home.needsYou && "react:${message.id}" !in home.submitting) {
+                        val react: ((String) -> Unit)? = if (home.canReact(message) && "react:${message.id}" !in home.submitting) {
                             { emoji ->
-                                if (emoji != message.reaction) recent = ArrayList((listOf(emoji) + recent).take(64))
+                                if (emoji != home.ownReaction(message)) recent = ArrayList((listOf(emoji) + recent).take(64))
                                 repository.react(message, emoji)
                             }
                         } else null
+                        val groups = remember(message, home.reacting) { home.reactionGroups(message) }
                         @Composable fun Actions(content: @Composable () -> Unit) {
                             if (message.turnId in home.verification) {
                                 content()
                                 return
                             }
-                            MessageActions(message, selectedMessage == message.id, { active ->
-                                if (active) selectedMessage = message.id
-                                else if (selectedMessage == message.id) selectedMessage = null
-                            }, reply = if (canReply && textEnabled) ({ startReply(message) }) else null,
+                            val failed = if (message.id !in home.failedSends || message.id in home.submitting) null else FailedSend(
+                                retry = if (home.canSend) ({ resend(message) }) else null,
+                                edit = { repository.discard(message.id); suggest(message.text) },
+                                discard = { repository.discard(message.id) })
+                            MessageActions(message, groups, home.ownReaction(message),
+                                reply = if (canReply && textEnabled) ({ startReply(message) }) else null,
                                 pinned = pinned == message.id,
                                 pin = { pinned = if (pinned == message.id) null else message.id },
                                 unread = { unread = message.id },
                                 read = { read(entry) },
-                                recent = recent, react = react, content = content)
-                            ReactionPills(message, react)
+                                recent = recent, react = react, failed = failed, content = content)
+                            ReactionPills(message, groups, react)
+                            home.failures["react:${message.id}"]?.let {
+                                Row(Modifier.padding(start = ReplyGutter), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Reaction not saved", Modifier.weight(1f, fill = false), color = colors.error, style = MaterialTheme.typography.bodySmall)
+                                    if (react != null) TextButton({ repository.retryReaction(message) }) { Text("Retry") }
+                                    TextButton({ repository.undoReaction(message.id) }) { Text("Undo") }
+                                }
+                            }
                         }
                         if (message.row == ChatRow.Approval) quoteBlock()
                         when (message.row) {
@@ -433,11 +443,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                    FilledTonalButton({
-                                        if (message.text.clearsChat()) confirmClear = true
-                                        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty())
-                                    },
-                                        enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
+                                    FilledTonalButton({ resend(message) }, enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                                 }
@@ -500,7 +506,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         Text("Try again")
                                     }
                                 }
-                                ProgressOrError(home, "react:${message.id}")
                             }
                         }
                         val lastSent = message.role == "user" && entries.take(index).none { !it.streaming }

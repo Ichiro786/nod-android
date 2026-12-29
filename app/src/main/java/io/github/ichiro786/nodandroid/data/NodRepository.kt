@@ -69,6 +69,8 @@ internal data class Home(
     val failures: Map<String, String> = emptyMap(),
     val success: Int = 0,
     val failedSends: Set<String> = emptySet(),
+    /** Reactions being saved, by message: the emoji wanted, or empty to remove it. */
+    val reacting: Map<String, String> = emptyMap(),
     val pendingQuestions: Set<String>? = null,
     val phoneSetup: PhoneSetup = PhoneSetup.Done,
 ) {
@@ -542,7 +544,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
             activity = if (same) old.activity else emptyList(),
             answered = old.answered.filterKeys { id -> messages.any { it.id == id && it.pending } },
             recent = same && running.isNotEmpty() && old.recent, finished = ended || old.finished,
-        ).withActivity(s.activity)
+            reacting = if (same) old.reacting else emptyMap(),
+        ).withActivity(s.activity).settleReactions()
         if (ended) {
             doneJob?.cancel()
             doneJob = session.launch {
@@ -654,12 +657,44 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (remove && bot.id == data.botId) selectChat(null) else refresh()
     }
 
-    fun react(message: Message, emoji: String) {
-        if (!data.canSend || data.needsYou || message.botId != data.botId || message.role != "assistant" ||
-            message.computerOnly || message.pending || message.turnId in data.verification) return
-        post("react:${message.id}", "messages/${message.id}/reaction", buildJsonObject {
-            put("reaction", JsonPrimitive(emoji.takeUnless { it == message.reaction }))
-        })
+    /** Toggles the owner's [emoji] on [message]. It shows at once; a failure keeps it on screen to retry or undo. */
+    fun react(message: Message, emoji: String) =
+        saveReaction(message, emoji.takeUnless { it == data.ownReaction(message) }.orEmpty())
+
+    /** Sends a reaction that failed to save again. */
+    fun retryReaction(message: Message) { data.reacting[message.id]?.let { saveReaction(message, it) } }
+
+    private fun saveReaction(message: Message, wanted: String) {
+        val client = api ?: return
+        val id = "react:${message.id}"
+        if (!data.canReact(message) || id in data.submitting) return
+        val botId = data.botId
+        data = data.copy(reacting = data.reacting + (message.id to wanted), submitting = data.submitting + id, failures = data.failures - id)
+        session.launch {
+            val failure = try {
+                client.getResponse("messages/${message.id}/reaction", buildJsonObject { put("reaction", JsonPrimitive(wanted.ifEmpty { null })) })
+                null
+            } catch (e: Exception) {
+                ensureActive()
+                if (e is HttpFailure && e.code == 401) lost(e)
+                e.explanation()
+            }
+            fun settled(home: Home) = if (failure != null) home.copy(submitting = home.submitting - id, failures = home.failures + (id to failure))
+                else home.copy(submitting = home.submitting - id, reacting = home.reacting - message.id,
+                    messages = home.messages.map { if (it.id == message.id) it.reacted(wanted.ifEmpty { null }) else it })
+            if (data.botId != botId) { chats[botId]?.let { chats[botId] = settled(it) }; return@launch }
+            data = settled(data)
+            if (failure == null) refresh()
+        }
+    }
+
+    /** Puts the reaction back the way the server has it. */
+    fun undoReaction(id: String) { data = data.copy(reacting = data.reacting - id, failures = data.failures - "react:$id") }
+
+    /** Takes a message that never reached the server out of the chat. */
+    fun discard(id: String) {
+        if (id !in data.failedSends || id in data.submitting) return
+        data = data.copy(outgoing = data.outgoing.filterNot { it.id == id }, failedSends = data.failedSends - id, failures = data.failures - id)
     }
 
     suspend fun picture(id: String) = checkNotNull(api).picture(id)

@@ -46,7 +46,12 @@ import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
+import io.github.ichiro786.nodandroid.ui.components.LocalPopout
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
+import io.github.ichiro786.nodandroid.ui.components.PopoutLayer
+import io.github.ichiro786.nodandroid.ui.components.behindPopout
+import io.github.ichiro786.nodandroid.ui.components.rememberPopoutState
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.ichiro786.nodandroid.ui.components.SettingsHeader
 import io.github.ichiro786.nodandroid.ui.screens.*
 import kotlinx.coroutines.flow.map
@@ -233,8 +238,11 @@ internal fun NodApp(
         top = topSpace + if (home.error != null) bannerHeight else 0.dp,
         bottom = navClearance(pillNav), side = 16.dp))
 
-    CompositionLocalProvider(LocalConnection provides home.connection) {
+    val popout = rememberPopoutState()
+    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout) {
+    Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
+        modifier = Modifier.behindPopout(popout).then(if (popout.current == null) Modifier else Modifier.clearAndSetSemantics { }),
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen || (selected != null && !inSkills),
         drawerContent = {
@@ -445,6 +453,8 @@ internal fun NodApp(
             )
         }
     }
+    }
+    PopoutLayer(popout)
     }
     }
 }
