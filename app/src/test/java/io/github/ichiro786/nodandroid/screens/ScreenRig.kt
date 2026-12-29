@@ -36,12 +36,12 @@ abstract class ScreenRig {
     internal val host = FakeHost()
     internal val media = FakeMedia()
     internal lateinit var repository: NodRepository
+    internal val store by lazy { PairingStore(rule.activity) }
 
     @Before fun keystore() = TestKeystore.install()
     @After fun leave() { if (::repository.isInitialized) repository.visible(false) }
 
     internal fun launch(appearance: Appearance = Appearance(), dark: Boolean = false, paired: Boolean = true, setup: Boolean = false) {
-        val store = PairingStore(rule.activity)
         val pair = checkNotNull(Pairing.create("https://nod.example.com", "t".repeat(48)))
         runBlocking {
             // Tests in one process share the store: an unfinished setup must not follow into the next.

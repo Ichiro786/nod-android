@@ -69,6 +69,20 @@ The optional Android Firebase configuration is app/google-services.json for io.g
 - Message edit and delete are absent from the menu because the host has no route for them. A failed send can be retried, edited and sent again, or discarded, since it exists only on the phone.
 - Screens are checked with rendered phone-width images from fixtures (`app/src/test/.../screens`). No device or emulator was available. See `docs/screens`.
 
+## Android 0.13.0 (19)
+
+Checked against the v0.11.4 source and fixtures. Not tried against a live server.
+
+- The host sends no terminal event for a run, only `refresh`. The phone reads `/state` again on a growing interval while a run is live and settles on the turn’s own status. A run with no progress for its limit is shown as timed out, with Retry, Switch model and Stop. Stop calls `/thread/stop` and settles here even when the host can’t be told.
+- A failed reply is recognised by its `streamId` prefix, not by its prose. The raw text sits behind Details with tokens and keys removed. Model health is learned from those failures and from replies that worked.
+- Model spend is `/trust` `month.spentUsd` against `limit.monthlyUsd`. Without a `month` the screen says spend is unavailable. Costs per task come from `/usage/work`, which covers the last 30 days. A plan connection reports no price, and the screen says so.
+- The live view appears only when `/browser` names a browser whose title matches the task’s own request, because the host doesn’t say which task owns it.
+- Edit on an approval sends the owner’s wording as a reply. The host treats that as a no to the draft plus a new instruction, then asks again. Nothing is sent by the edit itself.
+- Payments stay status only. The host gives the amount, the card and the site, with no line items. It accepts only a security code, which this app never asks for or sends.
+- Messages written while the computer is away wait on the phone and go out in order on reconnect. One written for a chat that was cleared since asks first. A bot’s messages go out when its chat is next opened.
+- After a tunnel address changes, pairing to the new address keeps those messages if it is the same thread.
+- The host advertises nothing on the local network, so “Found on this Wi-Fi” from the concept can’t be built. Tasks can be stopped but not paused, because there is no pause route.
+
 ## Nod 0.11.2 to 0.11.4
 
 Compared from source, with no live host. The server adds and removes no routes between the tags.
@@ -92,6 +106,6 @@ Unknown codes are ignored or shown without a reason. `analyticsId` is not read.
 
 - Reviewed the 18-page concept and host tag 7b3dfd3. The app keeps the floating header, avatar poses, drawer and predictive navigation. This pass adjusts chat grouping, the composer, reply and reaction gestures, reasoning selection and shared segments. Main Tasks includes delegated work. Show in chat uses the host question, finish or starting message and its owning chat. A browser request still requires the exact live handoff.
 - A phone can defer model setup without completing account onboarding. Back leaves model sign-in resumable. App sign-in can pause locally. Explicit cancellation still contacts the host. Verify OAuth return, account switching, revocation and browser input with live accounts.
-- The host message contract has no individual edit/delete API, edited timestamp or read receipt. Sent reports delivery to the host. Clear chat requires confirmation and leaves earlier messages searchable. Message pins, unread markers and the outbox are local session state, so process death can lose unsent messages. The last timeline of each chat and the drawer’s pinned and recent chats are kept on the phone, encrypted with the pairing key, and cleared on unpair. No automatic external link previews are fetched because the contract has no trusted preview metadata and fetching would disclose browsing activity.
+- The host message contract has no individual edit/delete API, edited timestamp or read receipt. Sent reports delivery to the host. Clear chat requires confirmation and leaves earlier messages searchable. Message pins and unread markers are local session state. Messages the host hasn’t confirmed are kept on the phone, encrypted with the pairing key, and sent again under the same id. The last timeline of each chat and the drawer’s pinned and recent chats are kept on the phone, encrypted with the pairing key, and cleared on unpair. No automatic external link previews are fetched because the contract has no trusted preview metadata and fetching would disclose browsing activity.
 - Phone-only actions and limitations from phases 1–5 and [card limits](CARDS.md) still apply. The host does not provide a general form or per-bot MCP permission API. Payment entry, unsupported approvals and secret reveal stay on the computer. Browser control supports taps, scrolling and keyboard input. Remote clipboard transfer and dragging page elements remain outside the viewer.
 - Device verdict pending. No attached phone or emulator was available for screenshots, physical install-over, TalkBack, large fonts, reduced motion, gesture feel, keyboard resizing or predictive back. Recheck these in light, dark and AMOLED themes. Test two rapid sends, a dropped stream, a waiting card, task jumps, voice, sheets and biometric cancellation after pairing. No pixel match or live host sign-off is claimed.

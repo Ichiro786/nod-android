@@ -9,7 +9,8 @@ import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-internal val wire = Json { ignoreUnknownKeys = true }
+// A newer or older host may add fields, or send null where this app has a default. Neither may lose a whole screen.
+internal val wire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
 internal data class PairErrors(
     val address: String? = null,

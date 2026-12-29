@@ -196,10 +196,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val run = brief?.let { schedule -> schedule.lastRun ?: home.runs.find { it.scheduleId == schedule.id } }
     fun joins(newer: Message?, older: Message?): Boolean {
         fun eligible(m: Message) = m.id !in deliveries && m.turnId !in home.verification &&
-            m.id !in home.failedSends && m.id !in home.submitting && m.plainBubble()
+            m.id !in home.failedSends && m.id !in home.held && m.id !in home.submitting && m.plainBubble()
         return newer != null && older != null && eligible(newer) && eligible(older) && newer.joinsBubble(older)
     }
-    val textEnabled = home.canQueue && !mediaBusy
+    val textEnabled = (home.canQueue || home.canHold) && !mediaBusy
     val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
     fun read(entry: ChatEntry) {
         if (!canRead) {
@@ -272,7 +272,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             val waitingTasks = home.tasks.count { it.status == "needs_you" }
             // The floating toolbar: everything running and everything waiting, wherever it was started.
             val running = (if (home.working) maxOf(home.turns.size, 1) else 0) + home.tasks.count { it.status == "working" }
-            if (waiting + waitingTasks + running > 0) {
+            // Once the computer is gone these counts are only what was true before.
+            if (home.awake && waiting + waitingTasks + running > 0) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(Modifier.frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true).heightIn(min = 48.dp).padding(start = 8.dp, end = if (waiting + waitingTasks > 0) 4.dp else 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -432,8 +433,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 content()
                                 return
                             }
-                            val failed = if (message.id !in home.failedSends || message.id in home.submitting) null else FailedSend(
-                                retry = if (home.canSend) ({ resend(message) }) else null,
+                            val failed = if (message.id !in home.failedSends && message.id !in home.held || message.id in home.submitting) null else FailedSend(
+                                retry = if (home.canSend && message.id !in home.held) ({ resend(message) }) else null,
                                 edit = { repository.discard(message.id); suggest(message.text) },
                                 discard = { repository.discard(message.id) })
                             MessageActions(message, groups, home.ownReaction(message),
@@ -479,6 +480,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 if (message.id in home.failedSends) {
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
                                     FilledTonalButton({ resend(message) }, enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
+                                } else if (message.id in home.held) {
+                                    Text("Waiting for your computer", Modifier.align(Alignment.End).padding(top = 2.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                                 }
@@ -565,7 +568,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         val lastSent = message.role == "user" && entries.take(index).none { !it.streaming }
                         if (!newer && message.turnId !in home.verification && (lastSent || showsTime(message, previous)) &&
-                            message.id !in deliveries && message.approval == null && message.id !in home.failedSends && message.id !in home.submitting) {
+                            message.id !in deliveries && message.approval == null && message.id !in home.failedSends && message.id !in home.held && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
                                 val sent = lastSent && home.outgoing.none { it.id == message.id }

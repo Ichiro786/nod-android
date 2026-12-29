@@ -44,6 +44,7 @@ internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
 private val chatKey = stringPreferencesKey("chatCache")
+private val unsentKey = stringPreferencesKey("unsent")
 private val drawerKey = stringPreferencesKey("drawer")
 private val healthKey = stringPreferencesKey("modelHealth")
 private val encrypted = stringPreferencesKey("sealed")
@@ -86,6 +87,7 @@ internal class PairingStore(private val context: Context) {
             store.edit {
                 it.remove(summaryKey)
                 it.remove(chatKey)
+                it.remove(unsentKey)
                 it.remove(drawerKey)
                 it.remove(healthKey)
                 it.remove(signInKey)
@@ -121,6 +123,11 @@ internal class PairingStore(private val context: Context) {
     suspend fun chat(): ChatCache? = signIn(chatKey)?.let { wire.decodeFromString<ChatCache>(it) }
 
     suspend fun saveChat(chat: ChatCache) = saveSignIn(wire.encodeToString(ChatCache.serializer(), chat), chatKey)
+
+    suspend fun unsent(): List<Unsent> = signIn(unsentKey)?.let { wire.decodeFromString<List<Unsent>>(it) }.orEmpty()
+
+    suspend fun saveUnsent(messages: List<Unsent>) =
+        saveSignIn(wire.encodeToString(kotlinx.serialization.builtins.ListSerializer(Unsent.serializer()), messages), unsentKey)
 
     suspend fun drawer(): DrawerMemory? = signIn(drawerKey)?.let { wire.decodeFromString<DrawerMemory>(it) }
 

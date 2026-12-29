@@ -84,7 +84,7 @@ internal fun ChatComposer(
         }
     }
     val available = home.canSend && progress == null
-    val queue = home.canQueue && progress == null
+    val queue = (home.canQueue || home.canHold) && progress == null
     val colors = MaterialTheme.colorScheme
     SideEffect { busy(recorder != null || progress != null) }
     fun discard() {
@@ -241,9 +241,10 @@ internal fun ChatComposer(
         }
         // A greyed-out button says why.
         val blocked = when {
+            home.canHold && progress == null && recorder == null && draft.text.isNotBlank() -> "Sends once your computer is back."
             queue || progress != null || recorder != null || draft.text.isBlank() && files.isEmpty() -> null
             home.connection == Connection.Unauthorized -> "Pair this phone again to send."
-            !home.online -> "Sends once your computer is back. Your words are kept."
+            !home.online -> "Open this chat once while connected to write here. Your words are kept."
             else -> "Nod is still taking your last message."
         }
         ComposerLine(blocked, "Why Send is off") { Text(it, Modifier.padding(start = 12.dp, bottom = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
