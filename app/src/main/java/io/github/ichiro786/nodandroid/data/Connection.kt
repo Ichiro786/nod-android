@@ -45,6 +45,7 @@ private val Context.pairingStore by preferencesDataStore("pairing")
 internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
+private val chatKey = stringPreferencesKey("chatCache")
 private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
@@ -84,6 +85,7 @@ internal class PairingStore(private val context: Context) {
             val ciphertext = cipher.iv + cipher.doFinal((pair.origin + "\n" + pair.token).encodeToByteArray())
             store.edit {
                 it.remove(summaryKey)
+                it.remove(chatKey)
                 it.remove(signInKey)
                 it.remove(appSignInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -112,6 +114,11 @@ internal class PairingStore(private val context: Context) {
         val bytes = cipher.iv + cipher.doFinal(wire.encodeToString(WorkSummary.serializer(), summary).encodeToByteArray())
         store.edit { if (it[encrypted] == pairing) it[summaryKey] = Base64.encodeToString(bytes, Base64.NO_WRAP) }
     }
+
+    // Same envelope as every other saved value: Keystore AES-GCM, bound to this pairing.
+    suspend fun chat(): ChatCache? = signIn(chatKey)?.let { wire.decodeFromString<ChatCache>(it) }
+
+    suspend fun saveChat(chat: ChatCache) = saveSignIn(wire.encodeToString(ChatCache.serializer(), chat), chatKey)
 
     suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = withContext(Dispatchers.IO) {
         val pairing = store.data.first()[encrypted] ?: return@withContext

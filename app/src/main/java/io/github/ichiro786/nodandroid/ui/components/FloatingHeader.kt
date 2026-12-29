@@ -133,7 +133,7 @@ internal fun FloatingHeader(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clip(CircleShape)
-                    .background(colors.surfaceContainer.copy(alpha = .94f))
+                    .background(colors.surfaceContainer)
                     .then(if (named != null) Modifier.minimumInteractiveComponentSize()
                         .clickable(role = Role.Button, onClickLabel = "Switch chat", onClick = onChat) else Modifier)
                     .heightIn(min = 32.dp)

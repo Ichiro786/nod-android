@@ -84,7 +84,9 @@ internal data class Home(
     val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
         messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
         tasks.any { it.status == "needs_you" }
-    val state get() = pose(online, needsYou, (recent && working) || current.isNotEmpty() || streaming, working, finished)
+    // Reconnecting with this chat already on screen is quiet: Nod only sleeps once the server is known to be gone.
+    val awake get() = online || (connection == Connection.Checking && thread.isNotBlank())
+    val state get() = pose(awake, needsYou, (recent && working) || current.isNotEmpty() || streaming, working, finished)
     val step get() = current.firstOrNull()?.displayLabel
         ?: if (state == NodState.Thinking) "Thinking" else "Working"
     // Keep voice and destructive controls exclusive while plain messages queue.
@@ -151,6 +153,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var recentJob: Job? = null
     private var doneJob: Job? = null
     private val liveness = Liveness()
+    private var savedChat: ChatCache? = null
     private var graceJob: Job? = null
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
@@ -158,7 +161,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         scope.launch {
             try {
                 val saved = store.load()
-                switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done)
+                val chat = saved?.let { runCatching { store.chat() }.getOrNull() }
+                switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat)
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -248,7 +252,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
     }
 
-    private fun switch(next: NodApi?, setup: PhoneSetup) {
+    private fun switch(next: NodApi?, setup: PhoneSetup, chat: ChatCache? = null) {
+        savedChat = null
         session.cancel()
         chats.clear()
         liveness.reset()
@@ -266,6 +271,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         companion = next?.let(::CompanionRepository)
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
+            .let { fresh -> if (chat == null) fresh else fresh.restore(chat) }
         if (foreground) retry()
         if (setup == PhoneSetup.Model) models?.load()
     }
@@ -474,6 +480,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 }
                 if (data.listUpdated.isNotEmpty() && !data.pairing) {
                     runCatching { store.saveSummary(data.summary()) }
+                    ensureActive()
+                }
+                data.chatCache()?.takeIf { it != savedChat && !data.pairing }?.let { chat ->
+                    if (runCatching { store.saveChat(chat) }.isSuccess) savedChat = chat
                     ensureActive()
                 }
                 data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)

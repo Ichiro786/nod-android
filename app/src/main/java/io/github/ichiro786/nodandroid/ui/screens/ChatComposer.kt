@@ -297,7 +297,7 @@ internal fun ChatComposer(
                     clear()
                 }
             }, Modifier.size(60.dp), shape = RoundedCornerShape(corner),
-                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
+                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available || !home.online && home.awake else queue && (draft.text.isNotBlank() || attachment != null)) {
                 AnimatedContent(action, label = "Record, send or stop") { ComposerIcon(it) }
             }
         }

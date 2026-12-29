@@ -8,12 +8,12 @@ import io.github.ichiro786.nodandroid.ui.DockPadding
 import io.github.ichiro786.nodandroid.ui.bottomPadding
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -44,11 +44,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
-import com.mikepenz.markdown.m3.markdownColor
-import com.mikepenz.markdown.m3.markdownTypography
-import androidx.compose.ui.text.style.TextDecoration
-import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import io.github.ichiro786.nodandroid.data.*
 
 @Composable
@@ -120,8 +115,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val structure = home.streams
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
-    val offset = (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
+    val waitingRow = home.working && entries.firstOrNull()?.streaming != true
+    val offset = (if (waitingRow) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    // At the bottom, stay there as rows arrive. Reading history, the list keeps its place: rows are keyed.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to atBottom }.collect { (moving, bottom) -> if (moving || bottom) follow = bottom }
+    }
+    val newestRow = (if (waitingRow) "working" else "") + entries.firstOrNull()?.key
+    val lastRow = remember { arrayOf(newestRow) }
+    SideEffect {
+        if (lastRow[0] != newestRow) {
+            lastRow[0] = newestRow
+            if (follow && home.jump == null) list.requestScrollToItem(0)
+        }
+    }
     var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
     var latest by rememberSaveable(home.cleared) { mutableStateOf(messages.firstOrNull()?.id) }
     var pinned by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
@@ -241,7 +251,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 // Counts only this chat's own turn and items waiting in this conversation.
                 val running = if (home.working) maxOf(home.turns.size, 1) else 0
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(Modifier.background(colors.surfaceContainer.copy(alpha = .94f), MaterialTheme.shapes.extraLarge).padding(start = 8.dp, end = 4.dp),
+                    Row(Modifier.background(colors.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(start = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatMark()
@@ -293,6 +303,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, 12.dp) },
                 verticalArrangement = Arrangement.Bottom,
             ) {
+                if (waitingRow) item(key = "working") {
+                    WorkingRow(home, Modifier.animateItem().padding(top = 20.dp))
+                }
                 if (home.verification.isNotEmpty()) item(key = "payment-status") {
                     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val api = repository.remote
@@ -320,20 +333,20 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val older = unread != message.id && joins(message, entries.getOrNull(index + 1)?.message)
                     val previous = entries.getOrNull(index - 1)?.message
                     val newer = unread != previous?.id && joins(previous, message)
-                    val tint by animateColorAsState(if (highlight == message.id) colors.primaryContainer
+                    val tint by animateColorAsState(if (highlight == message.id) colors.secondaryContainer
                         else Color.Transparent, label = "Original message")
                     val opacity by animateFloatAsState(if (selectedMessage == null || selectedMessage == message.id)
                         1f else .36f, label = "Dim other messages")
                     Column(Modifier.fillMaxWidth().animateItem().graphicsLayer { alpha = opacity }
-                        .padding(top = if (older) 4.dp else 12.dp)
+                        .padding(top = if (older) (if (message.role == "user") 4.dp else 8.dp) else 20.dp)
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
                         if (entry.streaming) {
                             Bubble(available, streaming = true) {
-                                val rendered = streamText(repository, message).orEmpty()
-                                if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links)
+                                val rendered = flowingText(streamText(repository, message).orEmpty())
+                                if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links, streaming = true)
                             }
                             if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
-                                TextButton({ read(entry) }) { Text("Read live reply") }
+                                TextButton({ read(entry) }, Modifier.padding(start = ReplyGutter - 12.dp)) { Text("Read live reply") }
                             }
                             return@row
                         }
@@ -349,7 +362,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         if (date != null && date != entries.getOrNull(index + 1)?.message?.dateLabel()) {
                             Surface(Modifier.align(Alignment.CenterHorizontally), shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainer) {
-                                Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
+                                Text(date, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
                         }
                         val quote = remember(message, messages, home.bot?.name) {
@@ -430,7 +444,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             }
                             ChatRow.Reply -> {
                                 if (!older) message.speakerName?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, Modifier.padding(start = 36.dp), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                                    Text(it, Modifier.padding(start = ReplyGutter), color = colors.primary, style = MaterialTheme.typography.labelLarge)
                                 }
                                 val card = remember(message) { message.card() }
                                 val content: @Composable () -> Unit = {
@@ -489,12 +503,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 ProgressOrError(home, "react:${message.id}")
                             }
                         }
-                        if (!newer && message.turnId !in home.verification &&
+                        val lastSent = message.role == "user" && entries.take(index).none { !it.streaming }
+                        if (!newer && message.turnId !in home.verification && (lastSent || showsTime(message, previous)) &&
                             message.id !in deliveries && message.id !in home.failedSends && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
-                                Text(if (mine && home.outgoing.none { it.id == message.id }) "$time · Sent" else time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
-                                    .padding(start = if (mine) 0.dp else 36.dp),
+                                val sent = lastSent && home.outgoing.none { it.id == message.id }
+                                Text(if (sent) "$time · Sent" else time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
+                                    .padding(start = if (mine) 0.dp else ReplyGutter),
                                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             }
                         }
@@ -532,17 +548,21 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
             if (!atBottom || unreadIndex >= 0) {
-                Row(Modifier.align(Alignment.BottomEnd).padding(inner).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (unreadIndex >= 0) {
-                        FilledTonalButton({
-                            scope.launch { list.animateScrollToItem(offset + unreadIndex) }
-                        }) { Text("Jump to new") }
+                val count = unreadIndex + 1
+                Surface({
+                    scope.launch {
+                        if (count > 0) list.animateScrollToItem(offset + unreadIndex)
+                        else { list.animateScrollToItem(0); unread = null }
                     }
-                    FloatingActionButton({ scope.launch { list.animateScrollToItem(0); unread = null } }) {
-                        BadgedBox(badge = {
-                            if (unreadIndex >= 0) Badge { Text((unreadIndex + 1).toString()) }
-                        }) { Icon(Icons.Default.KeyboardArrowDown, "Latest messages") }
+                }, Modifier.align(Alignment.BottomEnd).padding(inner).padding(end = 12.dp, bottom = 8.dp).semantics {
+                    contentDescription = if (count > 0) "Jump to $count new" else "Latest messages"
+                }, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 2.dp,
+                    color = if (count > 0) colors.primary else colors.surfaceContainerHigh,
+                    contentColor = if (count > 0) colors.onPrimary else colors.onSurface) {
+                    Row(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                        if (count > 0) Text("$count new", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Default.KeyboardArrowDown, null)
                     }
                 }
             }
@@ -586,44 +606,6 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
                 Text(suggestion.title)
             } else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
                 Text(suggestion.title)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ReplyText(text: String, links: UriHandler) {
-    CompositionLocalProvider(LocalUriHandler provides links) {
-        if (text.all { it.isLetterOrDigit() || it in " ,.!?…" }) {
-            Text(text, style = MaterialTheme.typography.bodyLarge)
-        } else {
-            val c = MaterialTheme.colorScheme
-            val ink = LocalContentColor.current
-            val type = MaterialTheme.typography
-            val body = type.bodyLarge.copy(color = ink)
-            val code = NodMono.copy(color = c.onSurface)
-            val clipboard = LocalClipboardManager.current
-            val blocks = remember(text) { if ("```" in text || "~~~" in text) fencedCode(text) else emptyList() }
-            Column {
-                Markdown(
-                    content = text,
-                    colors = markdownColor(text = ink, codeBackground = c.surfaceContainerLowest,
-                        inlineCodeBackground = c.surfaceContainerHighest, dividerColor = c.outlineVariant,
-                        tableBackground = c.surfaceContainer),
-                    typography = markdownTypography(
-                        h1 = type.headlineSmall.copy(color = ink), h2 = type.titleLarge.copy(color = ink),
-                        h3 = type.titleMedium.copy(color = ink), h4 = type.titleMedium.copy(color = ink),
-                        h5 = type.titleSmall.copy(color = ink), h6 = type.titleSmall.copy(color = ink),
-                        text = body, paragraph = body, quote = body, list = body, bullet = body, ordered = body,
-                        table = body.copy(color = c.onSurface), code = code, inlineCode = code,
-                        link = body.copy(color = c.primary, textDecoration = TextDecoration.Underline),
-                    ),
-                )
-                blocks.forEachIndexed { index, block ->
-                    TextButton({ clipboard.setText(AnnotatedString(block)) }) {
-                        Text(if (blocks.size == 1) "Copy code" else "Copy code block ${index + 1}")
-                    }
-                }
             }
         }
     }
@@ -692,30 +674,35 @@ internal fun ProgressOrError(home: Home, id: String) {
     home.failures[id]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Nod's avatar and the space after it: replies, their times and their reactions all start here. */
+internal val ReplyGutter = 40.dp
+
+/**
+ * One message. Yours is a bubble on the right; Nod's is plain text beside its avatar, using the full width, the way the
+ * concept draws a personal chat rather than two rows of boxes.
+ */
 @Composable
 private fun Bubble(
     available: androidx.compose.ui.unit.Dp, older: Boolean = false, newer: Boolean = false,
     mine: Boolean = false, streaming: Boolean = false, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
-    val top by animateDpAsState(if (older) 4.dp else 20.dp, motion, label = "Older corner")
-    val bottom by animateDpAsState(if (newer) 4.dp else 8.dp, motion, label = "Newer corner")
-    val shape = if (mine) RoundedCornerShape(20.dp, top, bottom, 20.dp)
-        else RoundedCornerShape(top, 20.dp, 20.dp, bottom)
-    val cap = if (mine) minOf(320.dp, available * .8f) else minOf(520.dp, available - 36.dp)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        if (!mine) Box(Modifier.width(36.dp).clearAndSetSemantics { }) {
-            if (!newer) NodAvatar(if (streaming) NodState.Thinking else NodState.Idle, Modifier.size(28.dp), animated = streaming)
+    if (!mine) {
+        Row(Modifier.fillMaxWidth()) {
+            Box(Modifier.width(ReplyGutter).clearAndSetSemantics { }) {
+                if (!older) NodAvatar(if (streaming) NodState.Thinking else NodState.Idle, Modifier.size(30.dp), animated = streaming)
+            }
+            Column(Modifier.weight(1f).padding(top = if (older) 0.dp else 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
         }
-        Surface(Modifier.widthIn(max = cap.coerceAtLeast(0.dp)), shape = shape,
-            color = if (mine) colors.primary else colors.surfaceContainerLow,
-            contentColor = if (mine) colors.onPrimary else colors.onSurface,
-            border = if (!mine && colors.background == Color.Black)
-                androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
+        return
+    }
+    val motion = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    val top by animateDpAsState(if (older) 6.dp else 22.dp, motion, label = "Older corner")
+    val bottom by animateDpAsState(if (newer) 6.dp else 8.dp, motion, label = "Newer corner")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Surface(Modifier.widthIn(max = minOf(420.dp, available * .82f)), shape = RoundedCornerShape(22.dp, top, bottom, 22.dp),
+            color = colors.primary, contentColor = colors.onPrimary) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
         }
     }
 }

@@ -203,6 +203,14 @@ internal fun Message.joinsBubble(older: Message): Boolean {
     return start.toLocalDate() == end.toLocalDate() && !end.isBefore(start) && !end.isAfter(start.plusSeconds(120))
 }
 
+/** A time goes under a message only where the conversation pauses, so quick exchanges stay clean. */
+internal fun showsTime(message: Message, newer: Message?): Boolean {
+    if (newer == null) return true
+    val at = localTime(message.createdAt) ?: return false
+    val next = localTime(newer.createdAt) ?: return true
+    return next.isAfter(at.plusMinutes(10))
+}
+
 /**
  * A message's own time, shown on long-press: the time alone today, "Yesterday" and the time, otherwise the date
  * and the time. Null when the server sent no readable time (a reply still streaming).
