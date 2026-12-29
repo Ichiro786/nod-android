@@ -23,6 +23,13 @@ jobs:
           packages: 'platform-tools platforms;android-37.2 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew testDebugUnitTest
+      - name: Save phone-width fixture frames
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-screens-${{ github.run_number }}
+          path: app/build/outputs/screens/*.png
+          retention-days: 7
       - name: Build signed release
         id: release
         env:
