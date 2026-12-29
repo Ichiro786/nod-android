@@ -40,7 +40,7 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
             if (steps.size < 2) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide steps" else "Show steps") {
                 expanded = !expanded
             }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(ReplyGutter)) { NodAvatar(state, Modifier.size(30.dp)) }
+            Box(Modifier.width(40.dp)) { NodAvatar(state, Modifier.size(30.dp)) }
             Text(home.runLabel(elapsed), Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             elapsedLabel(elapsed)?.let {

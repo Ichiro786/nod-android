@@ -375,10 +375,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val tint by animateColorAsState(if (highlight == message.id) colors.secondaryContainer
                         else Color.Transparent, label = "Original message")
                     Column(Modifier.fillMaxWidth().animateItem()
-                        .padding(top = if (older) (if (message.role == "user") 4.dp else 8.dp) else 20.dp)
+                        .padding(top = if (older) 8.dp else 20.dp)
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
                         if (entry.streaming) {
-                            Bubble(available, streaming = true) {
+                            Bubble(available) {
                                 val rendered = flowingText(streamText(repository, message).orEmpty())
                                 if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links, streaming = true)
                             }
@@ -572,9 +572,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
                                 val sent = lastSent && home.outgoing.none { it.id == message.id }
-                                Text(if (sent) "$time · Sent" else time, Modifier.align(if (mine) Alignment.End else Alignment.Start)
-                                    .padding(start = if (mine) 0.dp else ReplyGutter),
-                                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Row(Modifier.align(if (mine) Alignment.End else Alignment.Start).padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (!mine && home.botId == null && message.speakerName.isNullOrBlank()) {
+                                        NodAvatar(NodState.Idle, Modifier.size(20.dp).clearAndSetSemantics { }, animated = false)
+                                    }
+                                    Text(if (sent) "$time · Sent" else time, style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant)
+                                }
                             }
                         }
                         val work = repository.work
@@ -746,35 +751,28 @@ internal fun ProgressOrError(home: Home, id: String) {
     home.failures[id]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
 
-/** Nod's avatar and the space after it: replies, their times and their reactions all start here. */
-internal val ReplyGutter = 40.dp
+/** Metadata lines align with the text, not with a permanent column of avatars. */
+internal val ReplyGutter = 16.dp
 
-/**
- * One message. Yours is a bubble on the right; Nod's is plain text beside its avatar, using the full width, the way the
- * concept draws a personal chat rather than two rows of boxes.
- */
+/** A shared surface keeps the same width, inset and corner springs from first token to saved reply. */
 @Composable
 private fun Bubble(
     available: androidx.compose.ui.unit.Dp, older: Boolean = false, newer: Boolean = false,
-    mine: Boolean = false, streaming: Boolean = false, body: @Composable () -> Unit,
+    mine: Boolean = false, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    if (!mine) {
-        Row(Modifier.fillMaxWidth()) {
-            Box(Modifier.width(ReplyGutter).clearAndSetSemantics { }) {
-                if (!older) NodAvatar(if (streaming) NodState.Thinking else NodState.Idle, Modifier.size(30.dp), animated = streaming)
-            }
-            Column(Modifier.weight(1f).padding(top = if (older) 0.dp else 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
-        }
-        return
-    }
     val motion = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
-    val top by animateDpAsState(if (older) 6.dp else 22.dp, motion, label = "Older corner")
-    val bottom by animateDpAsState(if (newer) 6.dp else 8.dp, motion, label = "Newer corner")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Surface(Modifier.widthIn(max = minOf(420.dp, available * .82f)), shape = RoundedCornerShape(22.dp, top, bottom, 22.dp),
-            color = colors.primary, contentColor = colors.onPrimary) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
+    val top by animateDpAsState(if (older) 8.dp else 24.dp, motion, label = "Older corner")
+    val bottom by animateDpAsState(if (newer) 8.dp else 24.dp, motion, label = "Newer corner")
+    val shape = if (mine) RoundedCornerShape(24.dp, top, bottom, 24.dp) else RoundedCornerShape(top, 24.dp, 24.dp, bottom)
+    val limit = if (mine) minOf(480.dp, available * .88f) else minOf(552.dp, available)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Surface(Modifier.widthIn(max = limit), shape = shape,
+            color = if (mine) colors.secondaryContainer else colors.surfaceContainerHigh,
+            contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                body()
+            }
         }
     }
 }

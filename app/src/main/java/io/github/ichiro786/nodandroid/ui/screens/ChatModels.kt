@@ -40,24 +40,28 @@ internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
         record?.okAt != null -> "working"
         else -> "not used yet"
     }
-    Surface({ open = true; models.load() }, Modifier.widthIn(max = 124.dp).semantics {
+    IconButton({ open = true; models.load() }, Modifier.size(48.dp).semantics {
         contentDescription = "Choose chat model"
         stateDescription = if (name == null) "None chosen" else "$name, $known"
-    }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // The dot is the same record the error card and Models read, so they can't disagree.
-            Box(Modifier.size(8.dp).background(when {
+    }) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark, null, Modifier.size(24.dp), tint = colors.onSurface)
+            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(when {
                 name == null || record?.broken == true -> colors.error
                 record?.okAt != null -> colors.tertiary
-                else -> colors.outlineVariant
+                else -> colors.outline
             }, CircleShape))
-            Text(name ?: "Model", maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         }
     }
     if (open) WorkSheet("Model and reasoning", { open = false }) {
         val state by models.state.collectAsState()
         val snapshot = state.snapshot
         if (snapshot != null) {
+            name?.let {
+                Text(it, style = MaterialTheme.typography.titleMedium)
+                Text(known.replaceFirstChar { c -> c.uppercase() }, Modifier.padding(bottom = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
             ModelPicker(snapshot, ModelTarget.Chat, Modifier.fillMaxWidth().fillMaxHeight(.8f),
                 state.error, !state.busy, { models.select(it) { open = false } }, {}, health = health, heading = false)
         } else if (state.busy) WorkLoading()

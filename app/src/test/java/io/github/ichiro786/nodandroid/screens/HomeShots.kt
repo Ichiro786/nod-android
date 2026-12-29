@@ -55,6 +55,14 @@ class HomeShots : ScreenRig() {
         launch(); activity(); down("Nothing needs your nod"); shot("activity-clear")
     }
 
+    @Test fun compactModelButtonKeepsTheNameInTheSheet() {
+        launch(); await("On it.")
+        rule.onNodeWithContentDescription("Choose chat model").assertHasClickAction().performClick()
+        await("Model and reasoning")
+        await("Claude Sonnet")
+        shot("chat-model-control")
+    }
+
     @Test fun drawerPinsAndSearches() {
         launch(); rule.onNodeWithContentDescription("Open menu").performClick(); settle()
         rule.onNodeWithText("Pinned").assertExists()
