@@ -340,7 +340,7 @@ private fun ConnectionDetails(
                 else -> ModelHint("Add a new connection with a valid key or address, then remove this connection if it is no longer needed.")
             }
         } else {
-            ModelPrimary(if (state.busy) "Updating…" else "Refresh models", !state.busy) {
+            ModelPrimary(if (state.busy) "Updating…" else "Reload models", !state.busy) {
                 repository.refresh(connection)
             }
         }

@@ -169,11 +169,12 @@ internal object Fixtures {
         artifact(82, "Harbor Health brief", "docs", "harbor.md", "text/markdown"), artifact(83, "Desk shortlist", "docs", "desks.md", "text/markdown"),
         artifact(84, "Clinic map", "images", "map.png", "image/png")).joinToString(",")}]}"""
 
-    private fun note(area: String, slug: String, text: String) =
-        """{"path":"$area/$slug","area":"$area","text":"$text","status":"stated","updated":"${ago(3000)}"}"""
+    private fun note(area: String, slug: String, text: String, status: String = "stated") =
+        """{"path":"$area/$slug","area":"$area","text":"$text","status":"$status","updated":"${ago(3000)}"}"""
     val memory = """{"saving":true,"sensitive":false,"notes":[${listOf(note("about", "calls", "No calls before 10 AM"),
         note("preferences", "aisle", "Prefers aisle seats on flights"), note("preferences", "slack", "Short Slack replies, no greeting"),
-        note("people", "dana", "Dana Ortiz runs pricing"), note("routines", "sweep", "Invoices get a Friday sweep")).joinToString(",")}],
+        note("people", "dana", "Dana Ortiz runs pricing"), note("routines", "sweep", "Invoices get a Friday sweep"),
+        note("routines", "gym", "Goes to the gym on Tuesday mornings", "tentative")).joinToString(",")}],
         "archive":[],"skills":[],"addedSkills":[],"skillArchive":[]}"""
     val vault = """[{"kind":"login","id":"v1","label":"parksidedental.com","origin":"https://parksidedental.com"},
         {"kind":"login","id":"v2","label":"Brightline billing portal","origin":"https://billing.example.com"},
@@ -181,7 +182,7 @@ internal object Fixtures {
     val vaultActivity = """{"entries":[{"id":"${uuid(71)}","at":"${ago(30)}","action":"sign_in","origin":"parksidedental.com","task":"Dentist","reason":"owner"}]}"""
     private fun entry(n: Int, title: String, usd: Double, minutes: Long) =
         """{"id":"${uuid(n)}","at":"${ago(minutes)}","title":"$title","source":"task","costUsd":$usd,"actions":[]}"""
-    val trust = """{"month":{"spentUsd":18.4,"forecastUsd":24.1},"limit":{"monthlyUsd":40},"taskUsd":5,
+    val trust = """{"month":{"spentUsd":18.4,"proactiveUsd":3.1,"forecastUsd":24.1},"limit":{"monthlyUsd":40},"taskUsd":5,
         "entries":[${listOf(entry(72, "Read Saturday times on 2 clinic sites", 0.12, 12), entry(73, "Read 3 emails in Gmail", 0.04, 25),
         entry(74, "Posted a reply in Slack #pricing", 0.02, 44), entry(75, "Desk lamp price watch ran", 0.01, 1500)).joinToString(",")}]}"""
 }

@@ -156,9 +156,13 @@ internal enum class ActivityFilter(val label: String) { All("All"), Apps("App ac
 )
 @Serializable internal data class SpendMonth(
     val spentUsd: Double, val forecastUsd: Double? = null, val planUsage: Boolean = false, val unpriced: Boolean = false,
+    /** Null before v0.11.4. That release dropped backgroundUsd, which counted differently. */
+    val proactiveUsd: Double? = null,
 )
 @Serializable internal data class SpendLimit(val monthlyUsd: Double, val reached: Boolean = false)
-@Serializable internal data class PreparationLimit(val monthlyUsd: Double, val spentUsd: Double = 0.0)
+@Serializable internal data class PreparationLimit(
+    val monthlyUsd: Double, val spentUsd: Double = 0.0, val reached: Boolean = false, val exhausted: Boolean = false,
+)
 @Serializable internal data class LedgerPage(val entries: List<LedgerEntry>, val next: LedgerCursor? = null)
 @Serializable internal data class LedgerEntry(
     val id: String, val at: String, val title: String, val source: String, val costUsd: Double? = null,

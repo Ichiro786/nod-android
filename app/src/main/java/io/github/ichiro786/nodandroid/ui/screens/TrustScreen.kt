@@ -66,7 +66,12 @@ internal fun LazyListScope.trustHeading(segment: TrustSegment, choose: ((TrustSe
         TrustHeading("Trust")
         subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    item { NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { choose(TrustSegment.entries[it]) } }
+    item {
+        // Memory packs its rows 2dp apart, so the segments bring their own breathing room.
+        Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+            NodSegments(TrustSegment.entries.map { it.name }, segment.ordinal) { choose(TrustSegment.entries[it]) }
+        }
+    }
 }
 
 @Composable

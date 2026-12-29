@@ -100,7 +100,7 @@ internal fun TaskDetailScreen(
                         if (usage.error) WorkError("Couldn’t load task cost.") { usage.retry++ }
                         if (cost == null && usage.value != null) Caption("No cost recorded in the last 30 days")
                     }
-                    val descriptions = listOfNotNull(task.question, task.now, task.result, task.doneWhen).filter(String::isNotBlank).distinct()
+                    val descriptions = listOfNotNull(task.headline, task.now, task.result, task.doneWhen).filter(String::isNotBlank).distinct()
                     if (descriptions.isNotEmpty() || task.waitingFor.isNotEmpty() || task.nextCheck != null) item {
                         Panel {
                             descriptions.forEach { Text(it) }

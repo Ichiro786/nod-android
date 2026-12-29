@@ -1,4 +1,7 @@
-# Host cards at v0.11.2
+# Host cards at v0.11.2, checked against v0.11.4
+
+Between the two tags `src/shared/presentation.ts` gains one optional field, `acted: true` on `schedule-run`. Android then
+adds a warning to check outside Nod before running the schedule again. The line numbers below are for v0.11.2.
 
 Reference commit `7b3dfd32981f823ae57a878031615524ed57421e`. The examples in
 `app/src/test/resources/presentations-v0.11.2.json` are synthetic, one for

@@ -189,6 +189,8 @@ private val channelTarget = Regex("""[#@]?[\w.-]+""")
     val cardQuestion: String? = null,
     val bodyCut: Boolean = false,
     val failure: String? = null,
+    val reason: String? = null,
+    val trustCheck: kotlinx.serialization.json.JsonElement? = null,
 ) {
     // app.ts strips the action ID and can override the title. Only mail and Slack
     // have reviewable destinations in action-presentation.ts approvalContent.
@@ -320,6 +322,7 @@ internal data class Streams(
     val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
     val messageId: String? = null, val questionMessageId: String? = null, val finishMessageId: String? = null,
     val delegation: Delegation? = null, val browserHandoff: Boolean = false,
+    val cancelReason: String? = null,
 ) {
     fun visibleIn(chat: String?) = botId == chat || (chat == null && delegation != null)
 
@@ -346,6 +349,7 @@ internal data class Streams(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
     val messageId: String? = null, val messageText: String? = null, val title: String = "",
     val id: String = "", val costUsd: Double? = null, val error: String? = null,
+    val modelFailed: Boolean = false, val delivery: RunDelivery? = null,
 )
 @Serializable internal data class Runs(val runs: List<Run>, val nextCursor: String? = null)
 

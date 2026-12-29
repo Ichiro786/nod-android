@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +43,7 @@ internal fun MemoryScreen(
     var editing by remember { mutableStateOf<MemoryNote?>(null) }
     var archived by remember { mutableStateOf<ArchivedNote?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var later by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val colors = MaterialTheme.colorScheme
     val resolver = LocalContext.current.contentResolver
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
@@ -67,6 +69,13 @@ internal fun MemoryScreen(
         }
         item { TrustReadStatus(read, "Memory is unavailable. Check the server’s Memory settings and try again.") }
         read.value?.let { view ->
+            val queue = view.toReview(later)
+            if (queue.isNotEmpty() && query.isBlank()) item(key = "review") {
+                val note = queue.first()
+                ReviewCard(note, queue.size, online && !action.busy, later = { later = later + note.path }, edit = { editing = note }) {
+                    action.perform("Couldn’t save this note.") { read.value = trust.editNote(note, note.text, note.expires, true) }
+                }
+            }
             item { TrustSearch(query, { query = it }, "Search ${view.notes.size} notes") }
             item {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,6 +208,29 @@ private fun MemorySwitch(label: String, checked: Boolean, enabled: Boolean, chan
         Text(label, Modifier.weight(1f))
         Switch(checked, change, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = label })
+    }
+}
+
+/** Notes Nod heard once and hasn't had confirmed, minus the ones put off for this visit. */
+internal fun MemoryView.toReview(later: Collection<String>) = notes.filter { it.status == "tentative" && it.path !in later }
+
+@Composable
+private fun ReviewCard(note: MemoryNote, count: Int, enabled: Boolean, later: () -> Unit, edit: () -> Unit, keep: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
+        color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Nod isn’t sure about this · " + if (count == 1) "1 to check" else "1 of $count to check",
+                style = MaterialTheme.typography.labelLarge)
+            Text(note.text, style = MaterialTheme.typography.titleMedium)
+            Text("You mentioned it once, ${moment(note.sources.firstNotNullOfOrNull { it.at } ?: note.updated)}. Is it right?",
+                style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(keep, enabled = enabled) { Text("Yes, keep it") }
+                TextButton(edit, enabled = enabled) { Text("Edit or forget", color = colors.onTertiaryContainer) }
+                TextButton(later) { Text("Later", color = colors.onTertiaryContainer) }
+            }
+        }
     }
 }
 

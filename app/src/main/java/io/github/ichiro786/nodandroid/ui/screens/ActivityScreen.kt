@@ -251,7 +251,7 @@ private fun LazyListScope.activityRails(home: Home, rails: ActivityRails) {
     if (tasks.isNotEmpty()) item(key = "tasks") {
         Rail("Tasks", tasks.take(RailCount), { it.id }, tasks.size, { rails.openTasks(TaskSegment.All) }) { task ->
             val spot = remember { GrowSpot() }
-            RailCard(task.title, task.result.ifBlank { task.now }, task.status.statusLabel(), Modifier.onPlaced(spot::place),
+            RailCard(task.title, task.headline, task.status.statusLabel(), Modifier.onPlaced(spot::place),
                 mark = { WorkShape(task.status) }) { rails.openTask(task.id, spot.origin()) }
         }
     }
@@ -274,6 +274,22 @@ private fun LazyListScope.activityRails(home: Home, rails: ActivityRails) {
 
 private data class ActivityRecord(val at: String, val key: String, val statement: LedgerEntry? = null, val use: VaultUse? = null)
 private fun instant(text: String) = runCatching { Instant.parse(text) }.getOrNull()
+
+/** What the month's figure covers, split and hedged the way the server reports it. */
+internal fun spendNotes(view: TrustView): List<String> {
+    val month = view.month
+    val proactive = month.proactiveUsd?.takeIf { it > 0 }
+    return listOfNotNull(
+        proactive?.let { "${dollars((month.spentUsd - it).coerceAtLeast(0.0))} your requests and schedules · ${dollars(it)} proactive work" },
+        when {
+            view.preparation?.exhausted == true -> "Proactive work is paused until next month."
+            view.preparation?.reached == true -> "Some proactive work is paused because it doesn’t fit what’s left this month."
+            else -> null
+        },
+        if (month.unpriced) "Doesn’t include usage Nod can’t price. Your provider may still charge for it."
+        else "Usage on your plan has no recorded API cost.".takeIf { month.planUsage },
+    )
+}
 
 @Composable
 private fun SpendCard(view: TrustView, enabled: Boolean, edit: () -> Unit) {
@@ -311,8 +327,7 @@ private fun SpendCard(view: TrustView, enabled: Boolean, edit: () -> Unit) {
                 view.month.forecastUsd?.let { Text("${dollars(it)} projected this month", style = MaterialTheme.typography.bodySmall) }
             }
         }
-        if (view.month.planUsage || view.month.unpriced) Text("Some usage has no recorded API cost.",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        spendNotes(view).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
         FilledTonalButton(edit, enabled = enabled) { Text("Spending limits") }
     }
 }
@@ -386,6 +401,8 @@ private fun reasonText(reason: LedgerReason?, fallback: String, home: Home): Str
     else -> when (fallback) {
         "said_yes" -> "You approved it"
         "owner" -> "Requested by you"
+        "check_failed" -> "The check failed"
+        "answer_rejected" -> "The check gave no usable answer"
         else -> fallback.statusLabel()
     }
 }
@@ -480,7 +497,7 @@ private fun LimitsSheet(view: TrustView, online: Boolean, work: WorkRepository, 
             Text("Model spending in USD. Leave the monthly or task limit blank to turn it off.")
             WorkField(monthly, { monthly = it }, "Monthly limit (USD)", !action.busy, keyboard = keyboard)
             WorkField(task, { task = it }, "Per-task check-in (USD)", !action.busy, keyboard = keyboard)
-            if (base.preparation != null) WorkField(preparation, { preparation = it }, "Preparation limit (USD)", !action.busy, keyboard = keyboard)
+            if (base.preparation != null) WorkField(preparation, { preparation = it }, "Proactive work limit (USD)", !action.busy, keyboard = keyboard)
             if (!valid) Text("Enter a dollar amount of at least $1 with up to two decimal places.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             WorkError(action.error)

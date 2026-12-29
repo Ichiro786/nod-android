@@ -161,6 +161,7 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
                     Text(field.value)
                 }
             }
+            approval.askedBecause()?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
             approval.body?.let {
                 Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
                     Text(it, Modifier.fillMaxWidth().padding(16.dp))

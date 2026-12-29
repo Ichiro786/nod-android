@@ -120,7 +120,7 @@ private fun JsonObject.fallback(): ChatCard? {
     return ChatCard(title ?: "Preview", caption, columns = rows)
 }
 
-/** src/shared/presentation.ts at nod-v0.11.2. A presentation never authorizes an action. */
+/** src/shared/presentation.ts at nod-v0.11.4. A presentation never authorizes an action. */
 internal fun Message.card(): ChatCard? {
     val visual = presentation as? JsonObject ?: return (presentation as? JsonPrimitive)?.takeIf { it.isString }
         ?.content?.preview()?.let { ChatCard("Preview", it) }
@@ -177,7 +177,9 @@ private fun JsonObject.readPresentation(): ChatCard? {
             }, links = listOfNotNull(url("open")?.let { CardLink("Open message", it) }) + sources)
         "pass" -> card.copy(body = text("body"))
         "bug-report" -> card.copy(body = text("summary"))
-        "schedule-run" -> card.copy(status = text("outcome")?.let(::fieldLabel), body = text("reason"),
+        "schedule-run" -> card.copy(status = text("outcome")?.let(::fieldLabel), body = listOfNotNull(text("reason"),
+                "It may already have done something outside Nod, so check that before you run it again."
+                    .takeIf { get("acted") == JsonPrimitive(true) }).joinToString("\n\n").ifBlank { null },
             fields = listOf("dueAt", "startedAt", "nextRunAt").mapNotNull { key ->
                 localTime(key)?.let { CardRow(fieldLabel(key), value = it) }
             }, columns = objects("skipped").mapNotNull { skip ->

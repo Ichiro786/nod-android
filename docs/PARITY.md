@@ -1,6 +1,6 @@
-# Android compatibility with Nod 0.11.2
+# Android compatibility with Nod 0.11.4
 
-The reference is n8n-io/nod tag nod-v0.11.2 (7b3dfd3). Checks below use source-derived fixtures. No production response captures or phone verdict are implied.
+The reference is n8n-io/nod tag nod-v0.11.4. Phases 0 to 7 below were checked at nod-v0.11.2 (7b3dfd3), and the section on 0.11.4 lists what changed since. New fields are optional in the client, so a v0.11.2 server still works. Checks below use source-derived fixtures. No production response captures or phone verdict are implied.
 
 ## Phase 0 · Protocol changes
 
@@ -62,10 +62,29 @@ The optional Android Firebase configuration is app/google-services.json for io.g
 - The grid editor saves a new artifact revision. It requires the complete latest file up to 1 MiB. CSV and TSV preserve untouched bytes. Simple single-sheet XLSX supports ordinary string and numeric cells. Formula, protected, merged and complex workbooks are read-only or require saving a copy to avoid rewriting unsupported data. Preview limits bound inflated bytes, rows, columns and cell counts.
 - The system document picker handles uploads and exports. Chat media uses bounded downloads with playback progress. Large files need Save a copy. Upload status is indeterminate because a content provider may not report a length.
 
+## Nod 0.11.2 to 0.11.4
+
+Compared from source, with no live host. The server adds and removes no routes between the tags.
+
+| Host change | Android |
+| --- | --- |
+| Approvals carry `reason` and `trustCheck` | The card says why Nod asked. It never changes which approvals can be answered here |
+| Tasks carry `cancelReason` | A stopped task shows the reason when it has no result |
+| Schedule runs carry `delivery` and `modelFailed` | Run history says where the result went and marks a model failure |
+| `month.proactiveUsd` replaces `backgroundUsd` and `outside`. `preparation` adds `exhausted` | The split shows only when the server sends the new figure, because the old one counted differently |
+| Account setting `toolOutputRetentionDays` (0, 7, 30, 90) | Settings row with a confirmation, since shortening deletes at once. Hidden when the server doesn’t report it |
+| Presentation `schedule-run` adds `acted` | Warning to check outside Nod before running again |
+| Vault activity reasons `check_failed`, `answer_rejected` | Worded in the vault activity list |
+| Memory review on the web client | Review card for tentative notes. It uses `confirm`, which v0.11.2 already accepts |
+| Model lists reload daily on the server, and the newest Opus becomes the Anthropic default | New models appear when Models loads. Reload models on a connection asks at once |
+| Artifacts | No contract change for this client |
+
+Unknown codes are ignored or shown without a reason. `analyticsId` is not read.
+
 ## Phase 7 · Android 0.11.5 (17)
 
 - Reviewed the 18-page concept and host tag 7b3dfd3. The app keeps the floating header, avatar poses, drawer and predictive navigation. This pass adjusts chat grouping, the composer, reply and reaction gestures, reasoning selection and shared segments. Main Tasks includes delegated work. Show in chat uses the host question, finish or starting message and its owning chat. A browser request still requires the exact live handoff.
 - A phone can defer model setup without completing account onboarding. Back leaves model sign-in resumable. App sign-in can pause locally. Explicit cancellation still contacts the host. Verify OAuth return, account switching, revocation and browser input with live accounts.
-- The host message contract has no individual edit/delete API, edited timestamp or read receipt. Sent reports delivery to the host. Clear chat requires confirmation and leaves earlier messages searchable. Reaction history, pins, unread markers, chat cache and the outbox are local session state. Process death can lose unsent messages. No automatic external link previews are fetched because the contract has no trusted preview metadata and fetching would disclose browsing activity.
+- The host message contract has no individual edit/delete API, edited timestamp or read receipt. Sent reports delivery to the host. Clear chat requires confirmation and leaves earlier messages searchable. Message pins, unread markers and the outbox are local session state, so process death can lose unsent messages. The last timeline of each chat and the drawer’s pinned and recent chats are kept on the phone, encrypted with the pairing key, and cleared on unpair. No automatic external link previews are fetched because the contract has no trusted preview metadata and fetching would disclose browsing activity.
 - Phone-only actions and limitations from phases 1–5 and [card limits](CARDS.md) still apply. The host does not provide a general form or per-bot MCP permission API. Payment entry, unsupported approvals and secret reveal stay on the computer. Browser control supports taps, scrolling and keyboard input. Remote clipboard transfer and dragging page elements remain outside the viewer.
 - Device verdict pending. No attached phone or emulator was available for screenshots, physical install-over, TalkBack, large fonts, reduced motion, gesture feel, keyboard resizing or predictive back. Recheck these in light, dark and AMOLED themes. Test two rapid sends, a dropped stream, a waiting card, task jumps, voice, sheets and biometric cancellation after pairing. No pixel match or live host sign-off is claimed.

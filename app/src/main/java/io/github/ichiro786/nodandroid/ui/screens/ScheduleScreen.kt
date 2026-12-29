@@ -126,8 +126,11 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                         StatusPill(run.status)
                         Caption(local(run.createdAt))
                     }
-                    run.costUsd?.let { Caption(dollars(it)) }
-                    val preview = run.messagePreview ?: run.error
+                    listOfNotNull(run.costUsd?.let(::dollars), run.delivery?.label()).takeIf { it.isNotEmpty() }
+                        ?.let { Caption(it.joinToString(" · ")) }
+                    if (run.modelFailed) Text("The model couldn’t finish this run", style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error)
+                    val preview = if (run.modelFailed) run.error ?: run.messagePreview else run.messagePreview ?: run.error
                     preview?.let { Text(it) }
                     val text = run.messageText?.takeUnless { it == run.messagePreview }
                     if (text != null) {

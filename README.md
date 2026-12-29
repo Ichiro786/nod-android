@@ -4,7 +4,9 @@ An unofficial native Android client for [Nod](https://github.com/n8n-io/nod).
 The Nod name and logo belong to n8n. This project is independent of n8n.
 
 The app connects to your self-hosted Nod server. Your computer runs the agent and
-needs to stay online. This client targets Nod **v0.11.2** and Android 8.0 or newer.
+needs to stay online. This client targets Nod **v0.11.4**, still works with
+v0.11.2 servers, and needs Android 8.0 or newer. The v0.11.4 support was checked against
+Nod's source, not yet against a live v0.11.4 server (see `docs/PARITY.md`).
 
 ## Features
 

@@ -64,7 +64,7 @@ internal fun TasksScreen(
     val needle = query.trim()
     val taskGroups = home.tasks.filter {
         (segment != TaskSegment.Today || it.showsToday(today, zone)) &&
-            listOfNotNull(it.title, it.now, it.result, it.delegation?.name).any { text -> text.contains(needle, true) }
+            listOfNotNull(it.title, it.now, it.headline, it.delegation?.name).any { text -> text.contains(needle, true) }
     }.groupBy { it.status }
     val schedules = home.schedules.filter { it.title.contains(needle, true) }
     val listName = if (scheduled) "Scheduled" else "Tasks"
@@ -151,7 +151,7 @@ internal fun TasksScreen(
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             row.delegation?.let { Text(it.name, style = MaterialTheme.typography.labelLarge, color = colors.primary) }
                                             Text(row.title, style = MaterialTheme.typography.titleMedium)
-                                            val detail = row.question ?: row.result.ifBlank { row.now }
+                                            val detail = row.headline
                                             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                                                 color = colors.onSurfaceVariant)
                                         }
