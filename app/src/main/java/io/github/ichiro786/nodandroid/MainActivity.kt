@@ -80,6 +80,7 @@ class MainActivity : FragmentActivity() {
                     onThemeModeChange = { mode -> saveAppearance { repository.setThemeMode(mode) } },
                     onAmoledChange = { enabled -> saveAppearance { repository.setAmoled(enabled) } },
                     onDynamicColorChange = { enabled -> saveAppearance { repository.setDynamicColor(enabled) } },
+                    onShowMessageInfoChange = { enabled -> saveAppearance { repository.setShowMessageInfo(enabled) } },
                 )
             }
         }

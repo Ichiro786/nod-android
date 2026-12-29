@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -56,7 +57,7 @@ import io.github.ichiro786.nodandroid.ui.components.frosted
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
-    openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {},
+    openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {}, showMessageInfo: Boolean = false,
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -308,15 +309,21 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             ComposerLine(reply, "Reply quote") { id ->
                 val target = messages.find { it.id == id }
                 val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
-                Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
-                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                            Text("Replying to $author", style = MaterialTheme.typography.labelLarge)
+                Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
+                    Row(Modifier.heightIn(min = 40.dp).padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.width(3.dp).height(20.dp).background(colors.primary, RoundedCornerShape(2.dp)))
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text("Replying to $author", style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
-                        TextButton({ reply = null }) { Text("Cancel") }
+                        IconButton({ reply = null }, Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Close, "Cancel reply", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -579,6 +586,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         val lastSent = message.role == "user" && entries.take(index).none { !it.streaming }
                         if (!newer && message.turnId !in home.verification && (lastSent || showsTime(message, previous)) &&
+                            message.role != "assistant" &&
                             message.id !in deliveries && message.approval == null && message.id !in home.failedSends && message.id !in home.held && message.id !in home.submitting) {
                             messageTime(message.createdAt)?.let { time ->
                                 val mine = message.role == "user"
@@ -595,8 +603,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         }
                         val work = repository.work
                         val receipt = receipts[message.id]
-                        if (receipt != null && work != null && message.role == "assistant" && !message.pending && message.turnId !in home.verification)
-                            Box(Modifier.padding(start = ReplyGutter - 6.dp)) { ReplyReceipt(receipt, snapshot, work, steps, openUsage) }
+                        if (showMessageInfo && message.role == "assistant" && !message.pending && message.turnId !in home.verification) {
+                            val time = messageTime(message.createdAt)
+                            if (receipt != null && work != null)
+                                Box(Modifier.padding(start = ReplyGutter - 6.dp)) {
+                                    ReplyReceipt(receipt, snapshot, work, steps, openUsage, time = time, detailed = true)
+                                }
+                            else if (time != null) Text(time, Modifier.padding(start = ReplyGutter), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
                 if (brief != null && messages.none { it.id == run?.messageId }) item {

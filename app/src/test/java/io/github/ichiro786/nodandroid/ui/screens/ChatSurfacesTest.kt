@@ -49,6 +49,13 @@ class ChatSurfacesTest {
         assertTrue(older, older.endsWith(", 07:30") && "2026" in older && "Dec" in older)
     }
 
+    @Test fun agentInfoJoinsOnlyWhatIsKnown() {
+        assertEquals("09:41 · GPT-6 · 3 steps", agentInfo("09:41", "GPT-6", 3))
+        assertEquals("09:41 · 1 step", agentInfo("09:41", null, 1))
+        assertEquals("GPT-6", agentInfo(null, "GPT-6", 0))
+        assertEquals("", agentInfo(null, " ", null))
+    }
+
     @Test fun aMessageWithoutAServerTimeHasNoTime() {
         assertNull(messageTime(""))
         assertNull(messageTime("not a time"))

@@ -40,7 +40,9 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
                 expanded = !expanded
             }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(40.dp)) { NodAvatar(home.state, Modifier.size(30.dp), animated = false) }
-            Text(home.runLabel(elapsed), Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+            if (home.phase == RunPhase.Queued && elapsed < 20_000)
+                QueuedPill(label = home.runLabel(elapsed), modifier = Modifier.weight(1f, fill = false))
+            else Text(home.runLabel(elapsed), Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             elapsedLabel(elapsed)?.let {
                 Text(it, Modifier.padding(start = 8.dp).semantics { contentDescription = "Running for $it" }, color = colors.onSurfaceVariant, style = NodMono)

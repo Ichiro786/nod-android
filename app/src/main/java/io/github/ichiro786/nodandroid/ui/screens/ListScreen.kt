@@ -270,6 +270,10 @@ private fun FloatingActionButtonMenuScope.FabOption(label: String, icon: android
 @Composable internal fun StatusPill(status: String) {
     val (fill, ink) = taskTint(status)
     val label = if (status == "needs_you") "Your nod" else status.statusLabel()
+    if (status == "queued") {
+        QueuedPill(label, fill, ink)
+        return
+    }
     Text(label, Modifier.background(fill, MaterialTheme.shapes.extraSmall).padding(horizontal = 8.dp, vertical = 4.dp),
         color = ink, style = MaterialTheme.typography.labelMedium)
 }

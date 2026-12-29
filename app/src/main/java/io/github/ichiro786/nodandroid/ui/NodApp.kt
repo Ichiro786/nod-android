@@ -122,6 +122,7 @@ internal fun NodApp(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onShowMessageInfoChange: (Boolean) -> Unit,
 ) {
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
@@ -336,7 +337,8 @@ internal fun NodApp(
                                 { nav.navigate(NodRoute.Channel(it)) { launchSingleTop = true } }, {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
-                                { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } })
+                                { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } },
+                                showMessageInfo = appearance.showMessageInfo)
                         }
                     }
                     place<NodRoute.Tasks>(gate) {
@@ -384,6 +386,7 @@ internal fun NodApp(
                             onThemeModeChange = onThemeModeChange,
                             onAmoledChange = onAmoledChange,
                             onDynamicColorChange = onDynamicColorChange,
+                            onShowMessageInfoChange = onShowMessageInfoChange,
                             modelSummary = currentModelState.snapshot?.let {
                                 it.describe(it.selection) ?: "No chat model selected"
                             },

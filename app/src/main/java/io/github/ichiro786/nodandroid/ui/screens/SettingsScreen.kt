@@ -72,6 +72,7 @@ internal fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onShowMessageInfoChange: (Boolean) -> Unit,
     modelSummary: String?,
     onOpenModels: () -> Unit,
     onOpenApps: () -> Unit,
@@ -181,6 +182,12 @@ internal fun SettingsScreen(
                         SettingsRow("Theme", appearance.themeMode.name, NodIcons.Moon) { choosingTheme = true }
                         SettingsDivider()
                         SettingsRow("Nod in motion", "Preview the nine avatar states", NodIcons.Spark) { preview = true }
+                        SettingsDivider()
+                        SwitchRow(
+                            "Message details",
+                            "Show time, model and steps under every reply",
+                            appearance.showMessageInfo, onShowMessageInfoChange, icon = Icons.Outlined.Info,
+                        )
                         SettingsDivider()
                         SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
                     }

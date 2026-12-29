@@ -22,8 +22,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
@@ -261,8 +270,53 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
         verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 }
 
+/** Three dancing dots in a pill for work still queued, with the status as its accessible label. */
+@Composable internal fun QueuedPill(
+    label: String = "Task queued",
+    fill: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    ink: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+    modifier: Modifier = Modifier,
+) {
+    val animation = rememberInfiniteTransition(label = "Queued dots")
+    val offsets = List(3) { index ->
+        animation.animateFloat(
+            initialValue = 0f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 850
+                    1f at 180
+                    0f at 380
+                },
+                initialStartOffset = StartOffset(index * 110),
+            ),
+            label = "Queued dot ${index + 1}",
+        )
+    }
+    Surface(shape = MaterialTheme.shapes.extraSmall, color = fill,
+        modifier = modifier.clearAndSetSemantics { contentDescription = label }) {
+        Canvas(Modifier.padding(horizontal = 10.dp, vertical = 7.dp).size(width = 18.dp, height = 8.dp)) {
+            offsets.forEachIndexed { index, offset ->
+                drawCircle(
+                    color = ink,
+                    radius = 1.75.dp.toPx(),
+                    center = Offset((2.dp + 6.dp * index).toPx(), center.y - 2.5.dp.toPx() * offset.value),
+                )
+            }
+        }
+    }
+}
+
 @Composable internal fun StatusPill(label: String, warning: Boolean = false, quiet: Boolean = false) {
     val c = MaterialTheme.colorScheme
+    if (label.equals("Queued", ignoreCase = true) || label.equals("Task queued", ignoreCase = true)) {
+        QueuedPill(
+            label = label,
+            fill = if (warning) c.errorContainer else if (quiet) c.surfaceContainerHighest else c.tertiaryContainer,
+            ink = if (warning) c.onErrorContainer else if (quiet) c.onSurface else c.onTertiaryContainer,
+        )
+        return
+    }
     Surface(shape = MaterialTheme.shapes.medium, color = if (warning) c.errorContainer else if (quiet) c.surfaceContainerHighest else c.tertiaryContainer) {
         Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
     }

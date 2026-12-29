@@ -249,9 +249,19 @@ internal fun briefReplies(tasks: List<Task>): List<Suggestion> {
     return listOf(Suggestion("Handle it now", "Let’s deal with “${first.title}” now."), Suggestion("Remind me later", "Remind me about “${first.title}” this afternoon."))
 }
 
+/** "09:41 · GPT-6 · 3 steps" under an agent message: only the parts that are known. */
+internal fun agentInfo(time: String?, model: String?, steps: Int?): String = listOfNotNull(
+    time?.takeIf { it.isNotBlank() },
+    model?.takeIf { it.isNotBlank() },
+    steps?.takeIf { it > 0 }?.let { "$it step${if (it == 1) "" else "s"}" },
+).joinToString(" · ")
+
 /** "GPT-6 · $0.04 · 3 steps" under a finished reply. Only what the host's own ledger says about this message. */
 @Composable
-internal fun ReplyReceipt(entry: LedgerEntry, snapshot: ModelsSnapshot?, work: WorkRepository, steps: MutableMap<String, Int>, open: () -> Unit) {
+internal fun ReplyReceipt(
+    entry: LedgerEntry, snapshot: ModelsSnapshot?, work: WorkRepository, steps: MutableMap<String, Int>, open: () -> Unit,
+    time: String? = null, detailed: Boolean = false,
+) {
     val online = LocalConnection.current == Connection.Connected
     LaunchedEffect(entry.id, online) {
         if (online && entry.id !in steps) runCatching { work.steps(entry.id).total }.onSuccess { steps[entry.id] = it }
@@ -259,7 +269,8 @@ internal fun ReplyReceipt(entry: LedgerEntry, snapshot: ModelsSnapshot?, work: W
     val named = remember(entry, snapshot) {
         entry.copy(models = entry.models.map { used -> used.copy(model = snapshot?.connections?.firstNotNullOfOrNull { c -> c.models.find { it.id == used.model }?.name } ?: used.model) })
     }
-    val line = named.receipt(steps[entry.id])
+    val line = if (detailed) agentInfo(time, named.models.mapNotNull { it.model?.ifBlank { null } }.distinct().joinToString(", "), steps[entry.id])
+        else named.receipt(steps[entry.id])
     if (line.isNotEmpty()) Box(Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Open the receipt", onClick = open).heightIn(min = 32.dp).padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart) { Caption(line) }
 }
