@@ -65,7 +65,13 @@ class SecondaryShots : ScreenRig() {
         assert(host.requests.none { it.first.endsWith("/card-number") })
     }
 
-    @Test fun localFiles() { launch(); settings(); tap("Files on your computer"); await("Taxes"); shot("local-files") }
+    @Test fun localFiles() {
+        launch(); settings()
+        val label = "Files on your computer"
+        down(label)
+        rule.onNodeWithText(label).performScrollTo().performClick()
+        await("/Users/sam/Taxes"); shot("local-files")
+    }
 
     @Test fun artifacts() { launch(); settings(); tap("Artifacts"); await("Pricing 2027"); shot("artifacts") }
 
