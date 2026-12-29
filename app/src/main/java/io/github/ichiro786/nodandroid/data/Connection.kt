@@ -34,6 +34,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -229,7 +230,8 @@ internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     else -> "Can’t reach your computer. Check the address and connection."
 }
 
-internal class NodApi(val pair: Pairing) {
+/** [transport] answers requests in place of the network. Only tests pass one. */
+internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
     internal fun handoffCall(path: String) = client.newCall(Request.Builder().url(pair.origin + "/api/browser-handoff/stream?" + path).build())
 
     private val client = OkHttpClient.Builder()
@@ -242,7 +244,7 @@ internal class NodApi(val pair: Pairing) {
                 .removeHeader("Origin")
                 .header("Authorization", "Bearer ${pair.token}").build()
             chain.proceed(request)
-        }.build()
+        }.apply { transport?.let(::addInterceptor) }.build()
 
     // app.ts sends keepalives every 15 seconds. Reconnect if a half-open socket goes silent.
     private val events = EventSources.createFactory(client)

@@ -119,7 +119,7 @@ internal data class Home(
     }
 }
 
-internal class NodRepository(private val store: PairingStore) {
+internal class NodRepository(private val store: PairingStore, private val connect: (Pairing) -> NodApi = { NodApi(it) }) {
     private val scope = MainScope()
     private var session = MainScope()
     private val mutable = MutableStateFlow(Home())
@@ -158,7 +158,7 @@ internal class NodRepository(private val store: PairingStore) {
         scope.launch {
             try {
                 val saved = store.load()
-                switch(saved?.first?.let(::NodApi), saved?.second ?: PhoneSetup.Done)
+                switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done)
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -175,7 +175,7 @@ internal class NodRepository(private val store: PairingStore) {
         }
         data = data.copy(pairing = true, pairErrors = PairErrors())
         scope.launch {
-            val next = NodApi(candidate)
+            val next = connect(candidate)
             try {
                 val sessionInfo = next.get<JsonObject>("session")
                 check(sessionInfo["user"] is JsonObject && sessionInfo["settings"] is JsonObject)
