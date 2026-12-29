@@ -40,6 +40,8 @@ internal class FakeHost : Interceptor {
         val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
         if (path == "events") return builder.code(200).message("OK").body(stream()).build()
         val failure = failing.entries.firstOrNull { path.matches(Regex(it.key)) }?.value
+        // As the host does: a confirmed stop cancels the running turns before it answers.
+        if (path == "thread/stop" && failure == null) turns = turns.replace("\"running\"", "\"cancelled\"")
         val body = if (failure != null) """{"error":"Unavailable"}""" else overrides[path] ?: answer(path)
         return builder.code(failure ?: if (body == null) 404 else 200).message("Answer")
             .body((body ?: """{"error":"Not found"}""").toResponseBody("application/json".toMediaType())).build()

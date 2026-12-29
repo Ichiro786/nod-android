@@ -37,6 +37,8 @@ class RunLifecycleTest : ScreenRig() {
         rule.onNodeWithText("Stop").performClick()
         pump { repository.home.value.phase == RunPhase.Cancelled }
         assertTrue(host.requests.any { it.first == "POST thread/stop" })
+        settle(3_000)
+        assertEquals("and stays stopped once the host has been read again", RunPhase.Cancelled, repository.home.value.phase)
     }
 
     @Test fun stoppingSettlesEvenWhenTheHostCannotBeTold() {
