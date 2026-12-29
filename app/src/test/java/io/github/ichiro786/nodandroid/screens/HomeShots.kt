@@ -55,6 +55,18 @@ class HomeShots : ScreenRig() {
         launch(); activity(); down("Nothing needs your nod"); shot("activity-clear")
     }
 
+    @Test fun microphoneBecomesVoiceSendUntilCancelled() {
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        launch(); await("On it.")
+        rule.onNodeWithContentDescription("Record voice message").performClick()
+        await("Listening ·")
+        rule.onNodeWithContentDescription("Send voice message").assertHasClickAction()
+        shot("voice-listening")
+        rule.onNodeWithText("Cancel").performClick(); settle()
+        rule.onNodeWithContentDescription("Record voice message").assertHasClickAction()
+        rule.onNodeWithText("Message Nod…").assertExists()
+    }
+
     @Test fun compactModelButtonKeepsTheNameInTheSheet() {
         launch(); await("On it.")
         rule.onNodeWithContentDescription("Choose chat model").assertHasClickAction().performClick()

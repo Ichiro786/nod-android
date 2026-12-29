@@ -10,7 +10,8 @@ class RunLifecycleTest : ScreenRig() {
     private fun start() {
         launch(); await("On it.")
         host.messages += Fixtures.user(30, "Hi", 0, ""","turnId":"${uuid(530)}"""")
-        host.turns = "[${Fixtures.turn(530, "running")}]"
+        // Other screen tests can have loaded Fixtures more than 75 s ago, past the second escalation.
+        host.turns = "[${Fixtures.turn(530, "running", createdAt = java.time.Instant.now().toString())}]"
         host.emit("""{"type":"refresh"}""")
         pump { repository.home.value.phase == RunPhase.Thinking }
     }

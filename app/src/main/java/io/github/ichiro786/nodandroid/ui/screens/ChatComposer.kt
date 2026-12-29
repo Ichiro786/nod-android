@@ -203,8 +203,12 @@ internal fun ChatComposer(
     },
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Composer action shape")
     fun startRecording() {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
+        try {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+            else permission.launch(Manifest.permission.RECORD_AUDIO)
+        } catch (_: RuntimeException) {
+            error = "Can’t request microphone access. Check Android Settings or send text instead."
+        }
     }
     fun submit() {
         if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
@@ -363,7 +367,7 @@ private fun ComposerIcon(action: ComposerAction, recorder: MediaRecorder? = null
         motion.defaultSpatialSpec(), label = "Microphone to levels")
     val sizeFactor by animateFloatAsState(if (pressed) .85f else 1f, motion.fastSpatialSpec(), label = "Voice press")
     val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val level = remember { androidx.compose.animation.core.Animatable(0f) }
+    val level = remember(recorder) { androidx.compose.animation.core.Animatable(0f) }
     if (mic && recorder != null && !reduced) LaunchedEffect(recorder) {
         // Use actual input, not a pretend waveform. The recorder owns the samples and is released on stop.
         while (true) {
@@ -372,12 +376,13 @@ private fun ComposerIcon(action: ComposerAction, recorder: MediaRecorder? = null
             level.animateTo(kotlin.math.sqrt(peak.coerceIn(0, 32767) / 32767f), androidx.compose.animation.core.tween(90))
         }
     }
-    Canvas(Modifier.size(24.dp).semantics { contentDescription = if (listening) "Send voice message" else action.label }) {
-        val u = size.width / 24f
+    Canvas(Modifier.size(32.dp, 24.dp).semantics { contentDescription = if (listening) "Send voice message" else action.label }) {
+        val u = size.height / 24f
+        val inset = (size.width - size.height) / 2
         fun line(x: Float, y: Float, a: Float, b: Float) =
-            drawLine(color, Offset(x*u, y*u), Offset(a*u, b*u), 2*u, StrokeCap.Round)
+            drawLine(color, Offset(inset + x*u, y*u), Offset(inset + a*u, b*u), 2*u, StrokeCap.Round)
         if (action == ComposerAction.Stop) {
-            drawRoundRect(color, Offset(6*u, 6*u), Size(12*u, 12*u), CornerRadius(3*u))
+            drawRoundRect(color, Offset(inset + 6*u, 6*u), Size(12*u, 12*u), CornerRadius(3*u))
         } else if (action == ComposerAction.Send) {
             line(12f, 4f, 12f, 20f)
             line(5f, 11f, 12f, 4f)
@@ -387,7 +392,7 @@ private fun ComposerIcon(action: ComposerAction, recorder: MediaRecorder? = null
             val rest = 1 - p
             scale(sizeFactor) {
                 // The capsule contracts to the middle bar. The two sides of its cradle unfold into levels.
-                val cx = 12f - 5f * p
+                val cx = 16f - 7f * p
                 val height = 6f + p * (1f + level.value * 4f)
                 val half = 3f - 1.75f * p
                 drawRoundRect(color, Offset((cx - half)*u, (8f + 4f*p - height)*u), Size(2*half*u, 2*height*u),
@@ -404,7 +409,7 @@ private fun ComposerIcon(action: ComposerAction, recorder: MediaRecorder? = null
                         drawLine(color, Offset(x, 12*u - h), Offset(x, 12*u + h), 2*u, StrokeCap.Round, alpha = p)
                     }
                     // The post action remains explicit in the listening state.
-                    val x = (24f + 8 * rest) * u
+                    val x = (25f + 5 * rest) * u
                     drawLine(color, Offset(x, 18*u), Offset(x, 6*u), 2*u, StrokeCap.Round, alpha = p)
                     for (sign in -1..1 step 2) drawLine(color, Offset(x, 6*u), Offset(x + sign*4*u, 10*u), 2*u, StrokeCap.Round, alpha = p)
                 }

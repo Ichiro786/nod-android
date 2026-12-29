@@ -115,8 +115,8 @@ internal object Fixtures {
     fun failed(n: Int, text: String, minutes: Long, turn: Int = n + 500, stream: String = "model-failure") = reply(n,
         kotlinx.serialization.json.JsonPrimitive(text).toString().drop(1).dropLast(1), minutes,
         ""","turnId":"${uuid(turn)}","streamId":"$stream:${uuid(turn)}"""")
-    fun turn(n: Int, status: String, minutes: Long = 0, error: String? = null) =
-        """{"id":"${uuid(n)}","status":"$status","source":"user","createdAt":"${ago(minutes)}"${error?.let { ""","error":${kotlinx.serialization.json.JsonPrimitive(it)}""" }.orEmpty()}}"""
+    fun turn(n: Int, status: String, minutes: Long = 0, error: String? = null, createdAt: String = ago(minutes)) =
+        """{"id":"${uuid(n)}","status":"$status","source":"user","createdAt":"$createdAt"${error?.let { ""","error":${kotlinx.serialization.json.JsonPrimitive(it)}""" }.orEmpty()}}"""
 
     private val now: Instant = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     fun ago(minutes: Long): String = now.minus(minutes, ChronoUnit.MINUTES).toString()
