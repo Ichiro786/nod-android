@@ -41,7 +41,18 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -57,11 +68,14 @@ import io.github.ichiro786.nodandroid.data.NodState
 internal fun FloatingHeader(
     hazeState: HazeState,
     state: NodState,
-    step: String,
+    /** What this chat's own turn is doing, or null when it is not running. */
+    step: String?,
     onMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    chat: String? = null,
+    onChat: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -69,18 +83,16 @@ internal fun FloatingHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(colors.background, Color.Transparent)))
+            .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = .72f), Color.Transparent)))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // One backdrop blur, cut to the three circles, rather than one per control.
+        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth().frosted(hazeState, HeaderGlass), contentAlignment = Alignment.Center) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(52.dp)
-                    .frosted(hazeState, CircleShape)
+                Modifier.align(Alignment.CenterStart).size(HeaderButton).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onBack ?: onMenu),
                 contentAlignment = Alignment.Center,
             ) {
@@ -90,25 +102,15 @@ internal fun FloatingHeader(
                     tint = colors.onSurface,
                 )
             }
+            Box(Modifier.size(HeaderAvatar), contentAlignment = Alignment.Center) { NodAvatar(state) }
             Box(
-                modifier = Modifier
-                    .size(68.dp)
-                    .frosted(hazeState, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                NodAvatar(state)
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(52.dp)
-                    .frosted(hazeState, CircleShape)
+                Modifier.align(Alignment.CenterEnd).size(HeaderButton).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onOpenSettings)
                     .semantics { contentDescription = "Open Settings" },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(36.dp)
                         .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -118,24 +120,30 @@ internal fun FloatingHeader(
         }
 
         AnimatedVisibility(
-            visible = state == NodState.Working || state == NodState.Thinking,
+            visible = step != null || chat != null,
             enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
                 fadeIn(animationSpec = motion.fastEffectsSpec()),
             exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
                 fadeOut(animationSpec = motion.fastEffectsSpec()),
         ) {
+            // Hold the last words while the pill leaves.
+            val shown = remember { mutableStateOf(step) }.apply { if (step != null || chat != null) value = step }.value
+            val named = remember { mutableStateOf(chat) }.apply { if (step != null || chat != null) value = chat }.value
             Row(
                 modifier = Modifier
-                    .padding(top = 6.dp)
+                    .padding(top = 4.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainer.copy(alpha = .94f))
+                    .then(if (named != null) Modifier.minimumInteractiveComponentSize()
+                        .clickable(role = Role.Button, onClickLabel = "Switch chat", onClick = onChat) else Modifier)
                     .heightIn(min = 32.dp)
-                    .frosted(hazeState, CircleShape)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BouncingDots(colors.primary)
+                if (shown != null) BouncingDots(colors.primary)
                 Text(
-                    text = step,
+                    text = listOfNotNull(named, shown).joinToString(" · "),
                     color = colors.onSurface,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
@@ -143,6 +151,23 @@ internal fun FloatingHeader(
                 )
             }
         }
+    }
+}
+
+private val HeaderButton = 54.dp
+private val HeaderAvatar = 70.dp
+
+/** The header's three circles as one shape. Symmetric, so it reads the same right to left. */
+private object HeaderGlass : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val button = with(density) { HeaderButton.toPx() }
+        val avatar = with(density) { HeaderAvatar.toPx() }
+        fun circle(x: Float, diameter: Float) = Rect(Offset(x, (size.height - diameter) / 2), Size(diameter, diameter))
+        return Outline.Generic(Path().apply {
+            addOval(circle(0f, button))
+            addOval(circle((size.width - avatar) / 2, avatar))
+            addOval(circle(size.width - button, button))
+        })
     }
 }
 

@@ -66,7 +66,9 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.Dark -> true
             }
             SideEffect {
-                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                // auto() asks Android to paint a contrast slab behind three-button navigation; these styles do not.
+                val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                    else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             NodTheme(appearance, dark) {

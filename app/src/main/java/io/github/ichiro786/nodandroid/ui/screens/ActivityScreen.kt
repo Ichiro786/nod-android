@@ -15,7 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -104,8 +104,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             }
         }
     }
-    PullToRefreshBox(home.refreshing, repository::refresh,
-        Modifier.widthIn(max = 640.dp).fillMaxSize().padding(top = padding.calculateTopPadding())) {
+    WorkRefresh(home.refreshing, repository::refresh, padding, Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(8),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
@@ -264,7 +263,7 @@ private fun SpendCard(view: TrustView, enabled: Boolean, edit: () -> Unit) {
 @Composable
 private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.background) {
+    Surface(open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = Color.Transparent) {
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(colors.tertiaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {

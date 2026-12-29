@@ -136,7 +136,7 @@ internal fun ChannelScreen(library: LibraryRepository, provider: String, padding
         }
     }
 
-    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(top = padding.calculateTopPadding())
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize()
         .verticalScroll(rememberScrollState()).padding(padding.workContent()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })

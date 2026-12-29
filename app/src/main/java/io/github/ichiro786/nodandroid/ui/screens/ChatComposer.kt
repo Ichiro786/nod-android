@@ -23,6 +23,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -178,7 +183,15 @@ internal fun ChatComposer(
     }
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
     val showMic = draft.text.isBlank() && attachment == null && recorder == null
-    val corner by animateDpAsState(if (showMic) 28.dp else if (recorder != null) 12.dp else 20.dp,
+    // An empty composer stops the running turn; typing turns it back into Send, which queues.
+    val showStop = showMic && home.stoppable
+    val action = if (showStop) ComposerAction.Stop else if (showMic) ComposerAction.Record else ComposerAction.Send
+    val corner by animateDpAsState(when {
+        showStop -> 16.dp
+        showMic -> 28.dp
+        recorder != null -> 12.dp
+        else -> 20.dp
+    },
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Composer action shape")
     fun startRecording() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
@@ -213,7 +226,7 @@ internal fun ChatComposer(
                 Text("Recording · Send to transcribe and post", Modifier.weight(1f))
                 TextButton({ discard() }) { Text("Cancel") }
             } else {
-                Row(Modifier.weight(1f).heightIn(min = 56.dp).frosted(haze, MaterialTheme.shapes.extraLarge),
+                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         FilledTonalIconButton({ attachMenu = true }, enabled = available, shape = CircleShape,
@@ -245,21 +258,33 @@ internal fun ChatComposer(
                             }
                         }
                     }
-                    if (home.botId == null) repository.models?.let { ChatModels(it) }
-                    TextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).focusRequester(focus), enabled = progress == null, maxLines = 4,
-                        placeholder = { Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1) },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent))
+                    BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
+                        Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).padding(horizontal = 8.dp, vertical = 12.dp),
+                        enabled = progress == null, maxLines = 6, cursorBrush = SolidColor(colors.primary),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                        decorationBox = { field ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (draft.text.isEmpty()) Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyLarge)
+                                field()
+                            }
+                        })
+                    // The model choice steps aside once you start writing, so the draft gets the width.
+                    val motion = MaterialTheme.motionScheme
+                    AnimatedVisibility(home.botId == null && draft.text.isEmpty(),
+                        enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                        repository.models?.let { ChatModels(it) }
+                    }
                     if (!compact && !showMic) IconButton(::startRecording, enabled = available && attachment == null) {
-                        ComposerIcon(false)
+                        ComposerIcon(ComposerAction.Record)
                     }
                 }
             }
             FilledIconButton({
-                if (showMic) startRecording()
+                if (showStop) repository.stop()
+                else if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
                 else if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
                 else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
@@ -271,9 +296,9 @@ internal fun ChatComposer(
                     error = null
                     clear()
                 }
-            }, Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(corner),
-                enabled = if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
-                AnimatedContent(!showMic, label = "Record or send") { send -> ComposerIcon(send) }
+            }, Modifier.size(60.dp), shape = RoundedCornerShape(corner),
+                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available else queue && (draft.text.isNotBlank() || attachment != null)) {
+                AnimatedContent(action, label = "Record, send or stop") { ComposerIcon(it) }
             }
         }
     }
@@ -294,14 +319,18 @@ internal fun <T : Any> ComposerLine(value: T?, label: String, content: @Composab
     }
 }
 
+private enum class ComposerAction(val label: String) { Record("Record voice message"), Send("Send message"), Stop("Stop reply") }
+
 @Composable
-private fun ComposerIcon(send: Boolean) {
+private fun ComposerIcon(action: ComposerAction) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(24.dp).semantics { contentDescription = if (send) "Send message" else "Record voice message" }) {
+    Canvas(Modifier.size(24.dp).semantics { contentDescription = action.label }) {
         val u = size.width / 24f
         fun line(x: Float, y: Float, a: Float, b: Float) =
             drawLine(color, Offset(x*u, y*u), Offset(a*u, b*u), 2*u, StrokeCap.Round)
-        if (send) {
+        if (action == ComposerAction.Stop) {
+            drawRoundRect(color, Offset(6*u, 6*u), Size(12*u, 12*u), CornerRadius(3*u))
+        } else if (action == ComposerAction.Send) {
             line(12f, 4f, 12f, 20f)
             line(5f, 11f, 12f, 4f)
             line(19f, 11f, 12f, 4f)

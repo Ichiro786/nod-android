@@ -3,6 +3,9 @@ package io.github.ichiro786.nodandroid.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import io.github.ichiro786.nodandroid.ui.DockPadding
+import io.github.ichiro786.nodandroid.ui.bottomPadding
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -14,7 +17,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import io.github.ichiro786.nodandroid.ui.components.frosted
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateColorAsState
@@ -190,13 +192,105 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         focus.requestFocus()
         keyboard?.show()
     }
-    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    // The dock floats over the timeline. The scaffold measures it in the same pass as the list, so the keyboard and a
+    // growing draft move the last message with them, never a frame behind.
+    Scaffold(Modifier.widthIn(max = 640.dp).fillMaxSize(), containerColor = Color.Transparent,
+        contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0), bottomBar = {
+        Column(Modifier.fillMaxWidth().bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+            speaking?.let { target ->
+                val current = entries.firstOrNull { it.key == target.key }
+                val message = current?.message
+                val text = when {
+                    message == null -> null
+                    current?.streaming == true -> streamText(repository, message)
+                    message.openQuestion -> message.questionSpeech()
+                    message.row == ChatRow.User -> message.displayText ?: message.text
+                    message.row == ChatRow.Reply -> message.replyText
+                    else -> null
+                }
+                val allowed = canRead && audio.active == null && when {
+                    message == null -> target.streaming && target.message.turnId !in home.background
+                    message.turnId != target.message.turnId || message.id in home.hidden -> false
+                    !target.streaming && message.id != target.message.id -> false
+                    target.streaming && message.turnId in home.background -> false
+                    target.message.openQuestion && !message.openQuestion -> false
+                    message.openQuestion && !home.canAnswer(message) -> false
+                    else -> text != null && repository.safeInput(text)
+                }
+                if (allowed) key(target) {
+                    ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
+                } else LaunchedEffect(target) { speaking = null }
+            }
+            pinned?.let { id ->
+                val index = entries.indexOfFirst { it.message.id == id }
+                if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({
+                        scope.launch { list.animateScrollToItem(offset + index); highlight = id }
+                    }, Modifier.weight(1f)) {
+                        val message = entries[index].message
+                        Text("Pinned · " + (message.displayText ?: message.replyText).ifBlank { "Attachment" },
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    TextButton({ pinned = null }) { Text("Unpin") }
+                }
+            }
+            val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
+            val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
+            val waitingTasks = home.tasks.count { it.status == "needs_you" }
+            if (waiting + waitingTasks > 0) {
+                // Counts only this chat's own turn and items waiting in this conversation.
+                val running = if (home.working) maxOf(home.turns.size, 1) else 0
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(Modifier.background(colors.surfaceContainer.copy(alpha = .94f), MaterialTheme.shapes.extraLarge).padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChatMark()
+                        val needs = waiting + waitingTasks
+                        Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
+                            .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
+                        if (needs > 0) Button({
+                            if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
+                            else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
+                            else tasks()
+                        }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                            Text("Review")
+                        }
+                    }
+                }
+            }
+            ComposerLine(reply, "Reply quote") { id ->
+                val target = messages.find { it.id == id }
+                val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
+                Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
+                    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text("Replying to $author", style = MaterialTheme.typography.labelLarge)
+                            (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                        TextButton({ reply = null }) { Text("Cancel") }
+                    }
+                }
+            }
+            home.failures["stop"]?.let { Text(it, color = colors.error) }
+            ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
+                attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
+                changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
+                openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
+                draft = TextFieldValue()
+                reply = null
+                scope.launch { list.scrollToItem(0) }
+            }
+        }
+    }) { inner ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val gutter = if (maxWidth < 350.dp) 12.dp else 16.dp
             val available = maxWidth - gutter * 2
             LazyColumn(
                 Modifier.fillMaxSize().hazeSource(haze), state = list, reverseLayout = true,
-                contentPadding = PaddingValues(start = gutter, end = gutter, top = padding.calculateTopPadding(), bottom = 12.dp),
+                contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, 12.dp) },
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 if (home.verification.isNotEmpty()) item(key = "payment-status") {
@@ -227,7 +321,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val previous = entries.getOrNull(index - 1)?.message
                     val newer = unread != previous?.id && joins(previous, message)
                     val tint by animateColorAsState(if (highlight == message.id) colors.primaryContainer
-                        else androidx.compose.ui.graphics.Color.Transparent, label = "Original message")
+                        else Color.Transparent, label = "Original message")
                     val opacity by animateFloatAsState(if (selectedMessage == null || selectedMessage == message.id)
                         1f else .36f, label = "Dim other messages")
                     Column(Modifier.fillMaxWidth().animateItem().graphicsLayer { alpha = opacity }
@@ -438,7 +532,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
             if (!atBottom || unreadIndex >= 0) {
-                Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Row(Modifier.align(Alignment.BottomEnd).padding(inner).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (unreadIndex >= 0) {
                         FilledTonalButton({
@@ -452,98 +546,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
-        }
-        ChatTimeline(home)
-        speaking?.let { target ->
-            val current = entries.firstOrNull { it.key == target.key }
-            val message = current?.message
-            val text = when {
-                message == null -> null
-                current?.streaming == true -> streamText(repository, message)
-                message.openQuestion -> message.questionSpeech()
-                message.row == ChatRow.User -> message.displayText ?: message.text
-                message.row == ChatRow.Reply -> message.replyText
-                else -> null
-            }
-            val allowed = canRead && audio.active == null && when {
-                message == null -> target.streaming && target.message.turnId !in home.background
-                message.turnId != target.message.turnId || message.id in home.hidden -> false
-                !target.streaming && message.id != target.message.id -> false
-                target.streaming && message.turnId in home.background -> false
-                target.message.openQuestion && !message.openQuestion -> false
-                message.openQuestion && !home.canAnswer(message) -> false
-                else -> text != null && repository.safeInput(text)
-            }
-            if (allowed) key(target) {
-                ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
-            } else LaunchedEffect(target) { speaking = null }
-        }
-        pinned?.let { id ->
-            val index = entries.indexOfFirst { it.message.id == id }
-            if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({
-                    scope.launch { list.animateScrollToItem(offset + index); highlight = id }
-                }, Modifier.weight(1f)) {
-                    val message = entries[index].message
-                    Text("Pinned · " + (message.displayText ?: message.replyText).ifBlank { "Attachment" },
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-                TextButton({ pinned = null }) { Text("Unpin") }
-            }
-        }
-        home.bot?.let { bot ->
-            TextButton(chats, Modifier.align(Alignment.CenterHorizontally)) { Text("Chatting with ${bot.name} ▾") }
-        }
-        val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
-        val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
-        val waitingTasks = home.tasks.count { it.status == "needs_you" }
-        if (home.working || waiting + waitingTasks > 0) {
-            // Counts only this chat's own turn and items waiting in this conversation.
-            val running = if (home.working) maxOf(home.turns.size, 1) else 0
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Row(Modifier.frosted(haze, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChatMark()
-                    val needs = waiting + waitingTasks
-                    Text(listOfNotNull("$running running".takeIf { running > 0 }, "$needs ${if (needs == 1) "needs" else "need"} you".takeIf { needs > 0 })
-                        .joinToString(" · "), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
-                    if (home.stoppable) OutlinedButton(repository::stop, enabled = home.online && "stop" !in home.submitting,
-                        contentPadding = PaddingValues(4.dp)) { Text("Stop", color = colors.error) }
-                    if (needs > 0) Button({
-                        if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
-                        else tasks()
-                    }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
-                        Text("Review")
-                    }
-                }
-            }
-        }
-        ComposerLine(reply, "Reply quote") { id ->
-            val target = messages.find { it.id == id }
-            val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
-            Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
-                Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Text("Replying to $author", style = MaterialTheme.typography.labelLarge)
-                        (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
-                    }
-                    TextButton({ reply = null }) { Text("Cancel") }
-                }
-            }
-        }
-        home.failures["stop"]?.let { Text(it, color = colors.error) }
-        ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
-            attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
-            changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
-            openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
-            draft = TextFieldValue()
-            reply = null
-            scope.launch { list.scrollToItem(0) }
         }
     }
     openedFile?.let { parts ->
@@ -711,7 +713,7 @@ private fun Bubble(
         Surface(Modifier.widthIn(max = cap.coerceAtLeast(0.dp)), shape = shape,
             color = if (mine) colors.primary else colors.surfaceContainerLow,
             contentColor = if (mine) colors.onPrimary else colors.onSurface,
-            border = if (!mine && colors.background == androidx.compose.ui.graphics.Color.Black)
+            border = if (!mine && colors.background == Color.Black)
                 androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant) else null) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
         }

@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -139,17 +140,21 @@ internal fun ModelsScreen(
     val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         Box {
-            Box(Modifier.fillMaxSize().then(source).safeDrawingPadding().imePadding()
-                .padding(top = if (onboarding) 74.dp else 66.dp),
-                contentAlignment = Alignment.TopCenter,
+            Box(Modifier.fillMaxSize().then(source), contentAlignment = Alignment.TopCenter,
             ) {
                 val body = Modifier.widthIn(max = 608.dp).fillMaxSize()
+                val bars = WindowInsets.safeDrawing.asPaddingValues()
+                val direction = LocalLayoutDirection.current
+                val pad = PaddingValues(
+                    start = bars.calculateStartPadding(direction) + 16.dp, end = bars.calculateEndPadding(direction) + 16.dp,
+                    top = bars.calculateTopPadding() + if (onboarding) 88.dp else 80.dp, bottom = bars.calculateBottomPadding() + 24.dp,
+                )
                 val current = page
                 when {
-                    signIn != null -> ModelScroll(body) {
+                    signIn != null -> ModelScroll(body, pad) {
                         SignInForm(signIn, state, repository) { openModelLink(context, it) }
                     }
-                    current is ModelPage.Catalog -> ProviderCatalog(snapshot, body) {
+                    current is ModelPage.Catalog -> ProviderCatalog(snapshot, body, pad) {
                         navigate(ModelPage.Connect(it))
                     }
                     current is ModelPage.Pick && snapshot != null -> ModelPicker(
@@ -170,9 +175,10 @@ internal fun ModelsScreen(
                                 ModelTarget.Chat -> Unit
                             }
                         },
+                        padding = pad,
                     )
                     else -> key(current) {
-                        ModelScroll(body, if (onboarding && current == ModelPage.Overview) snapshot?.selection else null) {
+                        ModelScroll(body, pad, if (onboarding && current == ModelPage.Overview) snapshot?.selection else null) {
                             when (current) {
                                 ModelPage.Overview -> if (onboarding) {
                                     ModelOnboarding(
@@ -233,13 +239,14 @@ internal fun ModelsScreen(
 @Composable
 private fun ModelScroll(
     modifier: Modifier,
+    padding: PaddingValues,
     selectedModel: ModelSelection? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
     LaunchedEffect(selectedModel) { if (selectedModel != null) scroll.scrollTo(0) }
     Column(
-        modifier.verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
+        modifier.verticalScroll(scroll).padding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
@@ -380,6 +387,7 @@ private fun ConnectionDetails(
 private fun ProviderCatalog(
     snapshot: ModelsSnapshot?,
     modifier: Modifier,
+    padding: PaddingValues,
     onPick: (ModelProvider) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -389,7 +397,7 @@ private fun ProviderCatalog(
     }
     val featured = providers.filter { it.featured && query.isBlank() && !connectedOnly }
     LazyColumn(
-        modifier, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
+        modifier, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { ModelHeading("Connect a provider", large = true) }
@@ -622,6 +630,7 @@ internal fun ModelPicker(
     onDefault: (Boolean) -> Unit,
     botChoice: ModelSelection? = null,
     taskPicker: Boolean = false,
+    padding: PaddingValues = PaddingValues(bottom = 24.dp),
 ) {
     var query by remember { mutableStateOf("") }
     val saved = when (target) {
@@ -647,7 +656,7 @@ internal fun ModelPicker(
         if (choices.isEmpty()) null else connection to choices.sortedByDescending { "${connection.id}/${it.id}" in favourites }
     }
     LazyColumn(
-        modifier, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
+        modifier, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { ModelHeading(title, large = true) }

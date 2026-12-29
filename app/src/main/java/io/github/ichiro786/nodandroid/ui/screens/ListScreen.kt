@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -74,8 +73,7 @@ internal fun TasksScreen(
     val bottom = padding.calculateBottomPadding() + 16.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refreshManually,
-            Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
+        WorkRefresh(home.refreshing, repository::refreshManually, padding, Modifier.fillMaxSize().hazeSource(haze)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(88),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 item {

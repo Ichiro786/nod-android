@@ -145,7 +145,6 @@ internal fun NodApp(
     val inVoice = entry?.destination?.hasRoute<NodRoute.Voice>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
-    val working = home.state == NodState.Thinking || home.state == NodState.Working
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -201,10 +200,11 @@ internal fun NodApp(
             switchTab(NodTab.Chat)
         }
     }
-    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val keyboard = WindowInsets.ime.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
     val topSpace by animateDpAsState(
-        targetValue = if (settingsChrome) 68.dp else if (working) 122.dp else 86.dp,
+        targetValue = headerClearance(settingsChrome),
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "Header clearance",
     )
@@ -228,19 +228,10 @@ internal fun NodApp(
     val motion = MaterialTheme.motionScheme
     val transitions = remember(slide, motion) { NavTransitions(slide, motion.defaultSpatialSpec()) }
 
-    val chatKeyboard = selected == NodTab.Chat && WindowInsets.ime.getBottom(density) > 0
-    val padding by rememberUpdatedState(
-        PaddingValues(
-            start = safe.calculateStartPadding(layoutDirection) + 16.dp,
-            top = safe.calculateTopPadding() + topSpace + if (home.error != null) bannerHeight else 0.dp,
-            end = safe.calculateEndPadding(layoutDirection) + 16.dp,
-            bottom = safe.calculateBottomPadding() + when {
-                chatKeyboard -> 0.dp
-                settingsChrome || inTask -> 16.dp
-                else -> 82.dp
-            },
-        ),
-    )
+    val pillNav = !settingsChrome && !inModels && !inTask
+    val padding by rememberUpdatedState(ChromePadding(safe, keyboard,
+        top = topSpace + if (home.error != null) bannerHeight else 0.dp,
+        bottom = navClearance(pillNav), side = 16.dp))
 
     CompositionLocalProvider(LocalConnection provides home.connection) {
     ModalNavigationDrawer(
@@ -417,8 +408,9 @@ internal fun NodApp(
             if (settingsChrome) {
                 SettingsHeader(haze, onBack = { nav.popBackStack() }, title = settingsChromeTitle(inApps, trustPage, inUsage, inNotifications))
             } else if (!inModels) {
-                FloatingHeader(haze, home.state, home.step, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
-                    onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null)
+                FloatingHeader(haze, home.state, home.step.takeIf { home.working && selected == NodTab.Chat }, ::openDrawer, openSettings, Modifier.align(Alignment.TopCenter),
+                    onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
+                    chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" })
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
             chatPanel?.let { action ->
@@ -438,7 +430,7 @@ internal fun NodApp(
                     }
                 }
             }
-            if (!settingsChrome && !inModels && !inTask && !chatKeyboard) FloatingPillNav(
+            if (pillNav) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
                 needsYou = home.needsYou,
@@ -446,9 +438,10 @@ internal fun NodApp(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        // Not the keyboard: it slides over the pill while the composer rises above both.
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     )
-                    .padding(bottom = 20.dp),
+                    .padding(bottom = 12.dp),
             )
         }
     }

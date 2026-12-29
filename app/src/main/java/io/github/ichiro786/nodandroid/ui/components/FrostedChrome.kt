@@ -33,14 +33,10 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     val colors = MaterialTheme.colorScheme
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
-    val surface = when {
-        oled -> Color(0xFF141414)
-        dark -> colors.surfaceContainer
-        else -> colors.surfaceContainerLow
-    }
-    val tint = if (oled) .78f else if (dark) .66f else .60f
-    val fallback = if (oled) .90f else if (dark) .86f else .82f
-    val hairline = Color.White.copy(alpha = if (oled) .12f else if (dark) .08f else .80f)
+    val surface = if (oled) colors.surfaceContainerHigh else if (dark) colors.surfaceContainer else colors.surfaceContainerLow
+    val tint = if (dark) .62f else .56f
+    val fallback = .92f
+    val hairline = if (dark) colors.onSurface.copy(alpha = .10f) else colors.surfaceContainerLowest.copy(alpha = .80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31) {
         Modifier.hazeEffect(hazeState) {
             backgroundColor = surface
@@ -54,7 +50,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     }
 
     if (scrim) return then(backdrop)
-    return shadow(6.dp, shape, clip = false)
+    return shadow(2.dp, shape, clip = false)
         .clip(shape)
         .then(backdrop)
         .border(1.dp, hairline, shape)

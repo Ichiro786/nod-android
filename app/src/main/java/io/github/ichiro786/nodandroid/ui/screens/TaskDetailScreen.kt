@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +40,7 @@ internal fun TaskDetailScreen(
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        PullToRefreshBox(home.refreshing, repository::refresh,
-            Modifier.fillMaxSize().hazeSource(haze).padding(top = padding.calculateTopPadding())) {
+        WorkRefresh(home.refreshing, repository::refresh, padding, Modifier.fillMaxSize().hazeSource(haze)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(66),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (record.error) item { WorkError("Couldn’t load task details.") { record.retry++ } }
@@ -147,7 +145,7 @@ internal fun TaskDetailScreen(
             }
         }
         if (task != null) {
-            Row(Modifier.align(Alignment.BottomCenter).padding(padding.workContent(4)).fillMaxWidth(),
+            Row(Modifier.align(Alignment.BottomCenter).padding(padding.dockContent(4)).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canStop) {
                     Box(Modifier.frosted(haze, CircleShape)) {

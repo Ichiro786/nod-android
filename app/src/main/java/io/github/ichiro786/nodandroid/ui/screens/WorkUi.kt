@@ -7,6 +7,9 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -130,9 +133,32 @@ internal class WorkRead<T> {
 @Composable internal fun PaddingValues.workContent(extraBottom: Int = 0): PaddingValues {
     val direction = LocalLayoutDirection.current
     return PaddingValues(
-        start = calculateStartPadding(direction), end = calculateEndPadding(direction),
+        start = calculateStartPadding(direction), top = calculateTopPadding(), end = calculateEndPadding(direction),
         bottom = calculateBottomPadding() + extraBottom.dp,
     )
+}
+
+/** The same clearance without the header, for controls pinned above the navigation. */
+@Composable internal fun PaddingValues.dockContent(extraBottom: Int = 0): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(start = calculateStartPadding(direction), end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding() + extraBottom.dp)
+}
+
+/** Pull to refresh for a list that scrolls beneath the floating header: the indicator lands below it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable internal fun WorkRefresh(
+    refreshing: Boolean, refresh: () -> Unit, padding: PaddingValues, modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    // Background refreshes stay quiet: only a pull shows the indicator.
+    PullToRefreshBox(refreshing && pulled, { pulled = true; refresh() }, modifier, state, indicator = {
+        PullToRefreshDefaults.LoadingIndicator(state, refreshing && pulled,
+            Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()))
+    }, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

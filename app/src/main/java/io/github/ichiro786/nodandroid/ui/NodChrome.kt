@@ -50,6 +50,17 @@ internal data class BelowPadding(private val base: PaddingValues, private val to
     override fun calculateBottomPadding() = base.calculateBottomPadding()
 }
 
+/** Room for a list between the floating header and a dock measured by its scaffold, both read only in layout. */
+@Immutable
+internal data class DockPadding(
+    private val chrome: PaddingValues, private val dock: PaddingValues, private val side: Dp, private val gap: Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = side
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = side
+    override fun calculateTopPadding() = chrome.calculateTopPadding() + gap
+    override fun calculateBottomPadding() = dock.calculateBottomPadding() + gap
+}
+
 /** Bottom padding resolved during layout, so keyboard motion relayouts instead of recomposing. */
 internal fun Modifier.bottomPadding(padding: PaddingValues): Modifier = layout { measurable, constraints ->
     val bottom = padding.calculateBottomPadding().roundToPx().coerceAtLeast(0)

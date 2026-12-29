@@ -3,13 +3,14 @@ package io.github.ichiro786.nodandroid.screens
 import androidx.compose.ui.test.*
 import org.junit.Test
 
+/** The screens the owner reviews, drawn at phone width. */
 class BaselineShots : ScreenRig() {
     @Test fun chat() { launch(); await("On it."); shot("chat-idle") }
 
     @Test fun working() {
         host.turns = """[{"id":"${uuid(95)}","status":"running","source":"user"}]"""
         host.activity = """[{"turnId":"${uuid(95)}","since":"${Fixtures.ago(1)}","doing":"tool","tool":"Reading Pricing 2027"}]"""
-        launch(); await("Chat activity"); shot("chat-working")
+        launch(); await("Reading Pricing"); shot("chat-working")
     }
 
     @Test fun drawer() { launch(); rule.onNodeWithContentDescription("Open menu").performClick(); shot("drawer") }
