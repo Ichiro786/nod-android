@@ -6,6 +6,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,54 +14,37 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
-/** How the NavHost moves between two destinations. */
-internal enum class NavMotion { FadeThrough, Forward, Backward, Grow }
+/** How the NavHost moves between two destinations. What is visible while it does is [DestinationGate]'s decision. */
+internal enum class NavMotion { FadeThrough, Forward, Backward, Grow, Fold }
 
 /**
- * Switching tabs fades through, so two screens are never drawn on top of each other.
- * Opening a sub-screen, or going back from one, slides on the shared X axis so predictive Back previews it.
- * Opening a screen from a tapped row ([grows]: Tasks to a task) fades through while growing out of that row;
- * going back still slides, so predictive Back is unchanged.
+ * Switching tabs fades through. Opening a sub-screen, or going back from one, slides on the shared X axis.
+ * Opening a screen from a tapped row ([grows]: Tasks to a task) opens it out of that row, and going back folds it in again.
+ * A back swipe is none of these: there the screen follows the finger ([NavTransitions.swipeExit]).
  */
 internal fun navMotion(fromTab: Boolean, toTab: Boolean, pop: Boolean, grows: Boolean = false): NavMotion = when {
     toTab && (fromTab || !pop) -> NavMotion.FadeThrough
-    pop -> NavMotion.Backward
+    pop -> if (grows) NavMotion.Fold else NavMotion.Backward
     grows -> NavMotion.Grow
     else -> NavMotion.Forward
 }
 
-// M3 fade-through and shared-axis timing: the outgoing screen is gone before the incoming one starts to show.
+// M3 fade-through timing for content that changes inside one surface: the old words are gone before the new ones show.
 internal const val FadeOutMillis = 90
 internal const val FadeInMillis = 210
 private const val FadeThroughScale = 0.92f
-/** Starting scale of a screen growing out of a row: smaller than fade-through, so the row it came from reads. */
-internal const val GrowScale = 0.85f
 
 private fun fadeInSpec() = tween<Float>(FadeInMillis, delayMillis = FadeOutMillis, easing = LinearOutSlowInEasing)
 private fun fadeOutSpec() = tween<Float>(FadeOutMillis, easing = FastOutLinearInEasing)
 
-/** Growing in when the old content is already gone (a key swap), so there is nothing to wait out. */
-internal fun growInSpec() = tween<Float>(FadeInMillis, easing = LinearOutSlowInEasing)
-
-internal fun fadeThroughEnter(): EnterTransition =
-    fadeIn(fadeInSpec()) + scaleIn(fadeInSpec(), initialScale = FadeThroughScale)
-
-internal fun fadeThroughExit(): ExitTransition = fadeOut(fadeOutSpec())
-
-/**
- * Container transform, approximated: fade-through timing, scaling up from [origin] (the tapped row's centre).
- * The outgoing screen is gone before this one shows, so the two never overlap.
- */
-internal fun growThroughEnter(origin: TransformOrigin): EnterTransition =
-    fadeIn(fadeInSpec()) + scaleIn(fadeInSpec(), initialScale = GrowScale, transformOrigin = origin)
+/** The header changing hands. Its height is not animated: content clearance already moves on its own spring. */
+internal fun chromeThrough(): ContentTransform = ContentTransform(fadeIn(fadeInSpec()), fadeOut(fadeOutSpec()), 0f, null)
 
 /**
  * One surface becoming another in place (an approval into its receipt, the composer into its recording bar): the
@@ -68,19 +52,10 @@ internal fun growThroughEnter(origin: TransformOrigin): EnterTransition =
  * before the new one starts to show, and both are clipped to the morphing bounds only while it runs.
  */
 internal fun morphThrough(size: FiniteAnimationSpec<IntSize>): ContentTransform =
-    ContentTransform(fadeIn(fadeInSpec()), fadeThroughExit(), 0f, SizeTransform(clip = true) { _, _ -> size })
+    ContentTransform(fadeIn(fadeInSpec()), fadeOut(fadeOutSpec()), 0f, SizeTransform(clip = true) { _, _ -> size })
 
 /**
- * Where a screen grows from: [center] of the tapped row as a fraction of the [root] it is drawn in. Clamped, and
- * the middle of the screen if the root has no size yet.
- */
-internal fun growOrigin(center: Offset, root: IntSize): TransformOrigin {
-    if (root.width <= 0 || root.height <= 0) return TransformOrigin.Center
-    return TransformOrigin((center.x / root.width).coerceIn(0f, 1f), (center.y / root.height).coerceIn(0f, 1f))
-}
-
-/**
- * Where a tappable row was last placed, so a tap can grow the next screen out of it. A plain holder, not state:
+ * Where a tappable row was last placed, so a tap can open the next screen out of it. A plain holder, not state:
  * placing (every scroll frame) never recomposes anything.
  */
 internal class GrowSpot {
@@ -90,28 +65,34 @@ internal class GrowSpot {
         coordinates = placed
     }
 
-    /** The row's centre as a [TransformOrigin], or null when it is not on screen (the caller falls back). */
-    fun origin(): TransformOrigin? {
-        val placed = coordinates?.takeIf { it.isAttached } ?: return null
-        return growOrigin(placed.boundsInRoot().center, placed.findRootCoordinates().size)
-    }
+    /** The row's bounds on screen, or null when it is not on screen (the caller falls back to sliding). */
+    fun origin(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInRoot()?.takeIf { it.width > 0 && it.height > 0 }
 }
 
 /**
- * NavHost transitions. [slide] is the shared-axis travel in pixels, already negative in right-to-left layouts;
- * [spatial] is a motion scheme spatial spec so the slide settles in about 300 ms and can be seeked by Back.
+ * NavHost transitions: movement only. [slide] is the shared-axis travel in pixels, already negative in right-to-left
+ * layouts; the specs come from the motion scheme.
  */
-internal class NavTransitions(private val slide: Int, private val spatial: FiniteAnimationSpec<IntOffset>) {
-    fun enter(motion: NavMotion, origin: TransformOrigin = TransformOrigin.Center): EnterTransition = when (motion) {
-        NavMotion.FadeThrough -> fadeThroughEnter()
-        NavMotion.Grow -> growThroughEnter(origin)
-        NavMotion.Forward -> slideInHorizontally(spatial) { slide } + fadeIn(fadeInSpec())
-        NavMotion.Backward -> slideInHorizontally(spatial) { -slide } + fadeIn(fadeInSpec())
+internal class NavTransitions(
+    private val slide: Int, private val spatial: FiniteAnimationSpec<IntOffset>, private val scale: FiniteAnimationSpec<Float>,
+) {
+    fun enter(motion: NavMotion): EnterTransition = when (motion) {
+        NavMotion.FadeThrough -> scaleIn(scale, initialScale = FadeThroughScale)
+        NavMotion.Grow, NavMotion.Fold -> EnterTransition.None
+        NavMotion.Forward -> slideInHorizontally(spatial) { slide }
+        NavMotion.Backward -> slideInHorizontally(spatial) { -slide }
     }
 
     fun exit(motion: NavMotion): ExitTransition = when (motion) {
-        NavMotion.FadeThrough, NavMotion.Grow -> fadeThroughExit()
-        NavMotion.Forward -> slideOutHorizontally(spatial) { -slide } + fadeOut(fadeOutSpec())
-        NavMotion.Backward -> slideOutHorizontally(spatial) { slide } + fadeOut(fadeOutSpec())
+        NavMotion.FadeThrough, NavMotion.Grow, NavMotion.Fold -> ExitTransition.None
+        NavMotion.Forward -> slideOutHorizontally(spatial) { -slide }
+        NavMotion.Backward -> slideOutHorizontally(spatial) { slide }
     }
+
+    /** Linear, because the finger is the clock: a swipe across half the screen moves the card half the screen. */
+    fun swipeExit(direction: Int): ExitTransition = slideOutHorizontally(tween(SwipeMillis, easing = LinearEasing)) { it * direction }
+
+    fun swipeEnter(direction: Int): EnterTransition = slideInHorizontally(tween(SwipeMillis, easing = LinearEasing)) { -it / 4 * direction }
 }
+
+private const val SwipeMillis = 300

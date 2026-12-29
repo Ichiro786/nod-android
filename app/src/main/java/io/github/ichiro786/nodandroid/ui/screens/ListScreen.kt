@@ -18,7 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onPlaced
 import io.github.ichiro786.nodandroid.ui.GrowSpot
 import androidx.compose.ui.graphics.Color
@@ -45,7 +45,7 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit, show: TaskSegment? = null, shown: () -> Unit = {},
+    openTask: (String, Rect?) -> Unit, prefill: (String) -> Unit, show: TaskSegment? = null, shown: () -> Unit = {},
 ) {
     var segment by rememberSaveable { mutableStateOf(show ?: TaskSegment.Today) }
     LaunchedEffect(show) { if (show != null) { segment = show; shown() } }

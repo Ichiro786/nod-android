@@ -9,7 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
@@ -39,13 +39,13 @@ internal fun Home.inboxItems(): List<InboxItem> {
 }
 
 @Composable
-internal fun Inbox(home: Home, repository: NodRepository, openTask: (String, TransformOrigin?) -> Unit, openChat: () -> Unit) {
+internal fun Inbox(home: Home, repository: NodRepository, openTask: (String, Rect?) -> Unit, openChat: () -> Unit) {
     val rows = remember(home.messages, home.tasks, home.runs, home.answered, home.hidden, home.verification, home.firstBriefIds) {
         home.inboxItems()
     }
     var all by remember(home.botId) { mutableStateOf(false) }
     val action = rememberWorkAction()
-    fun open(item: InboxItem, origin: TransformOrigin?) {
+    fun open(item: InboxItem, origin: Rect?) {
         if (item.task != null) { all = false; openTask(item.task.id, origin) }
         else action.perform("This message is no longer available.") {
             repository.jumpTo(item.id)

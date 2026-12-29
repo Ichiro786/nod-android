@@ -23,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onPlaced
 import io.github.ichiro786.nodandroid.ui.GrowSpot
 import androidx.compose.ui.graphics.StrokeCap
@@ -231,7 +231,7 @@ private const val LatestCount = 5
 private const val RailCount = 8
 
 internal class ActivityRails(
-    val artifacts: WorkRead<ArtifactPage>, val openTask: (String, TransformOrigin?) -> Unit, val openTasks: (TaskSegment) -> Unit,
+    val artifacts: WorkRead<ArtifactPage>, val openTask: (String, Rect?) -> Unit, val openTasks: (TaskSegment) -> Unit,
     val openArtifacts: () -> Unit, val openHistory: () -> Unit,
 )
 
