@@ -62,6 +62,13 @@ The optional Android Firebase configuration is app/google-services.json for io.g
 - The grid editor saves a new artifact revision. It requires the complete latest file up to 1 MiB. CSV and TSV preserve untouched bytes. Simple single-sheet XLSX supports ordinary string and numeric cells. Formula, protected, merged and complex workbooks are read-only or require saving a copy to avoid rewriting unsupported data. Preview limits bound inflated bytes, rows, columns and cell counts.
 - The system document picker handles uploads and exports. Chat media uses bounded downloads with playback progress. Large files need Save a copy. Upload status is indeterminate because a content provider may not report a length.
 
+## Android 0.12.0 (18)
+
+- `/schedule-runs` is fetched when `/schedules` or a schedule turn in the snapshot changes, when a screen asks, and after a failure. `/tasks` is still fetched on every refresh, because a bot's delegated task can start needing you without a turn in this chat.
+- Reactions are held back while a question is open, since the host turns a reaction into a reply and that reply would answer it.
+- Message edit and delete are absent from the menu because the host has no route for them. A failed send can be retried, edited and sent again, or discarded, since it exists only on the phone.
+- Screens are checked with rendered phone-width images from fixtures (`app/src/test/.../screens`). No device or emulator was available. See `docs/screens`.
+
 ## Nod 0.11.2 to 0.11.4
 
 Compared from source, with no live host. The server adds and removes no routes between the tags.

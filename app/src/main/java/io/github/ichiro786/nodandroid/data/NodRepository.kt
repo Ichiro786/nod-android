@@ -156,6 +156,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var doneJob: Job? = null
     private val liveness = Liveness()
     private var savedChat: ChatCache? = null
+    private val lists = ListSync()
+    private var scheduleTurns = emptySet<String>()
     private val drawerState = MutableStateFlow(DrawerMemory())
     val drawer = drawerState.asStateFlow()
     private var graceJob: Job? = null
@@ -269,6 +271,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     private fun switch(next: NodApi?, setup: PhoneSetup, chat: ChatCache? = null) {
         savedChat = null
+        lists.reset()
+        scheduleTurns = emptySet()
         drawerState.value = DrawerMemory()
         session.cancel()
         chats.clear()
@@ -327,12 +331,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                 if (dropped || !data.online) refresh()
                                 dropped = false
                             }
-                            "refresh" -> refresh()
+                            "refresh" -> follow()
                             "activity" -> {
                                 data = data.withActivity(event.items)
                                 if (data.current.isNotEmpty()) busy()
                             }
-                            "trace" -> if (event.turnId in data.turns) refresh()
+                            "trace" -> if (event.turnId in data.turns) follow()
                             "delta" -> {
                                 frame.add(event)
                                 if (frame.size == 1) launch {
@@ -438,9 +442,18 @@ internal class NodRepository(private val store: PairingStore, private val connec
         refresh()
     }
 
-    fun refresh() = refreshLists(queue = true)
+    fun refresh() {
+        lists.forceAll()
+        refreshLists(queue = true)
+    }
 
-    fun refreshManually() = refreshLists(queue = false)
+    /** The server said something changed. Lists that can tell they didn't are left alone. */
+    private fun follow() = refreshLists(queue = true)
+
+    fun refreshManually() {
+        lists.forceAll()
+        refreshLists(queue = false)
+    }
 
     private fun refreshLists(queue: Boolean) {
         val client = api ?: return
@@ -454,7 +467,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 data = data.copy(refreshing = true)
                 val botId = data.botId
                 coroutineScope {
-                    launch state@{
+                    val state = launch state@{
                         try {
                             val snapshot = client.get<Snapshot>("state")
                             if (botId != null && snapshot.bots.none { it.id == botId }) {
@@ -485,8 +498,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
                         val items = client.get<List<Schedule>>("schedules").filter { it.botId == botId }
                         data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
                         val ids = items.map { it.id }.toSet()
-                        val runs = try { client.get<Runs>("schedule-runs?limit=100").runs }
-                        catch (_: Exception) { currentCoroutineContext().ensureActive(); emptyList() }
+                        // The snapshot says whether a schedule ran, so it decides whether the long history is needed.
+                        state.join()
+                        val turns = scheduleTurns
+                        if (!lists.planRuns(items, turns)) return@loadList
+                        val runs = try { client.get<Runs>("schedule-runs?limit=100").runs.also { lists.runsFetched(items, turns) } }
+                        catch (_: Exception) { currentCoroutineContext().ensureActive(); lists.runsFailed(); emptyList() }
                         // The onboarding brief is hidden from /schedules. Match its delivery only
                         // against messages already scoped to this chat, never display its raw preview.
                         data = data.copy(runs = runs.filter { it.scheduleId in ids },
@@ -526,6 +543,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         chats.entries.removeAll { (id, chat) -> chat.thread != s.threadId || (id != null && s.bots.none { it.id == id }) }
         val same = old.thread == s.threadId && old.cleared == s.chatClearedAt
         val turns = s.turns.filter { it.botId == botId }
+        scheduleTurns = workSignature(s.turns, botId, "schedule")
         val background = (if (same) old.background else emptySet()) +
             backgroundTurns(turns, s.activity.filter { it.botId == botId })
         val pending = s.pendingAnswerChoiceMessageIds?.toSet()

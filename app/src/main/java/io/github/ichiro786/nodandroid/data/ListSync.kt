@@ -16,8 +16,10 @@ internal fun workSignature(turns: List<Turn>, botId: String?, source: String): S
 /**
  * Decides which side lists a refresh fetches.
  *
- * Every refresh (each SSE refresh, trace, send) used to fetch /tasks and /schedule-runs?limit=100 whether or not
- * anyone could see them. Now /tasks is fetched while a screen shows it, when this chat's task turns change, when
+ * The repository uses the /schedule-runs half: that history is long and /schedules already says when it moved. It
+ * still fetches /tasks every time, because a bot's delegated task can start needing you without a turn in this chat.
+ *
+ * The policy: /tasks is fetched while a screen shows it, when this chat's task turns change, when
  * it's older than [TaskMaxAgeMs] (Chat still counts tasks that need you), or when forced by the user or a change
  * the app made. /schedule-runs is fetched while Scheduled is shown, when /schedules (which carries each lastRun)
  * changes, when this chat's schedule turns change, or when forced. Not thread-safe: the repository uses it on Main.
