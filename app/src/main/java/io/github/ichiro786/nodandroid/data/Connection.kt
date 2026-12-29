@@ -3,8 +3,6 @@ package io.github.ichiro786.nodandroid.data
 import android.content.Context
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.OpenableColumns
 import java.io.File
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -128,6 +126,8 @@ internal class PairingStore(private val context: Context) {
 
     suspend fun saveDrawer(memory: DrawerMemory) = saveSignIn(wire.encodeToString(DrawerMemory.serializer(), memory), drawerKey)
 
+    val resolver: ContentResolver get() = context.contentResolver
+
     suspend fun health(): ModelHealth? = signIn(healthKey)?.let { wire.decodeFromString<ModelHealth>(it) }
 
     suspend fun saveHealth(health: ModelHealth) = saveSignIn(wire.encodeToString(ModelHealth.serializer(), health), healthKey)
@@ -249,6 +249,8 @@ internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     else -> "Can’t reach your computer. Check the address and connection."
 }
 
+private const val UploadLimit = 90L * 1024 * 1024
+
 /** [transport] answers requests in place of the network. Only tests pass one. */
 internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
     internal fun handoffCall(path: String) = client.newCall(Request.Builder().url(pair.origin + "/api/browser-handoff/stream?" + path).build())
@@ -365,26 +367,30 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             }
     }
 
-    suspend fun upload(resolver: ContentResolver, uri: Uri): Attachment = withContext(Dispatchers.IO) {
-        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }?.substringAfterLast('/')?.take(200)?.takeIf { it.isNotBlank() && !it.contains(pair.token) } ?: "attachment"
-        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+    suspend fun upload(resolver: ContentResolver, item: MediaItem, smaller: Boolean = false, progress: (Float) -> Unit = {}): Attachment = withContext(Dispatchers.IO) {
+        require(item.uri.scheme == ContentResolver.SCHEME_CONTENT)
+        val shrunk = if (smaller && item.picture) runCatching { resolver.shrink(item) }.getOrNull() else null
+        val name = item.name.substringAfterLast('/').take(200).takeIf { it.isNotBlank() && !it.contains(pair.token) }
+            ?.let { if (shrunk != null) it.substringBeforeLast('.') + ".jpg" else it } ?: "attachment"
+        val mime = (if (shrunk != null) "image/jpeg" else item.mime).toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+        val length = shrunk?.size?.toLong() ?: item.size
+        if (length > UploadLimit) throw HttpFailure(413)
         val file = object : RequestBody() {
             override fun contentType() = mime
             override fun isOneShot() = true
             override fun writeTo(sink: BufferedSink) {
-                val input = resolver.openInputStream(uri) ?: throw IOException()
+                val input = shrunk?.inputStream() ?: resolver.openInputStream(item.uri) ?: throw java.io.FileNotFoundException()
                 input.use {
-                    val buffer = ByteArray(32768)
-                    var total = 0
+                    val buffer = ByteArray(65536)
+                    var total = 0L
                     while (true) {
                         val count = it.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 90 * 1024 * 1024) throw HttpFailure(413)
+                        if (total > UploadLimit) throw HttpFailure(413)
                         sink.write(buffer, 0, count)
+                        // The last stretch is the host saving the file, so the bar never claims to be finished early.
+                        if (length > 0) progress((total.toFloat() / length).coerceAtMost(1f) * .95f)
                     }
                 }
             }

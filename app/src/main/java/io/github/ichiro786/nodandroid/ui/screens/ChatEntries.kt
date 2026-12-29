@@ -19,6 +19,22 @@ internal fun <T> Flow<T>.throttleLatest(periodMs: Long): Flow<T> = conflate().tr
     delay(periodMs)
 }
 
+/**
+ * Everything in this chat, newest first. The host's order is final for what it has. A message still being sent is the
+ * newest thing there is; one that failed stays at the time it was written, so an old failure never sits under today.
+ */
+internal fun timeline(saved: List<Message>, outgoing: List<Message>, failed: Set<String>): List<Message> {
+    fun at(message: Message) = runCatching { java.time.Instant.parse(message.createdAt) }.getOrNull()
+    val rows = saved.distinctBy { it.id }.toMutableList()
+    val known = rows.mapTo(HashSet()) { it.id }
+    for (message in outgoing.distinctBy { it.id }.filterNot { it.id in known }) {
+        val written = at(message).takeIf { message.id in failed }
+        val place = if (written == null) rows.size else rows.indexOfLast { row -> at(row)?.let { it <= written } == true } + 1
+        rows.add(place, message)
+    }
+    return rows.asReversed()
+}
+
 /** One row of the chat list. A [streaming] row is a reply still arriving, shown as an assistant message. */
 internal data class ChatEntry(val key: String, val message: Message, val streaming: Boolean = false)
 

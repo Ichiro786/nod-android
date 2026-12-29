@@ -54,6 +54,7 @@ import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
 import io.github.ichiro786.nodandroid.ui.components.LocalPopout
 import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
+import io.github.ichiro786.nodandroid.ui.picker.*
 import io.github.ichiro786.nodandroid.ui.components.PopoutLayer
 import io.github.ichiro786.nodandroid.ui.components.behindPopout
 import io.github.ichiro786.nodandroid.ui.components.rememberPopoutState
@@ -254,10 +255,11 @@ internal fun NodApp(
         bottom = navClearance(pillNav), side = 16.dp))
 
     val popout = rememberPopoutState()
-    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout, LocalReads provides reads) {
+    val picker = remember { PickerState() }
+    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
-        modifier = Modifier.behindPopout(popout).then(if (popout.current == null) Modifier else Modifier.clearAndSetSemantics { }),
+        modifier = Modifier.behindPopout(popout).then(if (popout.current == null && picker.request == null) Modifier else Modifier.clearAndSetSemantics { }),
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen || (selected != null && !inSkills),
         drawerContent = {
@@ -493,6 +495,7 @@ internal fun NodApp(
     }
     }
     PopoutLayer(popout)
+    PickerLayer(picker, haze)
     }
     }
 }

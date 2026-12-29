@@ -37,6 +37,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onPlaced
+import io.github.ichiro786.nodandroid.ui.GrowSpot
 import io.github.ichiro786.nodandroid.ui.morphThrough
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -55,26 +57,31 @@ private const val codeRefusal = "A payment is waiting for its card security code
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
     change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit,
-    attachment: Attachment?, changeAttachment: (Attachment?) -> Unit, openArtifacts: () -> Unit, confirmClear: () -> Unit, clear: () -> Unit,
+    openArtifacts: () -> Unit, confirmClear: () -> Unit, clear: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var pins by remember { mutableStateOf(emptyList<BotMention>()) }
-    var attachMenu by remember { mutableStateOf(false) }
+    val tray = repository.uploads
+    val files by tray.files.collectAsState()
+    val waiting by tray.sending.collectAsState()
+    val picker = io.github.ichiro786.nodandroid.ui.picker.LocalPicker.current
+    val plus = remember { GrowSpot() }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var clip by remember { mutableStateOf<File?>(null) }
     var resumed by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
-    LaunchedEffect(attachment?.id, home.online, resumed) {
-        if (attachment != null && home.online) try {
-            if (!repository.renew(attachment)) {
-                changeAttachment(null)
-                error = "Attachment expired. Attach it again."
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-          catch (_: Exception) { error = "Couldn’t check attachment. Try again." }
+    // Files expire on the host if the message takes too long, so what is already there is checked on return.
+    LaunchedEffect(home.online, resumed) {
+        if (home.online) for (file in tray.files.value) file.done?.let { done ->
+            try {
+                if (!repository.renew(done)) tray.fail(file.id, "This file expired. " + if (file.item != null) "Retry to upload it again." else "Attach it again.")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (_: Exception) { }
+        }
     }
     val available = home.canSend && progress == null
     val queue = home.canQueue && progress == null
@@ -138,21 +145,6 @@ internal fun ChatComposer(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) record() else error = "Allow microphone access in Android Settings to send voice messages."
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            progress = "Uploading…"
-            error = null
-            try {
-                changeAttachment(repository.upload(context.contentResolver, uri))
-            } catch (e: Exception) {
-                ensureActive()
-                error = if (e is HttpFailure && e.code == 413) e.explanation()
-                    else "Upload failed. Check access and choose a file under 90 MiB."
-            } finally {
-                progress = null
-            }
-        }
-    }
     fun sendVoice() {
         val file = clip ?: return
         val mic = recorder ?: return
@@ -182,7 +174,7 @@ internal fun ChatComposer(
         }
     }
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
-    val showMic = draft.text.isBlank() && attachment == null && recorder == null
+    val showMic = draft.text.isBlank() && files.isEmpty() && recorder == null
     // An empty composer stops the running turn; typing turns it back into Send, which queues.
     val showStop = showMic && home.stoppable
     val action = if (showStop) ComposerAction.Stop else if (showMic) ComposerAction.Record else ComposerAction.Send
@@ -196,6 +188,41 @@ internal fun ChatComposer(
     fun startRecording() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    fun submit() {
+        if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
+        else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
+        else if (home.refusesCode(draft.text)) error = codeRefusal
+        else if (files.any { it.done == null }) { tray.sendWhenReady(true); return }
+        else if (repository.send(draft.text, reply, files = files.mapNotNull { it.done },
+                mentions = validMentions(draft.text, pins, home.bots))) {
+            pins = emptyList()
+            tray.clear()
+            error = null
+            clear()
+            return
+        }
+        tray.sendWhenReady(false)
+    }
+    LaunchedEffect(waiting, files, queue) {
+        if (waiting && files.isEmpty()) tray.sendWhenReady(false)
+        else if (waiting && queue && files.all { it.done != null }) submit()
+    }
+    fun openPicker() {
+        val room = MaxFiles - files.size
+        if (room <= 0) { error = "One message carries up to $MaxFiles files."; return }
+        error = null
+        picker?.open(io.github.ichiro786.nodandroid.ui.picker.PickerRequest(
+            origin = plus.origin(), caption = draft.text, room = room, online = home.online, trust = repository.trust,
+            accepts = repository::safeInput, artifacts = openArtifacts,
+            clearChat = if (home.botId == null && home.messages.isNotEmpty()) confirmClear else null, refresh = repository::refresh,
+            send = { items, smaller, caption ->
+                change(TextFieldValue(caption, androidx.compose.ui.text.TextRange(caption.length)))
+                tray.add(items, smaller)
+                tray.sendWhenReady(true)
+            },
+            dismissed = { caption -> if (caption != draft.text) change(TextFieldValue(caption, androidx.compose.ui.text.TextRange(caption.length))) },
+        ))
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         if (home.botId == null && queue && recorder == null) {
@@ -212,14 +239,17 @@ internal fun ChatComposer(
                 IconButton({ error = null }) { Icon(Icons.Default.Close, "Dismiss error") }
             }
         }
+        // A greyed-out button says why.
+        val blocked = when {
+            queue || progress != null || recorder != null || draft.text.isBlank() && files.isEmpty() -> null
+            home.connection == Connection.Unauthorized -> "Pair this phone again to send."
+            !home.online -> "Sends once your computer is back. Your words are kept."
+            else -> "Nod is still taking your last message."
+        }
+        ComposerLine(blocked, "Why Send is off") { Text(it, Modifier.padding(start = 12.dp, bottom = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         ComposerLine(progress, "Composer progress") { Text(it, style = MaterialTheme.typography.labelLarge) }
-        ComposerLine(attachment, "Composer attachment") { file ->
-            Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    IconButton({ changeAttachment(null) }) { Icon(Icons.Default.Close, "Remove attachment") }
-                }
-            }
+        ComposerLine(files.takeIf { it.isNotEmpty() }, "Composer files") { list ->
+            UploadRow(list, waiting, tray::retry, tray::remove) { tray.sendWhenReady(false) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (recorder != null) {
@@ -228,35 +258,9 @@ internal fun ChatComposer(
             } else {
                 Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        FilledTonalIconButton({ attachMenu = true }, enabled = available, shape = CircleShape,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                            Icon(Icons.Default.Add, "Attachments and chat options")
-                        }
-                        DropdownMenu(attachMenu, { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("From this phone") }, enabled = attachment == null, onClick = {
-                                attachMenu = false
-                                try {
-                                    picker.launch(arrayOf("*/*"))
-                                } catch (_: Exception) {
-                                    error = "No file picker available."
-                                }
-                            })
-                            repository.trust?.let { trust ->
-                                VaultActions(trust, home.online, chat = true) { attachMenu = false; repository.refresh() }
-                            }
-                            DropdownMenuItem(text = { Text("From Artifacts") }, enabled = attachment == null, onClick = {
-                                attachMenu = false
-                                openArtifacts()
-                            })
-                            if (home.botId == null && home.messages.isNotEmpty()) {
-                                HorizontalDivider()
-                                DropdownMenuItem({ Text("Clear chat") }, {
-                                    attachMenu = false
-                                    confirmClear()
-                                })
-                            }
-                        }
+                    FilledTonalIconButton({ focusManager.clearFocus(); openPicker() }, Modifier.onPlaced(plus::place), enabled = progress == null, shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
+                        Icon(Icons.Default.Add, "Attachments and chat options")
                     }
                     BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
                         Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).padding(horizontal = 8.dp, vertical = 12.dp),
@@ -277,7 +281,7 @@ internal fun ChatComposer(
                         exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
                         repository.models?.let { ChatModels(it, repository.health.collectAsState().value) }
                     }
-                    if (!compact && !showMic) IconButton(::startRecording, enabled = available && attachment == null) {
+                    if (!compact && !showMic) IconButton(::startRecording, enabled = available && files.isEmpty()) {
                         ComposerIcon(ComposerAction.Record)
                     }
                 }
@@ -286,18 +290,9 @@ internal fun ChatComposer(
                 if (showStop) repository.stop()
                 else if (showMic) startRecording()
                 else if (recorder != null) sendVoice()
-                else if (draft.text.clearsChat()) error = "Tap + in the main chat and choose Clear chat."
-                else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
-                else if (home.refusesCode(draft.text)) error = codeRefusal
-                else if (repository.send(draft.text, reply, files = listOfNotNull(attachment),
-                        mentions = validMentions(draft.text, pins, home.bots))) {
-                    pins = emptyList()
-                    changeAttachment(null)
-                    error = null
-                    clear()
-                }
+                else submit()
             }, Modifier.size(60.dp), shape = RoundedCornerShape(corner),
-                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available || !home.online && home.awake else queue && (draft.text.isNotBlank() || attachment != null)) {
+                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available || !home.online && home.awake else queue && ((draft.text.isNotBlank() || files.isNotEmpty()) && !waiting)) {
                 AnimatedContent(action, label = "Record, send or stop") { ComposerIcon(it) }
             }
         }

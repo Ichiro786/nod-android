@@ -176,6 +176,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private val healthState = MutableStateFlow(ModelHealth())
     val health = healthState.asStateFlow()
     private var graceJob: Job? = null
+    /** Files waiting in the composer. A new pairing or another chat starts with an empty one. */
+    var uploads = tray()
+        private set
+    private fun tray() = UploadTray(session) { item, smaller, progress -> checkNotNull(api).upload(store.resolver, item, smaller, progress) }
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     /**
@@ -319,6 +323,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         liveness.reset()
         graceJob = null
         session = MainScope()
+        uploads = tray()
         api = next
         work = next?.let { client ->
             WorkRepository(client, { if (api === client) refresh() }, { id ->
@@ -452,6 +457,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (id == data.botId || (id != null && data.bots.none { it.id == id })) return
         refreshJob?.cancel()
         doneJob?.cancel()
+        uploads.clear()
         // Keep recent conversations in memory for this pairing only. Never restore stale activity or actions.
         chats[data.botId] = data
         val cached = chats.remove(id)
@@ -792,8 +798,6 @@ internal class NodRepository(private val store: PairingStore, private val connec
     }
 
     suspend fun picture(id: String) = checkNotNull(api).picture(id)
-    suspend fun upload(resolver: android.content.ContentResolver, uri: android.net.Uri) =
-        checkNotNull(api).upload(resolver, uri)
 
     suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?, pins: List<BotMention>) {
         check(data.canSend && botId == data.botId && safeInput(text) && data.verification.isEmpty())

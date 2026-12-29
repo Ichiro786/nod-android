@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.frosted
 
 @Composable
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
@@ -63,10 +64,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    var file by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     LaunchedEffect(requestedFile) {
         if (requestedFile != null) {
-            file = arrayListOf(requestedFile.id, requestedFile.name, requestedFile.mimeType.orEmpty())
+            repository.uploads.add(requestedFile)
             consumedFile()
         }
     }
@@ -122,9 +122,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = remember(home.messages, home.outgoing) {
-        (home.messages + home.outgoing).distinctBy { it.id }.asReversed()
-    }
+    val messages = remember(home.messages, home.outgoing, home.failedSends) { timeline(home.messages, home.outgoing, home.failedSends) }
     val structure = home.streams
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
@@ -267,11 +265,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
             val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
             val waitingTasks = home.tasks.count { it.status == "needs_you" }
-            if (waiting + waitingTasks > 0) {
-                // Counts only this chat's own turn and items waiting in this conversation.
-                val running = if (home.working) maxOf(home.turns.size, 1) else 0
+            // The floating toolbar: everything running and everything waiting, wherever it was started.
+            val running = (if (home.working) maxOf(home.turns.size, 1) else 0) + home.tasks.count { it.status == "working" }
+            if (waiting + waitingTasks + running > 0) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Row(Modifier.background(colors.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(start = 8.dp, end = 4.dp),
+                    Row(Modifier.frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true).heightIn(min = 48.dp).padding(start = 8.dp, end = if (waiting + waitingTasks > 0) 4.dp else 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatMark()
@@ -286,6 +284,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) {
                             Text("Review")
                         }
+                        else TextButton(tasks) { Text("View") }
                     }
                 }
             }
@@ -310,8 +309,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     choose = { switching = ModelSwitch(null, null, null) })
             }
             ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
-                attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
-                changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
                 openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
                 draft = TextFieldValue()
                 reply = null

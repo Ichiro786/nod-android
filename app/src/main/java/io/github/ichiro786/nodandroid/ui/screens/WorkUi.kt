@@ -54,6 +54,18 @@ internal fun moment(value: String, now: Instant = Instant.now(), zone: ZoneId = 
     }
 }
 
+/** The heading a day of photos sits under, or null for something with no date. */
+internal fun dateHeading(ms: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    if (ms <= 0) return null
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return when {
+        day >= today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day > today.minusDays(7) -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+        else -> DateTimeFormatter.ofPattern(if (day.year == today.year) "MMMM" else "MMMM yyyy").format(day)
+    }
+}
+
 internal fun dollars(amount: Double) = NumberFormat.getCurrencyInstance(Locale.US).format(amount)
 internal fun String.statusLabel() = when (this) {
     "needs_you" -> "Needs your nod"

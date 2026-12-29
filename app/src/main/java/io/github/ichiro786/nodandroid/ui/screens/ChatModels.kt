@@ -1,5 +1,11 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateContentSize
@@ -23,18 +29,29 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
     var open by remember { mutableStateOf(false) }
-    IconButton({ open = true; models.load() }, Modifier.semantics { contentDescription = "Choose chat model" }) {
-        val ink = MaterialTheme.colorScheme.primary
-        Canvas(Modifier.size(24.dp)) {
-            val stroke = Stroke(2.dp.toPx())
-            for (side in listOf(-1, 1)) {
-                for (y in listOf(0.28f, 0.5f, 0.72f)) {
-                    drawCircle(ink, size.width * .18f, Offset(center.x + side * size.width *
-                        (if (y == .5f) .24f else .18f), size.height * y), style = stroke)
-                }
-            }
-            drawLine(ink, Offset(center.x, 3.dp.toPx()), Offset(center.x, size.height - 3.dp.toPx()),
-                stroke.width, StrokeCap.Round)
+    val current by models.state.collectAsState()
+    val choice = current.snapshot?.selection
+    val connection = current.snapshot?.connections?.find { it.id == choice?.connectionId }
+    val record = if (connection != null && choice != null) health.of(connection, choice.modelId) else null
+    val name = choice?.let { current.snapshot?.modelName(it) }
+    val colors = MaterialTheme.colorScheme
+    val known = when {
+        record?.broken == true -> "last request failed"
+        record?.okAt != null -> "working"
+        else -> "not used yet"
+    }
+    Surface({ open = true; models.load() }, Modifier.widthIn(max = 124.dp).semantics {
+        contentDescription = "Choose chat model"
+        stateDescription = if (name == null) "None chosen" else "$name, $known"
+    }, shape = MaterialTheme.shapes.small, color = Color.Transparent) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // The dot is the same record the error card and Models read, so they can't disagree.
+            Box(Modifier.size(8.dp).background(when {
+                name == null || record?.broken == true -> colors.error
+                record?.okAt != null -> colors.tertiary
+                else -> colors.outlineVariant
+            }, CircleShape))
+            Text(name ?: "Model", maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         }
     }
     if (open) WorkSheet("Model and reasoning", { open = false }) {

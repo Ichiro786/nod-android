@@ -34,6 +34,7 @@ internal const val Phone = "w412dp-h892dp-420dpi"
 abstract class ScreenRig {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     internal val host = FakeHost()
+    internal val media = FakeMedia()
     internal lateinit var repository: NodRepository
 
     @Before fun keystore() = TestKeystore.install()
@@ -47,7 +48,9 @@ abstract class ScreenRig {
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
         rule.setContent {
             NodTheme(appearance, dark) {
-                NodApp(null, {}, repository, appearance, {}, {}, {})
+                androidx.compose.runtime.CompositionLocalProvider(io.github.ichiro786.nodandroid.ui.picker.LocalPhoneMedia provides media) {
+                    NodApp(null, {}, repository, appearance, {}, {}, {})
+                }
             }
         }
         rule.runOnUiThread {
