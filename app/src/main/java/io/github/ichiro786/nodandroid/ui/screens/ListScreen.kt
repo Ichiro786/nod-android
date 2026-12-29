@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.NodCookie
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -232,7 +233,7 @@ private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.I
 @Composable internal fun WorkShape(status: String, flower: Boolean = false, raised: Boolean = false) {
     val shape = when {
         flower -> MaterialShapes.Flower
-        status == "working" -> MaterialShapes.Cookie9Sided
+        status == "working" -> NodCookie
         status == "done" -> MaterialShapes.SoftBurst
         else -> MaterialShapes.Sunny
     }

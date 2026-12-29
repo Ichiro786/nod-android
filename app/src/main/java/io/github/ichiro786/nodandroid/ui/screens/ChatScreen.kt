@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.NodLoading
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -766,5 +767,5 @@ private fun Bubble(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable private fun ThinkingIndicator() {
-    LoadingIndicator(Modifier.size(20.dp))
+    NodLoading(Modifier.size(24.dp))
 }

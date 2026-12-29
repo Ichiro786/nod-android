@@ -175,7 +175,7 @@ internal class PhoneAlerts(private val context: Context) {
         val tap = PendingIntent.getActivity(context, item.key.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun builder() = Notification.Builder(context, item.channel)
-            .setSmallIcon(R.drawable.nod_logo).setContentTitle("Nod")
+            .setSmallIcon(R.drawable.nod_status).setContentTitle("Nod")
         val text = when (item.channel) {
             NEEDS -> "Nod needs your attention"
             DONE -> "A task finished"

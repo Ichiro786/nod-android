@@ -31,7 +31,7 @@ internal fun StatusCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(44.dp).background(if (failure) colors.errorContainer else colors.secondaryContainer,
-                    MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+                    nodShape()), contentAlignment = Alignment.Center) {
                     Icon(icon, null, Modifier.size(22.dp), tint = if (failure) colors.onErrorContainer else colors.onSecondaryContainer)
                 }
                 Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -57,7 +58,7 @@ internal fun ConnectionMark(label: String, channel: Boolean = false, accent: Boo
             accent -> colors.tertiaryContainer
             else -> colors.secondaryContainer
         },
-        if (channel) MaterialShapes.Cookie9Sided.toShape() else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
+        if (channel) nodShape() else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
     ), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = when {
             channel -> colors.onSurface

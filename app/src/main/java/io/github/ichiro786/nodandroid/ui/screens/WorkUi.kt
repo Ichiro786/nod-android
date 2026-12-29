@@ -1,5 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.data.NodState
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
@@ -227,10 +231,8 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 @Composable internal fun EmptyPanel(title: String, detail: String? = null) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(Modifier.size(64.dp), shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Info, null, Modifier.size(28.dp))
-            }
+        Surface(Modifier.size(96.dp).clearAndSetSemantics { }, shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
+            Box(contentAlignment = Alignment.Center) { NodAvatar(NodState.Idle, Modifier.size(52.dp)) }
         }
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -241,7 +243,7 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkBadge(icon: ImageVector, description: String? = null) {
-    Surface(Modifier.size(40.dp), shape = MaterialShapes.Cookie9Sided.toShape(),
+    Surface(Modifier.size(40.dp), shape = nodShape(),
         color = MaterialTheme.colorScheme.secondaryContainer) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description, Modifier.size(20.dp)) }
     }

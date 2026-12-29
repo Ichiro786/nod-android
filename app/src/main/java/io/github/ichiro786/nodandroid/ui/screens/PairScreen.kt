@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -353,7 +354,7 @@ internal fun PairLinkPrompt(offer: PairLinkOffer, home: Home, repository: NodRep
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun WelcomeBenefit(icon: ImageVector, text: String, container: Color, ink: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).background(container, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(container, nodShape()), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = ink)
         }
         Text(text, style = MaterialTheme.typography.bodyLarge)

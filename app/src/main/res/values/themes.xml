@@ -5,7 +5,7 @@
     </style>
     <style name="Theme.Nod.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#FFF8F8</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/nod_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/nod_mark</item>
         <item name="postSplashScreenTheme">@style/Theme.Nod</item>
     </style>
 </resources>

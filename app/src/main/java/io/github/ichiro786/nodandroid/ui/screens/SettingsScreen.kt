@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import android.os.Build
 import androidx.compose.foundation.background
@@ -122,7 +123,7 @@ internal fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                            Modifier.size(62.dp).background(colors.secondaryContainer, nodShape()),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,

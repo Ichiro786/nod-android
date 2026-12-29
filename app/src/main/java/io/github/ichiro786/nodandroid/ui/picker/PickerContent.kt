@@ -2,6 +2,7 @@
 
 package io.github.ichiro786.nodandroid.ui.picker
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -252,7 +253,7 @@ internal fun OrderBadge(order: Int) {
     val colors = MaterialTheme.colorScheme
     val chosen = order > 0
     val grown by animateFloatAsState(if (chosen) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Badge")
-    val shape = MaterialShapes.Cookie9Sided.toShape()
+    val shape = nodShape()
     Box(contentAlignment = Alignment.Center) {
         if (!chosen) Box(Modifier.size(24.dp).background(colors.scrim.copy(alpha = .25f), CircleShape)
             .border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape))
@@ -360,7 +361,7 @@ private fun PickerDoor(title: String, detail: String, icon: ImageVector, open: (
     val colors = MaterialTheme.colorScheme
     Surface(open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(52.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).background(colors.secondaryContainer, nodShape()), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = colors.onSecondaryContainer)
             }
             Column(Modifier.weight(1f)) {

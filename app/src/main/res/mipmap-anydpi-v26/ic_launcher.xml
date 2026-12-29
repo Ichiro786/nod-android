@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/white" />
-    <foreground android:drawable="@drawable/nod_logo" />
-    <monochrome android:drawable="@drawable/nod_logo" />
+    <background android:drawable="@color/nod_icon" />
+    <foreground android:drawable="@drawable/nod_mark" />
+    <monochrome android:drawable="@drawable/nod_mark_mono" />
 </adaptive-icon>

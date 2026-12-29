@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -41,7 +42,7 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
 internal fun ChatMark(label: String = "") {
     if (label.isBlank()) return io.github.ichiro786.nodandroid.ui.components.NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle, Modifier.size(32.dp), animated = false)
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(40.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+    Box(Modifier.size(40.dp).background(colors.primaryContainer, nodShape()),
         contentAlignment = Alignment.Center) {
         Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }

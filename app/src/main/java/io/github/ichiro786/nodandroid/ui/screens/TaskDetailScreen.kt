@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -85,7 +86,7 @@ internal fun TaskDetailScreen(
                                     active -> colors.primaryContainer
                                     else -> colors.outlineVariant
                                 }
-                                val shape = if (active) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+                                val shape = if (active) nodShape() else CircleShape
                                 Box(Modifier.size(24.dp).background(fill, shape), contentAlignment = Alignment.Center) {
                                     if (done) Icon(Icons.Default.Check, "Done", Modifier.size(16.dp), tint = colors.onTertiary)
                                 }

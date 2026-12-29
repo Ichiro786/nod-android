@@ -97,7 +97,7 @@ internal fun FloatingHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // One backdrop blur, cut to the three circles, rather than one per control.
-        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth().frosted(hazeState, HeaderGlass), contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = 608.dp).fillMaxWidth().frosted(hazeState, HeaderGlass, sheet = true), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.align(Alignment.CenterStart).size(HeaderButton).clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onBack ?: onMenu),
@@ -118,7 +118,7 @@ internal fun FloatingHeader(
             ) {
                 Box(
                     modifier = Modifier.size(36.dp)
-                        .background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+                        .background(colors.secondaryContainer, nodShape()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Default.Person, null, tint = colors.onSecondaryContainer)
