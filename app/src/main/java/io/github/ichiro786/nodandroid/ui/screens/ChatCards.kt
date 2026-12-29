@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
-import io.github.ichiro786.nodandroid.ui.components.nodShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -45,13 +44,9 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ChatMark(label: String = "") {
-    if (label.isBlank()) return io.github.ichiro786.nodandroid.ui.components.NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle, Modifier.size(32.dp), animated = false)
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(40.dp).background(colors.primaryContainer, nodShape()),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
-    }
+internal fun ChatMark() {
+    io.github.ichiro786.nodandroid.ui.components.NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle,
+        Modifier.size(32.dp), animated = false)
 }
 
 @Composable

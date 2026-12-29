@@ -82,7 +82,7 @@ class HomeShots : ScreenRig() {
         rule.onNodeWithText("Pinned only").performClick(); settle()
         rule.onNodeWithContentDescription("Unpin Nod").assertExists()
         rule.onNodeWithContentDescription("Pin Scout").assertDoesNotExist()
-        rule.onNodeWithText("Main chat", useUnmergedTree = true).performTouchInput { longClick() }
+        rule.onNodeWithContentDescription("Unpin Nod").onParent().performTouchInput { longClick() }
         await("Unpin chat"); shot("drawer-peek")
         rule.onNodeWithText("Open chat").assertHasClickAction()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

@@ -4,6 +4,10 @@ import io.github.ichiro786.nodandroid.ui.components.NodLoading
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.ui.DockPadding
 import io.github.ichiro786.nodandroid.ui.bottomPadding
@@ -229,7 +233,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     // growing draft move the last message with them, never a frame behind.
     Scaffold(Modifier.widthIn(max = 640.dp).fillMaxSize(), containerColor = Color.Transparent,
         contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0), bottomBar = {
-        Column(Modifier.fillMaxWidth().bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Fade scrolling text before it reaches the floating controls, including the gaps beside the pill.
+        // Draw outside the measured dock instead of adding height or another live blur.
+        Column(Modifier.fillMaxWidth().drawWithCache {
+            val edge = 24.dp.toPx()
+            val gradient = Brush.verticalGradient(listOf(colors.surface.copy(alpha = 0f), colors.surface.copy(alpha = .96f)),
+                startY = -edge, endY = 8.dp.toPx())
+            onDrawBehind { drawRect(gradient, Offset(0f, -edge), Size(size.width, size.height + edge)) }
+        }.bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
             speaking?.let { target ->
                 val current = entries.firstOrNull { it.key == target.key }
                 val message = current?.message

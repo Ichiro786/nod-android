@@ -38,7 +38,7 @@ internal fun BotAvatar(id: String?, initial: String, size: Dp, status: ChatStatu
         }
         if (status != ChatStatus.Idle) {
             val dot = if (size > 48.dp) 16.dp else 12.dp
-            Box(Modifier.align(Alignment.TopEnd).size(dot).background(colors.surface, CircleShape).padding(2.dp)
+            Box(Modifier.align(if (id == null) Alignment.BottomEnd else Alignment.TopEnd).size(dot).background(colors.surface, CircleShape).padding(2.dp)
                 .background(if (status == ChatStatus.NeedsYou) colors.error else colors.tertiary, CircleShape))
         }
     }

@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -29,19 +28,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val Band = Stroke(53f)
-private val Keyline = Stroke(65f)
 private val Orbit = Stroke(13f, cap = StrokeCap.Round)
 private val Hub = Offset(185f, 201f)
 private val Satellite = Offset(316f, 74f)
 private const val Tau = (PI * 2).toFloat()
 
-/** The same 400-unit drawing as nod_mark.xml, with a light keyline on dark backgrounds.
+/** The same 400-unit drawing as nod_mark.xml, on a light medallion on dark backgrounds.
  * Only the header and explicit previews need motion. No polygon rebuilding or frame reads in composition. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
     val ink = colorResource(R.color.nod_ink)
     val pink = colorResource(R.color.nod_pink)
+    val backing = colorResource(R.color.nod_icon)
     val scheme = MaterialTheme.colorScheme
     val outline = scheme.surface.luminance() < .25f
     val motion = animated && rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
@@ -50,7 +49,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
     val seconds = remember(state, motion) { mutableFloatStateOf(0f) }
     val accent = remember(state, motion) { Animatable(0f) }
     val scale = if (motion) animateFloatAsState(when (state) {
-        Asleep -> .88f
+        Asleep, Thinking -> .88f
         Working, Listening -> .93f
         else -> 1f
     }, spatial, label = "Nod stance") else null
@@ -106,7 +105,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
             if (state == NodState.Error) rotate(beat * 10f, Offset.Zero)
             translate(-200f, -200f)
         }) {
-            if (outline) drawCircle(Color.White, 133f, Hub, alpha * .88f, style = Keyline)
+            if (outline) drawCircle(backing, 181f, Hub, alpha)
             drawCircle(ink, 133f, Hub, alpha, style = Band)
             when (state) {
                 Working -> for (i in 0..2) {
@@ -123,21 +122,21 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                     drawLine(pink, Offset(x, Hub.y - h), Offset(x, Hub.y + h), 17f, StrokeCap.Round)
                 }
                 Done -> {
-                    val color = if (outline) scheme.onSurface else scheme.tertiary
+                    val color = ink
                     drawLine(color, Offset(130f, 200f), Offset(171f, 240f), 19f, StrokeCap.Round)
                     drawLine(color, Offset(171f, 240f), Offset(243f, 163f), 19f, StrokeCap.Round)
                 }
                 NodState.Error -> {
-                    drawLine(scheme.error, Offset(185f, 144f), Offset(185f, 211f), 23f, StrokeCap.Round)
-                    drawCircle(scheme.error, 13f, Offset(185f, 252f))
+                    drawLine(if (outline) ink else scheme.error, Offset(185f, 144f), Offset(185f, 211f), 23f, StrokeCap.Round)
+                    drawCircle(if (outline) ink else scheme.error, 13f, Offset(185f, 252f))
                 }
                 NeedsYou -> drawCircle(pink, 68f + 22f * pulse, Satellite, .25f * (1 - pulse))
                 else -> Unit
             }
             val dot = when (state) {
                 Thinking -> {
-                    val angle = t * Tau / 3.2f + .28f * wave - .77f
-                    Hub + Offset(155f * cos(angle), 155f * sin(angle))
+                    val angle = if (motion) t * Tau / 3.2f + .28f * wave - .77f else -1.57f
+                    Hub + Offset(136f * cos(angle), 136f * sin(angle))
                 }
                 Asleep -> Offset(287f + 6f * wave, 322f)
                 else -> Satellite

@@ -33,14 +33,13 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
     val steps = remember(home.current) { home.chatTimeline() }
     var expanded by remember(home.current.firstOrNull()?.turnId) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val state = if (home.phase == RunPhase.Tool) NodState.Working else NodState.Thinking
     val elapsed = runElapsed(home.chatRun)
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large).then(
             if (steps.size < 2) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide steps" else "Show steps") {
                 expanded = !expanded
             }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(40.dp)) { NodAvatar(state, Modifier.size(30.dp)) }
+            Box(Modifier.width(40.dp)) { NodAvatar(home.state, Modifier.size(30.dp), animated = false) }
             Text(home.runLabel(elapsed), Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             elapsedLabel(elapsed)?.let {

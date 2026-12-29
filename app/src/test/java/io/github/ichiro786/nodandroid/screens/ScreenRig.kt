@@ -35,6 +35,7 @@ abstract class ScreenRig {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     internal val host = FakeHost()
     internal val media = FakeMedia()
+    internal var resultOwner: androidx.activity.result.ActivityResultRegistryOwner? = null
     internal lateinit var repository: NodRepository
     internal val store by lazy { PairingStore(rule.activity) }
 
@@ -50,9 +51,13 @@ abstract class ScreenRig {
         }
         repository = NodRepository(store) { NodApi(it, host) }
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
+        val owner = resultOwner ?: rule.activity
         rule.setContent {
             NodTheme(appearance, dark) {
-                androidx.compose.runtime.CompositionLocalProvider(io.github.ichiro786.nodandroid.ui.picker.LocalPhoneMedia provides media) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.ichiro786.nodandroid.ui.picker.LocalPhoneMedia provides media,
+                    androidx.activity.compose.LocalActivityResultRegistryOwner provides owner,
+                ) {
                     NodApp(null, {}, repository, appearance, {}, {}, {})
                 }
             }

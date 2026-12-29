@@ -308,7 +308,7 @@ private fun WelcomeArt() {
         Box(Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-30).dp).size(156.dp).background(colors.secondaryContainer, MaterialShapes.Cookie7Sided.toShape()))
         Box(Modifier.align(Alignment.BottomStart).offset(x = 42.dp, y = (-28).dp).size(68.dp).background(colors.surfaceContainerHighest, MaterialShapes.Flower.toShape()))
         Box(Modifier.align(Alignment.BottomEnd).offset(x = (-26).dp, y = 38.dp).size(158.dp).background(colors.primary, MaterialShapes.SoftBurst.toShape()))
-        NodAvatar(NodState.Done, Modifier.align(Alignment.Center).offset(x = (-4).dp, y = (-8).dp).size(188.dp))
+        NodAvatar(NodState.Idle, Modifier.align(Alignment.Center).offset(x = (-4).dp, y = (-8).dp).size(188.dp))
     }
 }
 

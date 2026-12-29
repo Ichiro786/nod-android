@@ -1,6 +1,10 @@
 package io.github.ichiro786.nodandroid.screens
 
 import androidx.activity.BackEventCompat
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.test.*
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.ichiro786.nodandroid.data.*
@@ -100,6 +104,26 @@ class MediaPickerTest : ScreenRig() {
         rule.onNodeWithContentDescription("Search").performClick(); settle()
         rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("passport"); settle()
         await("Nothing called “passport”"); shot("picker-no-results")
+    }
+
+    @Test fun tappingContinueOnABlockedPhoneKeepsTheSheetAndDraft() {
+        resultOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    throw SecurityException("Permission activity disabled")
+                }
+            }
+        }
+        media.allowed = MediaAccess.None
+        launch(); await("On it.")
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Keep this draft")
+        plus(); await("Pick photos without leaving Nod")
+        rule.onNodeWithText("Continue").performClick()
+        await("Can’t open photo permissions"); shot("picker-blocked")
+        rule.onNodeWithText("Use Android’s picker").performClick(); await("photo picker isn’t available")
+        rule.onNodeWithText("Files").performClick(); await("Browse this phone")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle(); rule.onNodeWithText("Keep this draft").assertExists()
     }
 
     @Test fun duplicateProviderRowsDoNotCrashLazyGrid() {
