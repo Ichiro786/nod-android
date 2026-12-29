@@ -23,7 +23,7 @@ class HostContractTest {
     }
 
     @Test fun lateActivityCannotReviveACompletedTurnOrWaitingCard() {
-        val home = Home(connection = Connection.Connected, inactiveTurns = setOf("done", "waiting"), recent = true)
+        val home = Home(connection = Connection.Connected, inactiveTurns = setOf("done", "waiting"))
             .withActivity(listOf(Step("done", "now"), Step("waiting", "now")))
         assertFalse(home.working)
         assertEquals(NodState.Idle, home.state)

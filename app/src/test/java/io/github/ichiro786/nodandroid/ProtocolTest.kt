@@ -122,12 +122,13 @@ class ProtocolTest {
     }
 
     @Test fun posePriority() {
-        assertEquals(NodState.Asleep, pose(false,true,true,true,true))
-        assertEquals(NodState.NeedsYou, pose(true,true,true,true,true))
-        assertEquals(NodState.Working, pose(true,false,true,true,true))
-        assertEquals(NodState.Thinking, pose(true,false,false,true,true))
-        assertEquals(NodState.Done, pose(true,false,false,false,true))
-        assertEquals(NodState.Idle, pose(true,false,false,false,false))
+        val all = Home(Connection.Connected, verification = setOf("v"), current = listOf(Step("t", "now", "Reading")), turns = setOf("t"), finished = true)
+        assertEquals(NodState.Asleep, all.copy(connection = Connection.Offline).state)
+        assertEquals(NodState.NeedsYou, all.state)
+        assertEquals(NodState.Working, all.copy(verification = emptySet()).state)
+        assertEquals(NodState.Thinking, all.copy(verification = emptySet(), current = emptyList()).state)
+        assertEquals(NodState.Done, Home(Connection.Connected, finished = true).state)
+        assertEquals(NodState.Idle, Home(Connection.Connected).state)
     }
 
     @Test fun pairingRejectsAmbiguousLinks() {
@@ -171,7 +172,7 @@ class ProtocolTest {
         assertEquals(NodState.Thinking, idle.copy(turns = setOf("t")).state)
         assertEquals(NodState.Working, idle.withActivity(listOf(Step("t", "now"))).state)
         assertEquals(NodState.Done, idle.copy(finished = true).state)
-        assertEquals(NodState.Asleep, idle.copy(connection = Connection.Offline, recent = true).state)
+        assertEquals(NodState.Asleep, idle.copy(connection = Connection.Offline).state)
     }
 
     @Test fun genericVerbsDoNotAuthorizePaymentsOrSecrets() {

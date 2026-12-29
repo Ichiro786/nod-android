@@ -116,15 +116,20 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val structure = home.streams
     val entries = remember(messages, structure) { chatEntries(messages, structure) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
-    val waitingRow = home.working && entries.firstOrNull()?.streaming != true
-    val offset = (if (waitingRow) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    val runRow = when {
+        home.phase == RunPhase.TimedOut -> "stalled"
+        home.phase == RunPhase.Cancelled && home.stopped -> "stopped"
+        home.working && entries.firstOrNull()?.streaming != true -> "working"
+        else -> null
+    }
+    val offset = (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     // At the bottom, stay there as rows arrive. Reading history, the list keeps its place: rows are keyed.
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress to atBottom }.collect { (moving, bottom) -> if (moving || bottom) follow = bottom }
     }
-    val newestRow = (if (waitingRow) "working" else "") + entries.firstOrNull()?.key
+    val newestRow = runRow.orEmpty() + entries.firstOrNull()?.key
     val lastRow = remember { arrayOf(newestRow) }
     SideEffect {
         if (lastRow[0] != newestRow) {
@@ -287,7 +292,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
-            home.failures["stop"]?.let { Text(it, color = colors.error) }
             ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
                 attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
                 changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
@@ -306,8 +310,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, 12.dp) },
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                if (waitingRow) item(key = "working") {
-                    WorkingRow(home, Modifier.animateItem().padding(top = 20.dp))
+                // One key for every state of the run, so it changes in place instead of blinking out and in.
+                if (runRow != null) item(key = "working") {
+                    val placed = Modifier.animateItem().padding(top = 20.dp)
+                    when (runRow) {
+                        "working" -> WorkingRow(home, placed)
+                        "stalled" -> StalledCard(home, repository, null, placed)
+                        else -> Text(home.failures["stop"] ?: "Stopped. Nothing more is running in this chat.",
+                            placed.padding(start = ReplyGutter), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 if (home.verification.isNotEmpty()) item(key = "payment-status") {
                     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -83,10 +84,16 @@ internal fun FloatingHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(colors.background.copy(alpha = .72f), Color.Transparent)))
+            // Solid down to the status pill, then a short fade: the timeline passes under the header, never through its words.
+            .drawBehind {
+                val solid = (size.height - HeaderFade.toPx()).coerceAtLeast(0f)
+                drawRect(colors.background, size = Size(size.width, solid))
+                drawRect(Brush.verticalGradient(listOf(colors.background, colors.background.copy(alpha = 0f)), solid, size.height),
+                    Offset(0f, solid), Size(size.width, size.height - solid))
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
+            .padding(top = 8.dp, bottom = HeaderFade),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // One backdrop blur, cut to the three circles, rather than one per control.
@@ -154,6 +161,7 @@ internal fun FloatingHeader(
     }
 }
 
+private val HeaderFade = 18.dp
 private val HeaderButton = 54.dp
 private val HeaderAvatar = 70.dp
 

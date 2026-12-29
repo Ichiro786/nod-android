@@ -55,7 +55,14 @@ internal data class Home(
     val runs: List<Run> = emptyList(),
     val activity: List<Step> = emptyList(),
     val current: List<Step> = emptyList(),
-    val recent: Boolean = false,
+    /** The one owner of what this chat's run is doing. Null only in values built outside the repository. */
+    val chatRun: ChatRun? = null,
+    /** The newest owner turn the host knows, whatever became of it. */
+    val latestTurn: Turn? = null,
+    /** Messages the host accepted that no snapshot has shown yet. */
+    val accepted: Set<String> = emptySet(),
+    /** The owner stopped the last run. */
+    val stopped: Boolean = false,
     val finished: Boolean = false,
     val earlier: Boolean = false,
     val paging: Boolean = false,
@@ -77,20 +84,21 @@ internal data class Home(
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
     val sending get() = outgoing.any { it.id !in failedSends }
-    fun withoutReplyText() = if (streams.active.isEmpty()) this else copy(streams = streams.withoutText())
+    fun withoutReplyText() = if (streams.active.isEmpty()) this
+        else copy(streams = streams.withoutText(), chatRun = chatRun?.copy(movedAt = 0, mark = 0))
 
     val streaming get() = streams.active.values.any { it.turn !in background }
     // Only the current chat turn: owner-started, not a task, schedule run, channel event or background turn.
-    val working get() = turns.isNotEmpty() || streaming || current.isNotEmpty() || sending
-    val stoppable get() = online && (turns.isNotEmpty() || current.isNotEmpty() || streaming)
+    val phase get() = chatRun?.phase ?: livePhase() ?: if (finished) RunPhase.Done else RunPhase.Idle
+    val working get() = phase.live
+    val stoppable get() = online && phase != RunPhase.Sending && (working || phase == RunPhase.TimedOut)
     val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
         messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
         tasks.any { it.status == "needs_you" }
     // Reconnecting with this chat already on screen is quiet: Nod only sleeps once the server is known to be gone.
     val awake get() = online || (connection == Connection.Checking && thread.isNotBlank())
-    val state get() = pose(awake, needsYou, (recent && working) || current.isNotEmpty() || streaming, working, finished)
-    val step get() = current.firstOrNull()?.displayLabel
-        ?: if (state == NodState.Thinking) "Thinking" else "Working"
+    val state get() = pose
+    val step get() = runLabel()
     // Keep voice and destructive controls exclusive while plain messages queue.
     val canSend get() = online && !sending && !streaming
     // Payment security codes stay on the computer: refuse code-like text while a payment verification is pending.
@@ -106,7 +114,7 @@ internal data class Home(
         online && !working && !needsYou && !message.pending && message.turnId !in background
 
     fun justSucceeded(latest: List<Turn>, saved: List<Message> = emptyList()): Boolean {
-        val sent = outgoing.map { it.id }.toSet()
+        val sent = outgoing.map { it.id }.toSet() + accepted
         return latest.any { turn ->
             turn.status == "succeeded" && (turn.id in turns ||
                 (sent.isNotEmpty() && saved.any { it.id in sent && it.turnId == turn.id }))
@@ -130,7 +138,13 @@ internal class NodRepository(private val store: PairingStore, private val connec
     val home = mutable.asStateFlow()
     private var data: Home
         get() = mutable.value
-        set(value) { mutable.value = value }
+        set(value) {
+            val next = value.copy(chatRun = value.nextRun(now(), System.currentTimeMillis()))
+            mutable.value = next
+            if (foreground && (next.phase.live || next.phase == RunPhase.TimedOut)) watch()
+        }
+    private var watchJob: Job? = null
+    private var heardAt = 0L
     private var api: NodApi? = null
     private val outbox = Mutex()
     private val chats = linkedMapOf<String?, Home>()
@@ -152,7 +166,6 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var stream: Job? = null
     private var refreshJob: Job? = null
     private var again = false
-    private var recentJob: Job? = null
     private var doneJob: Job? = null
     private val liveness = Liveness()
     private var savedChat: ChatCache? = null
@@ -162,6 +175,29 @@ internal class NodRepository(private val store: PairingStore, private val connec
     val drawer = drawerState.asStateFlow()
     private var graceJob: Job? = null
     private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    /**
+     * Runs only while a run is live. The host has no "finished" event, just a hint to read again, and a hint can be
+     * lost on the way. So a quiet run is checked against the host, less often as it goes on, and its clock keeps
+     * moving so it can time out.
+     */
+    private fun watch() {
+        if (watchJob?.isActive == true) return
+        heardAt = now()
+        watchJob = session.launch {
+            var gap = 6_000L
+            while (true) {
+                delay(1_000)
+                if (!foreground || !(data.phase.live || data.phase == RunPhase.TimedOut)) break
+                if (now() - heardAt >= gap && data.connection == Connection.Connected) {
+                    heardAt = now()
+                    gap = (gap * 3 / 2).coerceAtMost(30_000)
+                    follow()
+                }
+                data = data
+            }
+        }
+    }
 
     init {
         scope.launch {
@@ -325,6 +361,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             while (isActive) {
                 try {
                     events(client).collect { event ->
+                        if (event.type != "trace") heardAt = now()
                         when (event.type) {
                             "connected" -> {
                                 linked()
@@ -332,10 +369,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                 dropped = false
                             }
                             "refresh" -> follow()
-                            "activity" -> {
-                                data = data.withActivity(event.items)
-                                if (data.current.isNotEmpty()) busy()
-                            }
+                            "activity" -> data = data.withActivity(event.items)
                             "trace" -> if (event.turnId in data.turns) follow()
                             "delta" -> {
                                 frame.add(event)
@@ -343,10 +377,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                     delay(16)
                                     val merged = data.streams.appendFrame(data.thread, frame.filterNot { it.turnId in data.inactiveTurns }, data.botId)
                                     frame.clear()
-                                    if (merged != data.streams) {
-                                        data = data.copy(streams = merged)
-                                        if (data.streaming) busy()
-                                    }
+                                    if (merged != data.streams) data = data.copy(streams = merged)
                                 }
                             }
                         }
@@ -380,15 +411,6 @@ internal class NodRepository(private val store: PairingStore, private val connec
         awaitClose { source.cancel() }
     }
 
-    private fun busy() {
-        recentJob?.cancel()
-        data = data.copy(recent = true)
-        recentJob = session.launch {
-            delay(3500)
-            data = data.copy(recent = false)
-        }
-    }
-
     private fun linked() {
         liveness.reached()
         graceJob?.cancel()
@@ -418,13 +440,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
             else -> "Nod is offline. Showing what’s saved on this phone."
         }
         data = data.copy(connection = status, error = message, streams = Streams(), turns = emptySet(),
-            current = emptyList(), recent = false, handoffs = emptyMap())
+            current = emptyList(), handoffs = emptyMap())
     }
 
     fun selectChat(id: String?) {
         if (id == data.botId || (id != null && data.bots.none { it.id == id })) return
         refreshJob?.cancel()
-        recentJob?.cancel()
         doneJob?.cancel()
         // Keep recent conversations in memory for this pairing only. Never restore stale activity or actions.
         chats[data.botId] = data
@@ -466,6 +487,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 again = false
                 data = data.copy(refreshing = true)
                 val botId = data.botId
+                val known = data.accepted
                 coroutineScope {
                     val state = launch state@{
                         try {
@@ -478,7 +500,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                             applySnapshot(if (page == null) snapshot else snapshot.copy(
                                 messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
                                 hiddenMessageIds = emptyList(),
-                            ))
+                            ), known)
                         } catch (e: Exception) {
                             ensureActive()
                             lost(e)
@@ -535,7 +557,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
     }
 
-    private fun applySnapshot(s: Snapshot) {
+    /** [known] are the accepted messages this read began after, so the answer accounts for them. */
+    private fun applySnapshot(s: Snapshot, known: Set<String>) {
         liveness.snapshot(now())
         graceJob?.cancel()
         val old = data
@@ -561,7 +584,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val retired = latest.mapNotNull { it.streamId } + streams.active.filterValues { it.turn !in running }.keys
         val messages = older.map { it.withPending(pending) } + latest
         val failedTurn = failedOwnerTurn(turns, messages, background)
+        val latestTurn = turns.filter { it.owner && it.id !in background }.maxByOrNull { it.createdAt }
         data = old.copy(
+            latestTurn = latestTurn, accepted = if (same) old.accepted - known - ids else emptySet(),
+            stopped = same && old.stopped && running.isEmpty(),
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = if (same) old.outgoing.filterNot { it.id in ids } else emptyList(),
             failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
@@ -575,7 +601,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             earlier = if (older.isEmpty()) s.hasEarlierMessages else old.earlier,
             activity = if (same) old.activity else emptyList(),
             answered = old.answered.filterKeys { id -> messages.any { it.id == id && it.pending } },
-            recent = same && running.isNotEmpty() && old.recent, finished = ended || old.finished,
+            finished = ended || old.finished,
             reacting = if (same) old.reacting else emptyMap(),
         ).withActivity(s.activity).settleReactions()
         if (ended) {
@@ -756,7 +782,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (id in data.submitting) return false
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files,
             mentions = pins, createdAt = java.time.Instant.now().toString())
-        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id)
+        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id, stopped = false)
         post(id, "messages", data.payload(text, id, reply, files) {
             if (pins.isNotEmpty()) put("mentions", wire.encodeToJsonElement(pins))
         })
@@ -809,9 +835,42 @@ internal class NodRepository(private val store: PairingStore, private val connec
         it.id == id && data.canAnswer(it)
     }
 
-    fun stop() = post("stop", "thread/stop", buildJsonObject {
-        data.botId?.let { put("botId", it) }
-    })
+    /** Stops the run on the host. The phone settles either way, and says so when the host couldn't be told. */
+    fun stop() {
+        val client = api ?: return
+        val botId = data.botId
+        if ("stop" in data.submitting) return
+        data = data.copy(submitting = data.submitting + "stop", failures = data.failures - "stop")
+        session.launch {
+            val failure = stopOnHost(client, botId)
+            if (data.botId == botId) data = data.settleStop(failure)
+            if (failure == null) refresh()
+        }
+    }
+
+    private suspend fun stopOnHost(client: NodApi, botId: String?): String? = try {
+        client.getResponse("thread/stop", buildJsonObject { botId?.let { put("botId", it) } })
+        null
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        if (e.isNetworkFailure()) "Couldn’t reach your computer to stop this. Nod may still finish it."
+        else "Your computer didn’t confirm the stop. Nod may still finish this."
+    }
+
+    /** Sends the message a stuck run belongs to again, after stopping that run on the host. */
+    fun restart() {
+        val client = api ?: return
+        val botId = data.botId
+        val message = data.restartable() ?: return
+        if ("stop" in data.submitting) return
+        data = data.copy(submitting = data.submitting + "stop", failures = data.failures - "stop")
+        session.launch {
+            val failure = stopOnHost(client, botId)
+            if (data.botId != botId) return@launch
+            data = data.settleStop(failure)
+            if (failure == null) send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
+        }
+    }
 
     fun stopTask(id: String) {
         val message = actionable(id) ?: return
@@ -830,7 +889,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             fun finishSend(reason: String?) {
-                fun updated(home: Home) = home.sendResult(id, reason).copy(submitting = home.submitting - id)
+                fun updated(home: Home) = home.sendResult(id, reason).copy(submitting = home.submitting - id,
+                    accepted = if (reason == null && outgoing?.text?.clearsChat() == false) home.accepted + id else home.accepted)
                 if (data.botId == botId) data = updated(data)
                 else chats[botId]?.let { chats[botId] = updated(it) }
             }

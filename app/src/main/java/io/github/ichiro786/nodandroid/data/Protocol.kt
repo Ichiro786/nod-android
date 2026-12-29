@@ -65,15 +65,6 @@ internal class Pairing private constructor(val origin: String, val token: String
 
 internal enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
 
-internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boolean, finished: Boolean) = when {
-    !online -> NodState.Asleep
-    waiting -> NodState.NeedsYou
-    busy -> NodState.Working
-    started -> NodState.Thinking
-    finished -> NodState.Done
-    else -> NodState.Idle
-}
-
 @Serializable internal data class Snapshot(
     val threadId: String,
     val messages: List<Message>,

@@ -1,0 +1,50 @@
+package io.github.ichiro786.nodandroid.screens
+
+import androidx.compose.ui.test.*
+import io.github.ichiro786.nodandroid.data.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/** The end of the owner's recording: Thinking for as long as anyone watched. */
+class RunLifecycleTest : ScreenRig() {
+    private fun start() {
+        launch(); await("On it.")
+        host.messages += Fixtures.user(30, "Hi", 0, ""","turnId":"${uuid(530)}"""")
+        host.turns = "[${Fixtures.turn(530, "running")}]"
+        host.emit("""{"type":"refresh"}""")
+        pump { repository.home.value.phase == RunPhase.Thinking }
+    }
+
+    @Test fun aFinishedRunSettlesWithoutBeingTold() {
+        start()
+        // The host finishes and its refresh never arrives.
+        host.turns = "[${Fixtures.turn(530, "failed")}]"
+        host.messages += Fixtures.failed(31, Fixtures.accessDenied, 0, turn = 530)
+        settle(9_000)
+        pump { repository.home.value.phase == RunPhase.Failed }
+        assertEquals(NodState.Idle, repository.home.value.state.takeIf { it != NodState.NeedsYou } ?: NodState.Idle)
+        assertFalse(repository.home.value.stoppable)
+    }
+
+    @Test fun aHungRunShowsItsAgeThenOffersAWayOut() {
+        start()
+        settle(12_000); shot("run-waiting")
+        rule.onAllNodesWithText("waiting for the model", substring = true, ignoreCase = true).assertCountEquals(1)
+        settle(112_000)
+        pump { repository.home.value.phase == RunPhase.TimedOut }
+        shot("run-stalled")
+        rule.onNodeWithText("No answer yet").assertExists()
+        rule.onNodeWithText("Stop").performClick()
+        pump { repository.home.value.phase == RunPhase.Cancelled }
+        assertTrue(host.requests.any { it.first == "POST thread/stop" })
+    }
+
+    @Test fun stoppingSettlesEvenWhenTheHostCannotBeTold() {
+        start()
+        host.failing["thread/stop"] = 500
+        repository.stop()
+        pump { repository.home.value.phase == RunPhase.Cancelled }
+        assertFalse(repository.home.value.working)
+        await("didn’t confirm the stop")
+    }
+}
