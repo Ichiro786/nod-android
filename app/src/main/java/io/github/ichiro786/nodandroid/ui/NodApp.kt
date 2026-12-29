@@ -312,9 +312,9 @@ internal fun NodApp(
                             ChatScreen(home, repository, padding, chatPrefill, { chatPrefill = null },
                                 { switchTab(NodTab.Tasks) }, { chatPanel = "Chats" }, openArtifacts,
                                 requestedFile?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) }, { requestedFile = null },
-                                { nav.navigate(NodRoute.Channel(it)) { launchSingleTop = true } }) {
+                                { nav.navigate(NodRoute.Channel(it)) { launchSingleTop = true } }, {
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
-                            }
+                            }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage)
                         }
                     }
                     composable<NodRoute.Tasks> {
@@ -421,7 +421,7 @@ internal fun NodApp(
                     }
                     composable<NodRoute.Models> {
                         key(currentModels) {
-                            ModelsScreen(currentModels, currentModelState, onboarding = false, onExit = { nav.popBackStack() })
+                            ModelsScreen(currentModels, currentModelState, onboarding = false, health = repository.health.collectAsStateWithLifecycle().value, onExit = { nav.popBackStack() })
                         }
                     }
                 }

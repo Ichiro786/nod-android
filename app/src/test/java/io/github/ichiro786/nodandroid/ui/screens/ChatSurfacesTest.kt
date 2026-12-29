@@ -32,12 +32,12 @@ class ChatSurfacesTest {
         assertEquals("Open this on your computer", unsupportedNotice.title)
     }
 
-    @Test fun failedTurnNoticeKeepsTheServerErrorVerbatim() {
+    @Test fun aFailedTurnIsPlainAndKeepsTheServersWordsInDetails() {
         val error = "Model request failed: invalid API key"
-        assertEquals(error, failedTurnNotice(error).reason)
-        assertEquals("Nod couldn’t finish this request", failedTurnNotice(error).title)
-        assertNull(failedTurnNotice(" ").reason)
-        assertNull(failedTurnNotice(null).reason)
+        val failure = io.github.ichiro786.nodandroid.data.parseFailure(error)
+        assertEquals(error, failure.details)
+        assertEquals(io.github.ichiro786.nodandroid.data.FailureKind.SignIn, failure.kind)
+        assertFalse("key" in failure.title)
     }
 
     @Test fun messageTimeShowsTheTimeTodayAndTheDayOtherwise() {

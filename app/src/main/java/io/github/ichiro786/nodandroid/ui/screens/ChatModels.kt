@@ -21,7 +21,7 @@ import io.github.ichiro786.nodandroid.data.*
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ChatModels(models: ModelsRepository) {
+internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
     var open by remember { mutableStateOf(false) }
     IconButton({ open = true; models.load() }, Modifier.semantics { contentDescription = "Choose chat model" }) {
         val ink = MaterialTheme.colorScheme.primary
@@ -42,7 +42,7 @@ internal fun ChatModels(models: ModelsRepository) {
         val snapshot = state.snapshot
         if (snapshot != null) {
             ModelPicker(snapshot, ModelTarget.Chat, Modifier.fillMaxWidth().fillMaxHeight(.8f),
-                state.error, !state.busy, { models.select(it) { open = false } }, {})
+                state.error, !state.busy, { models.select(it) { open = false } }, {}, health = health, heading = false)
         } else if (state.busy) WorkLoading()
         else {
             ModelError(state.error ?: "Couldn’t load models.")

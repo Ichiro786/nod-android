@@ -20,8 +20,6 @@ internal val paymentNotice = NoticeText("This payment needs your computer", "Ent
 internal fun approvalNotice(title: String) =
     NoticeText("This approval needs your computer", title.ifBlank { "An action Nod can’t confirm here." })
 internal val unsupportedNotice = NoticeText(unsupportedMessage, "This message can’t be shown on your phone.")
-internal fun failedTurnNotice(error: String?) =
-    NoticeText("Nod couldn’t finish this request", error?.takeIf { it.isNotBlank() })
 @Composable
 internal fun ChatNotice(
     text: NoticeText, error: Boolean = false, action: (() -> Unit)? = null, actionEnabled: Boolean = true,

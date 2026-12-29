@@ -144,7 +144,8 @@ internal enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
         else -> ChatRow.Reply
     }
     // What a reply bubble shows: the server's text, verbatim.
-    val replyText get() = text.ifBlank { suggestions?.intro.orEmpty() }
+    /** The words to quote, speak, copy or preview. A failure reads as its plain cause, never the provider's payload. */
+    val replyText get() = failure()?.let { "${it.title}. ${it.cause()}" } ?: text.ifBlank { suggestions?.intro.orEmpty() }
 }
 
 internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }

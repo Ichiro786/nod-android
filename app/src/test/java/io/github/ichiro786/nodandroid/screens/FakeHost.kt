@@ -51,7 +51,7 @@ internal class FakeHost : Interceptor {
         path == "tasks" -> Fixtures.tasks
         path == "schedules" -> Fixtures.schedules
         path == "schedule-runs" -> Fixtures.runs
-        path == "models" -> Fixtures.models
+        path == "models" || path.startsWith("models/") -> Fixtures.models
         path == "apps" -> Fixtures.apps
         path == "apps/catalog" -> Fixtures.catalog
         path == "channel-settings" -> Fixtures.channels

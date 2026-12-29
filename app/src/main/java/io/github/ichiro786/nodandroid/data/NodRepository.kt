@@ -173,6 +173,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var scheduleTurns = emptySet<String>()
     private val drawerState = MutableStateFlow(DrawerMemory())
     val drawer = drawerState.asStateFlow()
+    private val healthState = MutableStateFlow(ModelHealth())
+    val health = healthState.asStateFlow()
     private var graceJob: Job? = null
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
@@ -207,6 +209,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 val places = saved?.let { runCatching { store.drawer() }.getOrNull() }
                 switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat)
                 if (places != null) drawerState.value = places
+                saved?.let { runCatching { store.health() }.getOrNull() }?.let { healthState.value = it }
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -310,6 +313,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         lists.reset()
         scheduleTurns = emptySet()
         drawerState.value = DrawerMemory()
+        healthState.value = ModelHealth()
         session.cancel()
         chats.clear()
         liveness.reset()
@@ -329,7 +333,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
             .let { fresh -> if (chat == null) fresh else fresh.restore(chat) }
         if (foreground) retry()
-        if (setup == PhoneSetup.Model) models?.load()
+        // Chat names its model and warns about a broken one, so the choice is read once up front.
+        if (next != null) models?.load()
     }
 
     fun visible(value: Boolean) {
@@ -537,6 +542,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                     runCatching { store.saveSummary(data.summary()) }
                     ensureActive()
                 }
+                learnHealth()
                 data.chatCache()?.takeIf { it != savedChat && !data.pairing }?.let { chat ->
                     if (runCatching { store.saveChat(chat) }.isSuccess) savedChat = chat
                     ensureActive()
@@ -545,6 +551,36 @@ internal class NodRepository(private val store: PairingStore, private val connec
             } while (again)
         }
     }
+
+    /** What this chat uses: the bot's own model, or Nod's chat model. */
+    fun chatModel(): ModelSelection? = data.bot?.model.selection() ?: models?.state?.value?.snapshot?.selection
+
+    private fun learnHealth() {
+        val snapshot = models?.state?.value?.snapshot
+        val next = healthState.value.learn(data.messages, chatModel(), snapshot?.connections.orEmpty())
+        if (next == healthState.value) return
+        healthState.value = next
+        session.launch { runCatching { store.saveHealth(next) }; ensureActive() }
+    }
+
+    /** Changes this chat's model: the bot's own when a bot is open, otherwise Nod's. Never called without a tap. */
+    fun switchModel(choice: ModelSelection, resend: Message?, done: (String?) -> Unit) {
+        val bot = data.bot
+        val botId = data.botId
+        fun finish() {
+            if (resend != null && data.botId == botId) sendAgain(resend)
+            done(null)
+        }
+        if (bot == null) models?.select(choice, ::finish)
+        else session.launch {
+            try { saveBot(bot, choice); finish() }
+            catch (e: Exception) { ensureActive(); done(e.serverMessage() ?: e.explanation()) }
+        }
+    }
+
+    /** Sends [message]'s words and files as a new message. */
+    fun sendAgain(message: Message): Boolean =
+        send(message.displayText ?: message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
 
     private suspend fun loadList(name: String, block: suspend () -> Unit) {
         try {

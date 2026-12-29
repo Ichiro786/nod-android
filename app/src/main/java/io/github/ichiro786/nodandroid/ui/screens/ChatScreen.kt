@@ -50,6 +50,7 @@ import io.github.ichiro786.nodandroid.data.*
 internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingValues, prefill: String?,
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
+    openModels: () -> Unit, openUsage: () -> Unit,
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -72,6 +73,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val systemLinks = LocalUriHandler.current
     val openProposal by rememberUpdatedState(openDiscovery)
     val origin = home.origin
+    var switching by remember(home.botId, home.cleared) { mutableStateOf<ModelSwitch?>(null) }
+    val health by repository.health.collectAsStateWithLifecycle()
+    val modelState = repository.models?.state?.collectAsStateWithLifecycle()?.value
+    val snapshot = modelState?.snapshot
+    val chosen = remember(home.bot, snapshot) { repository.chatModel() }
+    val showModels by rememberUpdatedState(openModels)
+    val showUsage by rememberUpdatedState(openUsage)
     val links = remember(systemLinks, origin) {
         object : UriHandler {
             override fun openUri(uri: String) {
@@ -80,6 +88,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 if (id != null) {
                     openProposal(id)
                     return
+                }
+                when (uri.substringBefore('?').substringBefore('#')) {
+                    "/settings/models" -> { showModels(); return }
+                    "/usage" -> { showUsage(); return }
                 }
                 val target = if (origin == null) uri
                     else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
@@ -292,6 +304,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     }
                 }
             }
+            val warning = remember(snapshot, chosen, health) { snapshot?.warning(chosen, health) }
+            ComposerLine(warning?.takeIf { home.online }, "Model warning") {
+                ModelWarningRow(it, modelState?.busy == true, use = { choice -> repository.switchModel(choice, null) {} },
+                    choose = { switching = ModelSwitch(null, null, null) })
+            }
             ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
                 attachment = file?.let { Attachment(it[0], it[1], it.getOrNull(2)?.ifEmpty { null }) },
                 changeAttachment = { file = it?.let { value -> arrayListOf(value.id, value.name, value.mimeType.orEmpty()) } },
@@ -315,7 +332,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     val placed = Modifier.animateItem().padding(top = 20.dp)
                     when (runRow) {
                         "working" -> WorkingRow(home, placed)
-                        "stalled" -> StalledCard(home, repository, null, placed)
+                        "stalled" -> StalledCard(home, repository, if (snapshot == null) null else ({
+                            switching = ModelSwitch(snapshot.alternative(chosen, null, health), home.restartable(), null)
+                        }), placed)
                         else -> Text(home.failures["stop"] ?: "Stopped. Nothing more is running in this chat.",
                             placed.padding(start = ReplyGutter), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -332,11 +351,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 home.failedTurn?.let { turn ->
                     item(key = "failed:${turn.id}") {
                         val retry = retryMessage(turn, home.messages)
-                        ChatNotice(failedTurnNotice(turn.error), error = true,
-                            action = retry?.let { message ->
-                                { repository.tryAgain(message); Unit }
-                            },
-                            actionEnabled = retry != null && home.canSend && !home.refusesCode(retry.text))
+                        val failure = remember(turn.error) { parseFailure(turn.error.orEmpty()) }
+                        Column(Modifier.animateItem().padding(top = 20.dp)) {
+                            FailureCard(failure, failure.modelName(snapshot), latest = true, canSwitch = snapshot != null,
+                                retry = retry?.takeIf { home.canSend && !home.refusesCode(it.text) }?.let { message -> { repository.tryAgain(message); Unit } },
+                                switchModel = { switching = ModelSwitch(snapshot?.alternative(chosen, failure.suggestion, health), retry, null) },
+                                openModels = openModels, openUsage = openUsage)
+                        }
                     }
                 }
                 home.phoneOffer?.let { offer ->
@@ -460,6 +481,23 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                             ChatRow.Reply -> {
+                                val failure = remember(message) { message.failure() }
+                                if (failure != null) {
+                                    val newest = entries.firstOrNull { !it.streaming }?.message?.id == message.id
+                                    val request = if (home.canContinue(message)) null else home.requestOf(message)?.takeIf { !home.refusesCode(it.text) }
+                                    Actions {
+                                        FailureCard(failure, failure.modelName(snapshot), latest = newest, canSwitch = snapshot != null,
+                                            retry = when {
+                                                mediaBusy || !home.canSend -> null
+                                                home.canContinue(message) -> ({ repository.continueReply(message); Unit })
+                                                request != null -> ({ repository.sendAgain(request); Unit })
+                                                else -> null
+                                            },
+                                            switchModel = {
+                                                switching = ModelSwitch(snapshot?.alternative(chosen, failure.suggestion, health), home.requestOf(message), null)
+                                            }, openModels = openModels, openUsage = openUsage)
+                                    }
+                                } else {
                                 if (!older) message.speakerName?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, Modifier.padding(start = ReplyGutter), color = colors.primary, style = MaterialTheme.typography.labelLarge)
                                 }
@@ -516,6 +554,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     FilledTonalButton({ repository.continueReply(message) }, enabled = !mediaBusy) {
                                         Text("Try again")
                                     }
+                                }
                                 }
                             }
                         }
@@ -589,6 +628,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             AttachmentSheet(library, Attachment(parts[0], parts[1], parts[2].ifEmpty { null })) { openedFile = null }
         }
     }
+    switching?.let { SwitchModelSheet(repository, home, it, openModels) { switching = null } }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -602,6 +642,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         )
     }
 }
+
+/** The model's display name when this Nod still lists it, otherwise its id. */
+private fun RunFailure.modelName(snapshot: ModelsSnapshot?) =
+    snapshot?.connections?.filter { it.provider == provider }?.firstNotNullOfOrNull { c -> c.models.find { it.id == model }?.name } ?: model
 
 @Composable
 private fun streamText(repository: NodRepository, message: Message): String? {

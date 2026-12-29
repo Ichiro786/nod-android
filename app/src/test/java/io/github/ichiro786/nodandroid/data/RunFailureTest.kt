@@ -1,0 +1,109 @@
+package io.github.ichiro786.nodandroid.data
+
+import io.github.ichiro786.nodandroid.screens.Fixtures
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class RunFailureTest {
+    private val models = parseModels(wire.decodeFromString<JsonObject>(Fixtures.models))
+    private val openai = models.connections[0]
+    private fun message(text: String, stream: String? = "model-failure:t", at: String = "2026-12-29T10:00:00Z", id: String = "f") =
+        Message(id, "assistant", text, createdAt = at, turnId = "t", streamId = stream)
+    private fun kind(text: String, stream: String? = "model-failure:t") = message("I couldn't finish this. $text", stream).failure()?.kind
+
+    @Test fun theRecordedAccessErrorIsUnderstood() {
+        val failure = checkNotNull(message(Fixtures.accessDenied).failure())
+        assertEquals(FailureKind.AccessDenied, failure.kind)
+        assertEquals("openai", failure.provider)
+        assertEquals("gpt-6-luna", failure.model)
+        assertEquals("Anthropic · Work", failure.suggestion)
+        assertEquals("OpenAI refused GPT-6 Luna for your account. Trying again won’t change that.", failure.cause("GPT-6 Luna"))
+        assertFalse(failure.kind.retryHelps)
+        for (internals in listOf("{", "HTTP", "phase", "403", "access_denied")) {
+            assertFalse(internals, internals in failure.title + failure.cause("GPT-6 Luna"))
+            assertTrue(internals, internals in failure.details)
+        }
+        assertFalse("Settings >" in failure.details)
+    }
+
+    @Test fun theRecordedUsageLimitIsUnderstood() {
+        val failure = checkNotNull(message(Fixtures.usageLimit).failure())
+        assertEquals(FailureKind.UsageLimit, failure.kind)
+        assertEquals("Your OpenAI plan has no usage left until its limit resets.", failure.cause())
+        assertTrue(failure.kind.blocks)
+    }
+
+    @Test fun aSuggestionKeepsItsVersionNumber() {
+        assertEquals("OpenAI · GPT-6.2 Sol", parseFailure("x Your OpenAI · GPT-6.2 Sol connection is also set up: you can switch to it in Settings > Models.").suggestion)
+    }
+
+    @Test fun everyKindIsReached() {
+        val prefix = "The model request failed: openai / gpt-main: "
+        assertEquals(FailureKind.SignIn, kind(prefix + "Incorrect key (HTTP 401) [request phase: response]"))
+        assertEquals(FailureKind.RateLimited, kind(prefix + "Rate limit reached for requests (HTTP 429)"))
+        assertEquals(FailureKind.RateLimited, kind(prefix + "slow down (HTTP 429)"))
+        assertEquals(FailureKind.UsageLimit, kind(prefix + "insufficient_quota (HTTP 429)"))
+        assertEquals(FailureKind.UsageLimit, kind(prefix + "Insufficient credits (HTTP 402)"))
+        assertEquals(FailureKind.ModelUnavailable, kind(prefix + "The server is overloaded (HTTP 529)"))
+        assertEquals(FailureKind.ModelUnavailable, kind(prefix + "The model does not exist (HTTP 404)"))
+        assertEquals(FailureKind.TooLong, kind(prefix + "whatever", "context-failure:t"))
+        assertEquals(FailureKind.Offline, kind("Nod couldn't reach OpenAI because this computer had no internet connection (ENOTFOUND).", "offline-failure:t"))
+        assertEquals(FailureKind.SpendLimit, kind("This month’s \$40 spending limit is reached.", "failure:t"))
+        assertEquals(FailureKind.HostError, kind("ECONNRESET", "failure:t"))
+        assertEquals(FailureKind.Unknown, kind(prefix + "something new", "model-failure:t"))
+        FailureKind.entries.forEach { kind ->
+            val failure = RunFailure(kind, "openai", "gpt-main", null, "")
+            assertTrue(failure.title.isNotBlank() && failure.cause().endsWith("."))
+        }
+    }
+
+    @Test fun ordinaryRepliesStayReplies() {
+        assertNull(message("I couldn't finish this puzzle, can you help?", stream = "s1").failure())
+        assertNull("words Nod chose itself", message("I stopped because the shop closed.", stream = "failure:t").failure())
+        assertNull(Message("u", "user", Fixtures.accessDenied).failure())
+        assertNotNull("an older host without the stream id", message(Fixtures.accessDenied, stream = null).failure())
+    }
+
+    @Test fun detailsCarryNoSecrets() {
+        val clean = redactDetails("key sk-ant-abcdef123456 Bearer abcdefgh12345 {\"token\":\"hunter2hunter2\"} owner@example.com eyJhbGciOiJ.eyJzdWIi.abc org-1")
+        for (secret in listOf("sk-ant", "abcdefgh12345", "hunter2", "owner@", "eyJ")) assertFalse(secret, secret in clean)
+        assertTrue("org-1" in clean)
+    }
+
+    @Test fun healthRemembersTheLatestWord() {
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        val failed = message(Fixtures.accessDenied.replace("gpt-6-luna", "gpt-main"))
+        var health = ModelHealth().learn(listOf(failed), chosen, models.connections)
+        assertTrue(health.blocked(openai, "gpt-main"))
+        assertFalse(health.blocked(openai, "gpt-mini"))
+        assertEquals("reading again changes nothing", health, health.learn(listOf(failed), chosen, models.connections))
+        val warning = checkNotNull(models.warning(chosen, health))
+        assertEquals("GPT main", warning.model)
+        assertEquals("Claude Sonnet", warning.insteadName)
+        assertNull("a different model isn't tainted", models.warning(models.selection, health))
+        health = health.learn(listOf(failed, message("Hi!", "s2", "2026-12-29T10:05:00Z", "ok")), chosen, models.connections)
+        assertNull("an answer clears it", models.warning(chosen, health))
+    }
+
+    @Test fun anOldAnswerDoesNotVouchForAFailingModel() {
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        val failing = ModelHealth(listOf(ModelRecord("openai", "gpt-main", failedAt = java.time.Instant.parse("2026-12-29T12:00:00Z").toEpochMilli(), kind = FailureKind.UsageLimit)))
+        val health = failing.learn(listOf(message("Hi!", "s2", "2026-12-29T10:05:00Z", "ok")), chosen, models.connections)
+        assertTrue(health.blocked(openai, "gpt-main"))
+    }
+
+    @Test fun theHostsSuggestionWins() {
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        assertEquals("claude-sonnet", models.alternative(chosen, "Anthropic · Claude Sonnet", ModelHealth())?.modelId)
+        assertEquals("gpt-mini", models.alternative(chosen, "OpenAI · GPT mini", ModelHealth())?.modelId)
+        assertEquals("claude-sonnet", models.alternative(chosen, null, ModelHealth())?.modelId)
+        val broken = ModelHealth(listOf(ModelRecord("anthropic", "claude-sonnet", failedAt = 5, kind = FailureKind.SignIn)))
+        assertEquals("gpt-mini", models.alternative(chosen, "Anthropic · Claude Sonnet", broken)?.modelId)
+    }
+
+    @Test fun aFailureFindsItsRequest() {
+        val home = Home(messages = listOf(Message("1", "user", "First", turnId = "a"), Message("2", "user", "Hi", turnId = "t"), message(Fixtures.accessDenied)))
+        assertEquals("Hi", home.requestOf(home.messages.last())?.text)
+    }
+}

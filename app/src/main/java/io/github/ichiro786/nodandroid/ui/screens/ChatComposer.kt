@@ -275,7 +275,7 @@ internal fun ChatComposer(
                     AnimatedVisibility(home.botId == null && draft.text.isEmpty(),
                         enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
                         exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
-                        repository.models?.let { ChatModels(it) }
+                        repository.models?.let { ChatModels(it, repository.health.collectAsState().value) }
                     }
                     if (!compact && !showMic) IconButton(::startRecording, enabled = available && attachment == null) {
                         ComposerIcon(ComposerAction.Record)

@@ -47,6 +47,7 @@ private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
 private val chatKey = stringPreferencesKey("chatCache")
 private val drawerKey = stringPreferencesKey("drawer")
+private val healthKey = stringPreferencesKey("modelHealth")
 private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
@@ -88,6 +89,7 @@ internal class PairingStore(private val context: Context) {
                 it.remove(summaryKey)
                 it.remove(chatKey)
                 it.remove(drawerKey)
+                it.remove(healthKey)
                 it.remove(signInKey)
                 it.remove(appSignInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -125,6 +127,10 @@ internal class PairingStore(private val context: Context) {
     suspend fun drawer(): DrawerMemory? = signIn(drawerKey)?.let { wire.decodeFromString<DrawerMemory>(it) }
 
     suspend fun saveDrawer(memory: DrawerMemory) = saveSignIn(wire.encodeToString(DrawerMemory.serializer(), memory), drawerKey)
+
+    suspend fun health(): ModelHealth? = signIn(healthKey)?.let { wire.decodeFromString<ModelHealth>(it) }
+
+    suspend fun saveHealth(health: ModelHealth) = saveSignIn(wire.encodeToString(ModelHealth.serializer(), health), healthKey)
 
     suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = withContext(Dispatchers.IO) {
         val pairing = store.data.first()[encrypted] ?: return@withContext

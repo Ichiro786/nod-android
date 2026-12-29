@@ -73,6 +73,7 @@ internal fun ModelsScreen(
     onboarding: Boolean,
     onExit: () -> Unit,
     onFinish: () -> Unit = onExit,
+    health: ModelHealth = ModelHealth(),
 ) {
     var page by remember { mutableStateOf<ModelPage>(ModelPage.Overview) }
     var parents by remember { mutableStateOf(emptyList<ModelPage>()) }
@@ -178,7 +179,7 @@ internal fun ModelsScreen(
                                 ModelTarget.Chat -> Unit
                             }
                         },
-                        padding = pad,
+                        padding = pad, health = health,
                     )
                     else -> key(current) {
                         ModelScroll(body, pad, if (onboarding && current == ModelPage.Overview) snapshot?.selection else null) {
@@ -194,7 +195,7 @@ internal fun ModelsScreen(
                                     ModelOverview(
                                         state, repository, openCatalog = { navigate(ModelPage.Catalog) },
                                         manage = { navigate(ModelPage.Manage(it.id)) },
-                                        pick = { navigate(ModelPage.Pick(it)) },
+                                        pick = { navigate(ModelPage.Pick(it)) }, health = health,
                                     )
                                 }
                                 is ModelPage.Connect -> {
@@ -222,7 +223,7 @@ internal fun ModelsScreen(
                                 is ModelPage.Manage -> {
                                     val connection = snapshot?.connections?.firstOrNull { it.id == current.id }
                                     if (connection == null) ModelHint("This connection is no longer available.")
-                                    else ConnectionDetails(connection, state, repository, ::popPage) { openModelLink(context, it) }
+                                    else ConnectionDetails(connection, state, repository, health, ::popPage) { openModelLink(context, it) }
                                 }
                                 else -> Unit
                             }
@@ -262,6 +263,7 @@ private fun ModelOverview(
     openCatalog: () -> Unit,
     manage: (ModelConnection) -> Unit,
     pick: (ModelTarget) -> Unit,
+    health: ModelHealth,
 ) {
     val snapshot = state.snapshot
     val enabled = !state.busy
@@ -276,6 +278,8 @@ private fun ModelOverview(
     ModelCard(highlight = true) {
         ModelHeading("Chat model")
         Text(snapshot.describe(snapshot.selection) ?: "Choose a model for Chat", style = MaterialTheme.typography.bodyLarge)
+        snapshot.connections.find { it.id == snapshot.selection?.connectionId }?.let { health.of(it, snapshot.selection!!.modelId) }
+            ?.let { HealthLine(it) }
         if (snapshot.selectionChecking) ModelHint("Nod is checking model access.")
         if (snapshot.selectionIssue) ModelHint("Nod found an issue with the selected model. Check its provider or choose another.")
         if (snapshot.connections.any { it.pickable(false).isNotEmpty() }) {
@@ -285,8 +289,9 @@ private fun ModelOverview(
     ModelHeading("Connections")
     if (snapshot.connections.isEmpty()) EmptyPanel("No model connected", "Add a provider to get started.")
     snapshot.connections.forEach { connection ->
-        ModelRow(connection.name, connection.detail, Icons.Default.Lock, enabled,
-            connected = connection.status == "connected", provider = connection.provider) { manage(connection) }
+        val record = health.of(connection)
+        ModelRow(connection.name, listOfNotNull(connection.detail, record?.summary()).joinToString("\n"), Icons.Default.Lock, enabled,
+            connected = connection.status == "connected" && record?.broken != true, provider = connection.provider) { manage(connection) }
     }
     ModelRow("Add a provider", "Search the provider catalog", Icons.Default.Add, enabled, onClick = openCatalog)
 
@@ -318,6 +323,7 @@ private fun ConnectionDetails(
     connection: ModelConnection,
     state: ModelsState,
     repository: ModelsRepository,
+    health: ModelHealth,
     onRemoved: () -> Unit,
     openLink: (String) -> Boolean,
 ) {
@@ -326,6 +332,12 @@ private fun ConnectionDetails(
     ModelCard {
         Text(connection.detail, style = MaterialTheme.typography.titleMedium)
         ModelHint("${connection.models.size} models available on this connection.")
+        val known = connection.models.mapNotNull { model -> health.of(connection, model.id)?.let { model to it } }
+        if (known.isEmpty()) ModelHint("Not used in a chat on this phone yet, so there is no health to show.")
+        known.forEach { (model, record) ->
+            Text(model.name, style = MaterialTheme.typography.labelLarge)
+            HealthLine(record)
+        }
         if (connection.managed) {
             ModelHint("Manage this connection in your Nod server settings.")
         } else if (connection.status == "reconnect") {
@@ -635,6 +647,9 @@ internal fun ModelPicker(
     botChoice: ModelSelection? = null,
     taskPicker: Boolean = false,
     padding: PaddingValues = PaddingValues(bottom = 24.dp),
+    health: ModelHealth = ModelHealth(),
+    suggested: ModelSelection? = null,
+    heading: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
     val saved = when (target) {
@@ -647,7 +662,7 @@ internal fun ModelPicker(
         ModelTarget.Schedule -> "Schedules and preparation"
         is ModelTarget.Backup -> "Backup model ${target.index + 1}"
     }
-    var selected by remember { mutableStateOf(saved) }
+    var selected by remember { mutableStateOf(suggested ?: saved) }
     val prefs = LocalContext.current.getSharedPreferences("model_favourites", android.content.Context.MODE_PRIVATE)
     var favourites by remember { mutableStateOf(prefs.getStringSet("ids", emptySet()).orEmpty().toSet()) }
     val rows = snapshot.connections.mapNotNull { connection ->
@@ -663,7 +678,7 @@ internal fun ModelPicker(
         modifier, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { ModelHeading(title, large = true) }
+        if (heading) item { ModelHeading(title, large = true) }
         if (error != null) item { ModelError(error) }
         if (target == ModelTarget.Schedule) {
             item {
@@ -683,7 +698,8 @@ internal fun ModelPicker(
             OutlinedButton({ onDefault(false) }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Remove this backup") }
         }
         item { ModelSearch(query, "Search connected models") { query = it } }
-        rows.sortedByDescending { (account, choices) -> "${account.id}/${choices.first().id}" in favourites }.forEach { (connection, choices) ->
+        rows.sortedWith(compareByDescending<Pair<ModelConnection, List<ModelChoice>>> { (account, _) -> account.id == suggested?.connectionId }
+            .thenByDescending { (account, choices) -> "${account.id}/${choices.first().id}" in favourites }).forEach { (connection, choices) ->
             item(key = "account-${connection.id}") {
                 ModelHeading(listOf(connection.name, connection.label).filter(String::isNotBlank).distinct().joinToString(" · "))
             }
@@ -696,6 +712,8 @@ internal fun ModelPicker(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             providerLogo(connection.provider)?.let { Icon(androidx.compose.ui.res.painterResource(it), null, Modifier.size(28.dp)) }
                             Column(Modifier.weight(1f)) {
+                                if (suggested?.connectionId == connection.id && suggested.modelId == model.id)
+                                    Text("Suggested", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                                 ModelHeading(model.name)
                                 ModelHint(model.id)
                             }
@@ -705,6 +723,7 @@ internal fun ModelPicker(
                             }) { Icon(if (favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 if (favourite) "Remove from favourites" else "Add to favourites") }
                         }
+                        health.of(connection, model.id)?.let { HealthLine(it) }
                         model.textModelName?.let { ModelHint("Uses $it for text work") }
                         priceLabel(connection, model)?.let { Text(it, style = NodMono) }
                         EffortControl(model.efforts, selected?.effort, enabled) { effort ->
@@ -717,7 +736,7 @@ internal fun ModelPicker(
                     }
                 } else {
                     ModelRow(model.name, listOfNotNull("Favourite".takeIf { "${connection.id}/${model.id}" in favourites },
-                        priceLabel(connection, model) ?: model.id).joinToString(" · "),
+                        health.of(connection, model.id)?.takeIf { it.broken }?.summary() ?: priceLabel(connection, model) ?: model.id).joinToString(" · "),
                         NodIcons.Spark, enabled, provider = connection.provider,
                         current = saved?.modelId == model.id && saved.connectionId == connection.id) { selected = ModelSelection(connection.id, model.id, model.defaultEffort) }
                 }
@@ -726,6 +745,17 @@ internal fun ModelPicker(
         if (rows.isEmpty()) item {
             ModelRow("No models available", "Connect or refresh a provider, or try another search.", Icons.Default.Info)
         }
+    }
+}
+
+/** A dot and one line: teal when the model last answered, red when it last failed. */
+@Composable
+internal fun HealthLine(record: ModelRecord) {
+    val summary = record.summary() ?: return
+    val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).background(if (record.broken) colors.error else colors.tertiary, androidx.compose.foundation.shape.CircleShape))
+        Text(summary, style = MaterialTheme.typography.bodyMedium, color = if (record.broken) colors.error else colors.onSurfaceVariant)
     }
 }
 
