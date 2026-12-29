@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,7 +67,22 @@ internal fun Inbox(home: Home, repository: NodRepository, openTask: (String, Rec
             }
         }
         val view: (() -> Unit)? = if (rows.size > 2) ({ all = true }) else null
-        if (pending.isNotEmpty()) Rail("Needs your nod", pending.take(8), { it.id }, pending.size, view) { item ->
+        // One thing waiting is one row, so what follows stays in reach.
+        pending.singleOrNull()?.let { item ->
+            val spot = remember { GrowSpot() }
+            Surface({ open(item, spot.origin()) }, Modifier.fillMaxWidth().onPlaced(spot::place), enabled = !action.busy, shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
+                Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Mark(item)
+                    Column(Modifier.weight(1f)) {
+                        Text("Needs your nod", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        if (item.detail.isNotBlank()) Text(item.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+                }
+            }
+        }
+        if (pending.size > 1) Rail("Needs your nod", pending.take(8), { it.id }, pending.size, view) { item ->
             val spot = remember { GrowSpot() }
             RailCard(item.title, item.detail, moment(item.at), Modifier.onPlaced(spot::place), urgent = true, enabled = !action.busy,
                 mark = { Mark(item) }) { open(item, spot.origin()) }

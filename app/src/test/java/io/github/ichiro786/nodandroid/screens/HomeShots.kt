@@ -8,21 +8,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeShots : ScreenRig() {
+    private fun down(text: String) = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollToNodeAction())
+        .onFirst().performScrollToNode(hasText(text, substring = true))
     private fun activity() { rule.onNodeWithContentDescription("Activity").performClick(); await("18.40") }
 
-    @Test fun railsLeadToTheirFullLists() {
-        launch(); activity()
-        for (title in listOf("Needs your nod", "Tasks", "Schedules", "Artifacts", "Latest"))
-            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst().performScrollToNode(hasText(title))
+    @Test fun theLogComesFirstAndRailsLeadToTheirFullLists() {
+        launch(); activity(); shot("activity-top")
+        rule.onNodeWithText("Model spend this month").assertExists()
+        for (title in listOf("Needs your nod", "Posted a reply in Slack #pricing", "Tasks", "Schedules", "Artifacts"))
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst().performScrollToNode(hasText(title, substring = true))
         shot("activity-rails")
-        // The full record sits behind View all, so the home never lists everything.
-        rule.onAllNodesWithText("View all").onLast().performClick()
-        await("Usage")
-        assertTrue(rule.onAllNodesWithText("Schedules").fetchSemanticsNodes().isEmpty())
-        shot("activity-history")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        settle()
-        rule.onNodeWithText("Latest").assertIsDisplayed()
+    }
+
+    @Test fun aLineOfTheLogOpensItsReceipt() {
+        launch(); activity(); down("Posted a reply")
+        rule.onNodeWithText("Posted a reply in Slack #pricing").performClick()
+        await("claude-sonnet · ${'$'}0.02"); shot("activity-receipt")
+        rule.onNodeWithText("Show in chat").assertExists()
+    }
+
+    /** The purchase is the owner's own money: it says so and never sits in the cost column. */
+    @Test fun aCardUseIsNotModelSpend() {
+        launch(); activity(); rule.onNodeWithText("Card uses").performClick(); settle(); down("Card used at Lumen")
+        rule.onNodeWithText("${'$'}86.40, your purchase", substring = true).assertExists()
+        shot("activity-cards")
+        rule.onNodeWithText("Card used at Lumen Lighting").performClick(); await("Not part of model spend")
+    }
+
+    @Test fun missingSpendIsSaidNotInvented() {
+        host.overrides["trust"] = """{"entries":[]}"""
+        launch(); rule.onNodeWithContentDescription("Activity").performClick()
+        await("Spend unavailable from your Nod"); shot("activity-no-spend")
+        for (invented in listOf("\$0.00", "18.40", "%")) rule.onNodeWithText(invented, substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Signed in to parksidedental.com").assertExists()
     }
 
     @Test fun aRailCardOpensItsTask() {
@@ -34,9 +52,7 @@ class HomeShots : ScreenRig() {
 
     @Test fun nothingWaitingSaysSo() {
         host.overrides["tasks"] = "[]"
-        launch(); activity()
-        rule.onNodeWithText("Nothing needs your nod").assertExists()
-        shot("activity-clear")
+        launch(); activity(); down("Nothing needs your nod"); shot("activity-clear")
     }
 
     @Test fun drawerPinsAndSearches() {

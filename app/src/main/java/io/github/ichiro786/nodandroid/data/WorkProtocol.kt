@@ -151,13 +151,15 @@ internal fun scheduleBody(title: String, prompt: String, saved: Schedule?, timin
 internal enum class ActivityFilter(val label: String) { All("All"), Apps("App actions"), SignIns("Sign-ins"), Cards("Card uses") }
 @Serializable internal data class LedgerCursor(val at: String, val id: String)
 @Serializable internal data class TrustView(
-    val month: SpendMonth, val limit: SpendLimit? = null, val taskUsd: Double? = null,
+    /** Null when this Nod keeps no spending record. */
+    val month: SpendMonth? = null, val limit: SpendLimit? = null, val taskUsd: Double? = null,
     val preparation: PreparationLimit? = null, val entries: List<LedgerEntry> = emptyList(), val next: LedgerCursor? = null,
 )
 @Serializable internal data class SpendMonth(
     val spentUsd: Double, val forecastUsd: Double? = null, val planUsage: Boolean = false, val unpriced: Boolean = false,
     /** Null before v0.11.4. That release dropped backgroundUsd, which counted differently. */
     val proactiveUsd: Double? = null,
+    val start: String? = null, val timeZone: String? = null,
 )
 @Serializable internal data class SpendLimit(val monthlyUsd: Double, val reached: Boolean = false)
 @Serializable internal data class PreparationLimit(
@@ -167,7 +169,10 @@ internal enum class ActivityFilter(val label: String) { All("All"), Apps("App ac
 @Serializable internal data class LedgerEntry(
     val id: String, val at: String, val title: String, val source: String, val costUsd: Double? = null,
     val actions: List<LedgerAction> = emptyList(), val error: String? = null, val pricing: String? = null,
+    /** The reply this work ended in, or the message that asked for it. */
+    val messageId: String? = null, val models: List<LedgerModel> = emptyList(),
 )
+@Serializable internal data class LedgerModel(val provider: String? = null, val model: String? = null, val billing: String? = null)
 @Serializable internal data class LedgerAction(val label: String, val target: String? = null, val because: LedgerReason? = null)
 @Serializable internal data class LedgerReason(val kind: String, val text: String? = null, val whole: Boolean = false)
 @Serializable internal data class LedgerCommand(val command: WorkCommand)

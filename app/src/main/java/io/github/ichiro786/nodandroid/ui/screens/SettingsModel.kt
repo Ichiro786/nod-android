@@ -42,9 +42,11 @@ internal fun TrustSegment.title() = when (this) {
 internal fun counted(count: Int, one: String, many: String = "${one}s") = "$count ${if (count == 1) one else many}"
 
 internal fun spendSummary(view: TrustView): String {
-    val spent = dollars(view.month.spentUsd)
+    val month = view.month ?: return "Spend unavailable from your Nod"
+    val spent = dollars(month.spentUsd)
     val limit = view.limit?.monthlyUsd?.takeIf { it > 0 }
     return when {
+        month.spentUsd <= 0 && month.planUsage -> "On your model plan · no dollar figure"
         view.limit?.reached == true -> "Monthly limit reached · $spent"
         limit != null -> "$spent of ${dollars(limit)} this month"
         else -> "$spent this month · no limit"

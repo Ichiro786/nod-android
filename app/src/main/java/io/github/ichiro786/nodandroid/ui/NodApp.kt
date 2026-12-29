@@ -91,7 +91,7 @@ internal fun trustSegment(name: String?): TrustSegment? = TrustSegment.entries.f
 internal fun settingsChromeTitle(apps: Boolean, trustPage: TrustSegment?, usage: Boolean, notifications: Boolean) = when {
     apps -> "Apps and channels"
     trustPage != null -> trustPage.title()
-    usage -> "Usage"
+    usage -> "All activity"
     notifications -> "Notifications"
     else -> "Settings"
 }

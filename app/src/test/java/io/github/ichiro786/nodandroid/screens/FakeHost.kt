@@ -61,6 +61,7 @@ internal class FakeHost : Interceptor {
         path == "memory" -> Fixtures.memory
         path == "vault" -> Fixtures.vault
         path == "vault/activity" -> Fixtures.vaultActivity
+        path.matches(Regex("trust/entries/[^/]+/steps.*")) -> """{"steps":[{"at":"${Fixtures.ago(44)}","kind":"model","title":"Planned the reply","costUsd":0.02},{"at":"${Fixtures.ago(44)}","kind":"action","title":"Posted to #pricing"}],"total":2}"""
         path == "trust" -> Fixtures.trust
         path == "usage/work" -> """{"tasks":{}}"""
         path == "preferences" -> """{"locale":"en","timeZone":"UTC","rules":"Ask before anything is sent or paid","quietStart":"22:00","quietEnd":"07:00"}"""
@@ -197,10 +198,13 @@ internal object Fixtures {
     val vault = """[{"kind":"login","id":"v1","label":"parksidedental.com","origin":"https://parksidedental.com"},
         {"kind":"login","id":"v2","label":"Brightline billing portal","origin":"https://billing.example.com"},
         {"kind":"card","id":"v3","label":"Visa","brand":"Visa","last4":"4242"}]"""
-    val vaultActivity = """{"entries":[{"id":"${uuid(71)}","at":"${ago(30)}","action":"sign_in","origin":"parksidedental.com","task":"Dentist","reason":"owner"}]}"""
-    private fun entry(n: Int, title: String, usd: Double, minutes: Long) =
-        """{"id":"${uuid(n)}","at":"${ago(minutes)}","title":"$title","source":"task","costUsd":$usd,"actions":[]}"""
-    val trust = """{"month":{"spentUsd":18.4,"proactiveUsd":3.1,"forecastUsd":24.1},"limit":{"monthlyUsd":40},"taskUsd":5,
+    val vaultActivity = """{"entries":[{"id":"${uuid(71)}","at":"${ago(30)}","action":"sign_in","origin":"parksidedental.com","task":"Dentist","reason":"owner"},
+        {"id":"${uuid(76)}","at":"${ago(1460)}","action":"card","origin":"Lumen Lighting","task":"Desk lamp","reason":"said_yes","itemKind":"card","amount":{"minor":8640,"currency":"usd"}}]}"""
+    private fun entry(n: Int, title: String, usd: Double, minutes: Long, source: String = "task", because: String? = null) =
+        """{"id":"${uuid(n)}","at":"${ago(minutes)}","title":"$title","source":"$source","costUsd":$usd,"messageId":"${uuid(n + 500)}",
+            "models":[{"provider":"anthropic","model":"claude-sonnet","billing":"api"}],"actions":[${because?.let { """{"label":"$title","because":{"kind":"$it"}}""" } ?: ""}]}"""
+    private val monthStart = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).withDayOfMonth(1).truncatedTo(java.time.temporal.ChronoUnit.DAYS).toInstant()
+    val trust = """{"month":{"start":"$monthStart","timeZone":"UTC","spentUsd":18.4,"proactiveUsd":3.1,"forecastUsd":24.1},"limit":{"monthlyUsd":40},"taskUsd":5,
         "entries":[${listOf(entry(72, "Read Saturday times on 2 clinic sites", 0.12, 12), entry(73, "Read 3 emails in Gmail", 0.04, 25),
-        entry(74, "Posted a reply in Slack #pricing", 0.02, 44), entry(75, "Desk lamp price watch ran", 0.01, 1500)).joinToString(",")}]}"""
+        entry(74, "Posted a reply in Slack #pricing", 0.02, 44, "chat", "approved"), entry(75, "Desk lamp price watch ran", 0.01, 1500, "schedule")).joinToString(",")}]}"""
 }
