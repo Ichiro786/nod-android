@@ -13,6 +13,8 @@ internal class WorkRepository(
     private val runRequests = mutableMapOf<String, String>()
 
     suspend fun task(id: String) = client.get<TaskRecord>("tasks/${id.pathId()}")
+    suspend fun browser() = client.get<BrowserNow>("browser").currentBrowser
+    suspend fun browserScreen() = client.browserScreen()
     suspend fun costs() = client.get<WorkUsage>("usage/work")
     suspend fun commands(id: String) = client.get<TaskCommands>("tasks/${id.pathId()}/commands")
     suspend fun renameTask(id: String, title: String) = change("tasks/${id.pathId()}", "PATCH", buildJsonObject {

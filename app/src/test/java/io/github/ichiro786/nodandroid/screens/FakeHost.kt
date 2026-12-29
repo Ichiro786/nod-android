@@ -30,6 +30,9 @@ internal class FakeHost : Interceptor {
     val failing = mutableMapOf<String, Int>()
     var overrides = mutableMapOf<String, String>()
 
+    /** Paths that answer with a picture instead of JSON. */
+    val pictures = mutableMapOf<String, ByteArray>()
+
     fun emit(event: String) { events.put(event) }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -39,6 +42,7 @@ internal class FakeHost : Interceptor {
         requests += "${request.method} $path" to sent
         val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
         if (path == "events") return builder.code(200).message("OK").body(stream()).build()
+        pictures[path]?.let { return builder.code(200).message("OK").body(it.toResponseBody("image/png".toMediaType())).build() }
         val failure = failing.entries.firstOrNull { path.matches(Regex(it.key)) }?.value
         // As the host does: a confirmed stop cancels the running turns before it answers.
         if (path == "thread/stop" && failure == null) turns = turns.replace("\"running\"", "\"cancelled\"")
@@ -63,7 +67,9 @@ internal class FakeHost : Interceptor {
         path == "vault/activity" -> Fixtures.vaultActivity
         path.matches(Regex("trust/entries/[^/]+/steps.*")) -> """{"steps":[{"at":"${Fixtures.ago(44)}","kind":"model","title":"Planned the reply","costUsd":0.02},{"at":"${Fixtures.ago(44)}","kind":"action","title":"Posted to #pricing"}],"total":2}"""
         path == "trust" -> Fixtures.trust
-        path == "usage/work" -> """{"tasks":{}}"""
+        path == "usage/work" -> """{"tasks":{"${uuid(32)}":{"agentUsd":0.21,"otherUsd":0}}}"""
+        path == "browser" -> """{"currentBrowser":null}"""
+        path == "schedules/ideas" -> """{"ideas":[{"title":"Track Ostseewind booking confirmation","when":"when mail arrives","app":"Gmail"},{"title":"Water the plants reminder","when":"every Saturday"}]}"""
         path == "preferences" -> """{"locale":"en","timeZone":"UTC","rules":"Ask before anything is sent or paid","quietStart":"22:00","quietEnd":"07:00"}"""
         path == "speech" -> """{"transcription":true,"synthesis":true,"voices":[]}"""
         path == "privacy" -> "{}"
@@ -152,7 +158,10 @@ internal object Fixtures {
     ).joinToString(",", "[", "]")
     val taskRecord = """{"task":{"id":"${uuid(32)}","title":"Book the dentist for Saturday","status":"working","now":"Compare times with your calendar",
         "createdAt":"${ago(36)}","updatedAt":"${ago(6)}","steps":["Find clinics open on Saturdays","Check which take your insurance","Read Saturday times","Compare times with your calendar","Pick a time with you","Book after your nod"],"stepIndex":3},
-        "events":[{"id":"e1","type":"site","summary":"Read Saturday times on 2 clinic sites","site":"parksidedental.com","createdAt":"${ago(8)}"}]}"""
+        "events":[{"id":"e1","type":"step","summary":"Three clinics near you open on Saturdays","createdAt":"${ago(20)}"},
+        {"id":"e2","type":"tool_complete","summary":"Read a page","site":"smiles-on-main.com","createdAt":"${ago(12)}"},
+        {"id":"e3","type":"tool_complete","summary":"Read a page","site":"parksidedental.com","createdAt":"${ago(8)}"}]}"""
+    val browsing = """{"currentBrowser":{"browserId":"b1","title":"Book the dentist for Saturday","status":"running","lastActivityAt":"${ago(0)}"}}"""
 
     private fun schedule(n: Int, title: String, cron: String, usd: Double) =
         """{"id":"${uuid(n)}","title":"$title","enabled":true,"nextRun":"${now.plus(5, ChronoUnit.HOURS)}","prompt":"$title","cron":"$cron","revision":1,"monthlyUsd":$usd}"""
@@ -207,4 +216,23 @@ internal object Fixtures {
     val trust = """{"month":{"start":"$monthStart","timeZone":"UTC","spentUsd":18.4,"proactiveUsd":3.1,"forecastUsd":24.1},"limit":{"monthlyUsd":40},"taskUsd":5,
         "entries":[${listOf(entry(72, "Read Saturday times on 2 clinic sites", 0.12, 12), entry(73, "Read 3 emails in Gmail", 0.04, 25),
         entry(74, "Posted a reply in Slack #pricing", 0.02, 44, "chat", "approved"), entry(75, "Desk lamp price watch ran", 0.01, 1500, "schedule")).joinToString(",")}]}"""
+}
+
+/** A drawn stand-in for the page in Nod's browser. */
+internal fun clinicPage(): ByteArray {
+    val bitmap = android.graphics.Bitmap.createBitmap(1280, 800, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    fun box(x: Float, y: Float, w: Float, h: Float, color: Int) { paint.color = color; canvas.drawRoundRect(x, y, x + w, y + h, 16f, 16f, paint) }
+    canvas.drawColor(0xFFFFFFFF.toInt())
+    box(0f, 0f, 1280f, 110f, 0xFFDCEBF5.toInt())
+    paint.color = 0xFF1D3B4F.toInt(); paint.textSize = 48f; paint.isFakeBoldText = true
+    canvas.drawText("Parkside Dental", 48f, 72f, paint)
+    canvas.drawText("Saturday, January 9", 48f, 210f, paint)
+    listOf("9:00", "9:40", "10:20", "11:00", "11:40", "12:20").forEachIndexed { i, time ->
+        val x = 48f + (i % 3) * 400; val y = 270f + (i / 3) * 190
+        box(x, y, 370f, 150f, if (i == 2) 0xFF1D3B4F.toInt() else 0xFFEFF4F7.toInt())
+        paint.color = if (i == 2) 0xFFFFFFFF.toInt() else 0xFF1D3B4F.toInt(); canvas.drawText(time, x + 120, y + 92, paint)
+    }
+    return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 }

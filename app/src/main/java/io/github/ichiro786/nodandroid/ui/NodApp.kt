@@ -453,7 +453,7 @@ internal fun NodApp(
                 when (chrome) {
                     Chrome.Settings -> SettingsHeader(haze, onBack = { nav.popBackStack() }, title = headerTitle[0])
                     Chrome.None -> Spacer(Modifier.fillMaxWidth())
-                    Chrome.Floating -> FloatingHeader(haze, home.state, home.step.takeIf { home.working && selected == NodTab.Chat }, ::openDrawer, openSettings,
+                    Chrome.Floating -> FloatingHeader(haze, home.state, headerStep(home, selected), ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" })
                 }
@@ -498,4 +498,11 @@ internal fun NodApp(
     PickerLayer(picker, haze)
     }
     }
+}
+
+/** The status pill says what Nod is doing on the screen in view, and only while it works. */
+internal fun headerStep(home: io.github.ichiro786.nodandroid.data.Home, tab: NodTab?): String? = when (tab) {
+    NodTab.Chat -> home.step.takeIf { home.working }
+    NodTab.Tasks -> home.tasks.count { it.status == "working" }.takeIf { it > 0 && home.online }?.let { "$it task${if (it == 1) "" else "s"} running" }
+    else -> null
 }

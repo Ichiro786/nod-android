@@ -20,8 +20,37 @@ import java.time.ZoneId
 internal fun scheduleStatus(schedule: Schedule): String = when {
     schedule.activeRun != null -> schedule.activeRun.status.statusLabel()
     !schedule.enabled -> "Paused"
-    schedule.nextRun != null -> "Next · ${local(schedule.nextRun)}"
+    schedule.nextRun != null -> "Next · ${upcoming(schedule.nextRun)}"
     else -> "No upcoming run"
+}
+
+/** "today 5:00 PM", "tomorrow 9:00 AM", "Fri 4:00 PM", then the date. */
+internal fun upcoming(value: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = runCatching { Instant.parse(value).atZone(zone) }.getOrNull() ?: return "time unavailable"
+    val today = now.atZone(zone).toLocalDate()
+    val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).format(at)
+    val day = at.toLocalDate()
+    return when {
+        day == today -> "today $time"
+        day == today.plusDays(1) -> "tomorrow $time"
+        day > today && day < today.plusDays(7) -> "${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} $time"
+        else -> "${java.time.format.DateTimeFormatter.ofPattern(if (day.year == today.year) "MMM d" else "MMM d, yyyy").format(day)} $time"
+    }
+}
+
+/** How often it runs, in words: "Weekdays at 8:00 AM". */
+internal fun ScheduleTiming.cadence(): String {
+    val at = runCatching { java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).format(java.time.LocalTime.parse(time)) }.getOrDefault(time)
+    val days = java.time.format.TextStyle.FULL
+    return when (frequency) {
+        Frequency.Once -> "Once, $date at $at"
+        Frequency.Daily -> "Every day at $at"
+        Frequency.Weekdays -> "Weekdays at $at"
+        Frequency.Weekends -> "Weekends at $at"
+        Frequency.Weekly -> "${day.toIntOrNull()?.let { java.time.DayOfWeek.of(if (it == 0) 7 else it).getDisplayName(days, java.util.Locale.getDefault()) + "s" } ?: "Weekly"} at $at"
+        Frequency.Monthly -> "Monthly on day $day at $at"
+        Frequency.Custom -> "Custom timing"
+    }
 }
 
 @Composable
@@ -59,11 +88,7 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
             item {
                 Panel {
                     Text(scheduleStatus(schedule), style = MaterialTheme.typography.titleMedium)
-                    Caption(when (timing.frequency) {
-                        Frequency.Once -> "${timing.date} · ${timing.time} · ${timing.zone}"
-                        Frequency.Custom -> "${timing.cron} · ${timing.zone}"
-                        else -> "${timing.frequency.name} · ${timing.time} · ${timing.zone}"
-                    })
+                    Caption(if (timing.frequency == Frequency.Custom) "${timing.cron} · ${timing.zone}" else "${timing.cadence()} · ${timing.zone}")
                     schedule.monthlyUsd?.let { Caption("${dollars(it)} estimated monthly") }
                     schedule.runUsd?.let { Caption("${dollars(it)} estimated per run") }
                     Text(schedule.prompt)

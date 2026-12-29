@@ -39,13 +39,38 @@ class SecondaryShots : ScreenRig() {
 
     @Test fun scheduled() {
         launch(); rule.onNodeWithContentDescription("Tasks").performClick(); await("Brightline")
-        rule.onNodeWithText("Scheduled").performClick(); await("Friday invoice sweep"); shot("tasks-scheduled")
-        rule.onNodeWithContentDescription("Open schedule menu").performClick(); shot("tasks-menu")
+        rule.onNodeWithText("Scheduled").performClick(); await("Friday invoice sweep"); await("Ideas from your messages"); shot("tasks-scheduled")
+        rule.onNodeWithContentDescription("New work").performClick(); shot("tasks-menu")
+    }
+
+    @Test fun pausesASchedule() {
+        launch(); rule.onNodeWithContentDescription("Tasks").performClick(); await("Brightline")
+        rule.onNodeWithText("Scheduled").performClick(); await("Weekday calendar check"); await("Weekdays at")
+        rule.onNodeWithContentDescription("Pause Weekday calendar check").performClick()
+        rule.waitUntil(5_000) { host.requests.any { it.first.startsWith("PATCH schedules/") && "\"enabled\":false" in it.second } }
+    }
+
+    private fun detail() {
+        launch(); rule.onNodeWithContentDescription("Tasks").performClick(); await("Brightline")
+        tap("Book the dentist for Saturday"); await("Started")
     }
 
     @Test fun taskDetail() {
-        launch(); rule.onNodeWithContentDescription("Tasks").performClick(); await("Brightline")
-        tap("Book the dentist for Saturday"); await("Started"); shot("task-detail")
+        host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
+        detail(); await("Live view"); await("So far"); shot("task-detail")
+        down("What Nod did"); shot("task-detail-more")
+        down("Live view"); rule.onNodeWithText("Live view").performClick(); await("Watching only"); shot("task-live")
+    }
+
+    /** Another task's page, or no page at all, is never passed off as this one's. */
+    @Test fun noLiveViewWithoutProof() {
+        host.overrides["browser"] = Fixtures.browsing.replace("Book the dentist for Saturday", "Prep the Harbor Health call")
+        host.pictures["browser/screen"] = clinicPage()
+        detail(); await("So far")
+        rule.waitUntil(5_000) { host.requests.any { it.first == "GET browser" } }; settle()
+        rule.onNodeWithText("Live view").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Stop this task").assertExists()
+        assert(host.requests.none { it.first == "GET browser/screen" })
     }
 
     @Test fun skills() { launch(); settings(); down("Skills"); rule.onNodeWithText("Skills").performClick(); settle(); shot("skills") }

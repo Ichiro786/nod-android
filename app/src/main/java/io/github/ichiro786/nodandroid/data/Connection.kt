@@ -298,6 +298,13 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             source.readByteArray()
         }
 
+    /** What the browser shows right now, or null when there is nothing to show or the host is keeping it private. */
+    suspend fun browserScreen(): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(pair.origin + "/api/browser/screen").build()
+        val bytes = try { boundedBytes(request, 8L * 1024 * 1024) } catch (e: HttpFailure) { if (e.code in setOf(404, 409, 423)) null else throw e }
+        bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }
+
     suspend fun saveArtifact(id: String, open: () -> OutputStream?) = withContext(Dispatchers.IO) {
         client.newCall(artifactRequest(id).build()).execute().use { response ->
             if (!response.isSuccessful) throw HttpFailure(response.code)

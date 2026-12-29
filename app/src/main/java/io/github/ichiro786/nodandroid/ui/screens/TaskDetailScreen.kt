@@ -1,6 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import io.github.ichiro786.nodandroid.ui.components.nodShape
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +32,8 @@ internal fun TaskDetailScreen(
 ) {
     val record = workRead(work to id, home.refreshCount) { work.task(id) }
     val usage = workRead(work, home.refreshCount) { work.costs() }
-    val task = home.tasks.firstOrNull { it.id == id } ?: record.value?.task
+    val full = record.value?.task
+    val task = home.tasks.firstOrNull { it.id == id }?.let { if (it.steps.isEmpty() && full != null) it.copy(steps = full.steps, stepIndex = full.stepIndex) else it } ?: full
     var sheet by remember(id) { mutableStateOf<String?>(null) }
     var stop by remember(id) { mutableStateOf(false) }
     var title by remember(id) { mutableStateOf("") }
@@ -38,70 +42,82 @@ internal fun TaskDetailScreen(
     val haze = rememberHazeState()
     var draft by remember(id) { mutableStateOf<ScheduleDraft?>(null) }
     val enabled = home.online && !action.busy
+    var all by remember(id) { mutableStateOf(false) }
+    val frame = liveView(task, home, work)
     val canStop = task?.status in listOf("queued", "working", "needs_you", "waiting", "scheduled")
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         WorkRefresh(home.refreshing, repository::refresh, padding, Modifier.fillMaxSize().hazeSource(haze)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(66),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (record.error) item { WorkError("Couldn’t load task details.") { record.retry++ } }
                 if (action.error != null) item { WorkError(action.error) }
                 if (task == null && !record.error) item { WorkLoading() }
                 if (task != null) {
+                    val completed = if (task.status == "done") task.steps.size else task.stepIndex.coerceIn(0, task.steps.size)
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusPill(task.status)
-                            Text("Started ${local(task.createdAt)}", style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant)
+                            Text(listOfNotNull("Started ${moment(task.createdAt)}", task.delegation?.let { "with ${it.name}" },
+                                "step ${(completed + 1).coerceAtMost(task.steps.size)} of ${task.steps.size}".takeIf { task.steps.isNotEmpty() && task.status != "done" }).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                     }
-                    task.delegation?.let { delegate -> item { Caption("Delegated to ${delegate.name}") } }
                     item { Text(task.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
-                    val completed = if (task.status == "done") task.steps.size else task.stepIndex.coerceIn(0, task.steps.size)
+                    if (task.steps.isNotEmpty()) item {
+                        val shown by androidx.compose.animation.core.animateFloatAsState(completed.toFloat() / task.steps.size, MaterialTheme.motionScheme.slowSpatialSpec(), label = "Steps done")
+                        LinearWavyProgressIndicator(progress = { shown.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = colors.tertiary, trackColor = colors.tertiaryContainer)
+                    }
+                    val waits = task.status == "needs_you" || task.browserHandoff
                     if (task.chatTarget() != null) item {
-                        FilledTonalButton({
+                        val show = {
                             action.perform("This conversation is no longer available.") {
                                 repository.showTaskMessage(task)
                                 openChat()
                             }
-                        }, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
-                            Text(when {
-                                task.browserHandoff -> "Review browser request"
-                                task.questionMessageId != null -> "Review question in chat"
-                                else -> "Show in chat"
-                            })
                         }
-                    }
-                    if (task.steps.isNotEmpty()) {
-                        item {
-                            LinearWavyProgressIndicator(progress = { completed.toFloat() / task.steps.size },
-                                Modifier.fillMaxWidth(), color = colors.tertiary, trackColor = colors.tertiaryContainer)
+                        val label = when {
+                            task.browserHandoff -> "Review browser request"
+                            waits && task.questionMessageId != null -> "Review question in chat"
+                            else -> "Show in chat"
                         }
-                        items(task.steps.size) { index ->
-                            val done = index < completed
-                            val active = task.status == "working" && index == completed
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val fill = when {
-                                    done -> colors.tertiary
-                                    active -> colors.primaryContainer
-                                    else -> colors.outlineVariant
-                                }
-                                val shape = if (active) nodShape() else CircleShape
-                                Box(Modifier.size(24.dp).background(fill, shape), contentAlignment = Alignment.Center) {
-                                    if (done) Icon(Icons.Default.Check, "Done", Modifier.size(16.dp), tint = colors.onTertiary)
-                                }
-                                Text(task.steps[index],
-                                    style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+                        if (waits) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(task.question?.ifBlank { null } ?: "Nod is waiting for your answer.", style = MaterialTheme.typography.titleMedium)
+                                Button(show, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) { Text(label) }
                             }
+                        } else OutlinedButton(show, enabled = enabled) { Text(label) }
+                    }
+                    if (frame != null) item(key = "live") {
+                        Box(Modifier.animateItem()) { LiveViewCard(frame, record.value?.events.orEmpty().lastOrNull { it.site != null }?.site) }
+                    }
+                    if (task.steps.isNotEmpty()) items(task.steps.size, key = { "step:$it" }) { index ->
+                        val done = index < completed
+                        val active = task.status == "working" && index == completed
+                        Row(Modifier.animateItem().heightIn(min = 40.dp).semantics(mergeDescendants = true) { stateDescription = if (done) "Done" else if (active) "Now" else "To do" },
+                            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                when {
+                                    done -> Box(Modifier.size(28.dp).background(colors.tertiary, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = colors.onTertiary)
+                                    }
+                                    active -> io.github.ichiro786.nodandroid.ui.components.NodAvatar(NodState.Working, Modifier.size(28.dp).clearAndSetSemantics { })
+                                    else -> Box(Modifier.size(12.dp).border(2.dp, colors.outlineVariant, CircleShape))
+                                }
+                            }
+                            Text(task.steps[index], color = if (done || active) colors.onSurface else colors.onSurfaceVariant,
+                                style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
                         }
                     }
                     item {
                         val cost = usage.value?.tasks?.get(id)
-                        if (cost != null) Caption("${dollars(cost.total)} · last 30 days")
+                        val acts = record.value?.events.orEmpty().count { it.type == "tool_complete" }
                         if (usage.error) WorkError("Couldn’t load task cost.") { usage.retry++ }
-                        if (cost == null && usage.value != null) Caption("No cost recorded in the last 30 days")
+                        else if (usage.value != null) Caption(listOfNotNull(
+                            cost?.let { if (task.status == "done") "Cost ${dollars(it.total)}" else "So far ${dollars(it.total)}" } ?: "No cost recorded in the last 30 days",
+                            acts.takeIf { it > 0 }?.let { counted(it, "action") }).joinToString(" · "))
                     }
-                    val descriptions = listOfNotNull(task.headline, task.now, task.result, task.doneWhen).filter(String::isNotBlank).distinct()
+                    val descriptions = listOfNotNull(task.headline, task.now, task.result, task.doneWhen).filter(String::isNotBlank).distinct().filterNot { it in task.steps }
                     if (descriptions.isNotEmpty() || task.waitingFor.isNotEmpty() || task.nextCheck != null) item {
                         Panel {
                             descriptions.forEach { Text(it) }
@@ -110,38 +126,41 @@ internal fun TaskDetailScreen(
                         }
                     }
                     item {
-                        Panel {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (task.status == "done") FilledTonalButton({
                                 action.perform("Couldn’t prepare schedule.") {
                                     val result = work.draft(id)
                                     require(repository.safeInput(result.title) && repository.safeInput(result.prompt))
                                     draft = result
                                 }
-                            }, enabled = enabled) { Text("Schedule this task") }
+                            }, enabled = enabled, shapes = pressMorph()) { Text("Schedule this task") }
+                            FilledTonalButton({ title = task.title; sheet = "Rename" }, enabled = enabled, shapes = pressMorph()) { Text("Rename") }
                             if (task.work != null) {
                                 val choice = task.model ?: task.scheduleModel
-                                Text(modelState.snapshot?.describe(choice) ?: choice?.modelId ?: "Default model",
-                                    style = MaterialTheme.typography.titleMedium)
-                            }
-                            WorkActions {
-                                FilledTonalButton({ title = task.title; sheet = "Rename" }, enabled = enabled) { Text("Rename") }
-                                if (task.work != null) FilledTonalButton({
+                                FilledTonalButton({
                                     if (modelState.snapshot == null) models.load()
                                     sheet = "Model"
-                                }, enabled = enabled) { Text("Change model") }
-                                FilledTonalButton({ sheet = "Commands" }) { Text("Commands") }
+                                }, enabled = enabled, shapes = pressMorph()) { Text(modelState.snapshot?.describe(choice) ?: choice?.modelId ?: "Default model") }
                             }
+                            FilledTonalButton({ sheet = "Commands" }, shapes = pressMorph()) { Text("Commands") }
                         }
                     }
                     val events = record.value?.events.orEmpty().filter { it.type != "message" }.asReversed()
-                    if (events.isNotEmpty()) item { Text("Recent steps", style = MaterialTheme.typography.titleMedium) }
-                    items(events, key = { "${it.type}:${it.id}" }) { event ->
-                        Panel {
-                            Text(event.summary)
-                            event.site?.let { Text(it) }
-                            Caption(local(event.createdAt))
+                    if (events.isNotEmpty()) item { SectionTitle("What Nod did", events.size) }
+                    val listed = if (all) events else events.take(6)
+                    items(listed.size, key = { "${listed[it].type}:${listed[it].id}" }) { index ->
+                        val event = listed[index]
+                        Surface(Modifier.fillMaxWidth().animateItem(), shape = groupShape(index, listed.size), color = if (event.type == "tool_failed") colors.errorContainer else colors.surfaceContainer) {
+                            Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(event.summary)
+                                    event.site?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                                }
+                                Caption(moment(event.createdAt))
+                            }
                         }
                     }
+                    if (events.size > 6) item { TextButton({ all = !all }) { Text(if (all) "Show less" else "View all (${events.size})") } }
                 }
             }
         }
@@ -149,13 +168,17 @@ internal fun TaskDetailScreen(
             Row(Modifier.align(Alignment.BottomCenter).padding(padding.dockContent(4)).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canStop) {
-                    Box(Modifier.frosted(haze, CircleShape)) {
-                        OutlinedButton({ stop = true }, enabled = enabled) { Text("Stop", color = colors.error) }
+                    // Stop only: the host can't pause a task, so there is no pause button to press for nothing.
+                    Box(Modifier.frosted(haze, CircleShape, sheet = true).padding(4.dp)) {
+                        FilledIconButton({ stop = true }, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)) {
+                            Icon(NodIcons.Stop, "Stop this task")
+                        }
                     }
                 }
                 Button({ prefill("About “${task.title}”: ") }, Modifier.weight(1f).heightIn(min = 56.dp),
                     enabled = home.canSend && repository.safeInput(task.title)) {
-                    Icon(Icons.Default.Send, null, Modifier.size(18.dp))
+                    Icon(NodIcons.Chat, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Ask Nod about this")
                 }

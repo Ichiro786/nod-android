@@ -1,5 +1,8 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodCookie
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -76,17 +79,21 @@ internal fun TasksScreen(
     val picked = home.schedules.find { it.id == scheduleId }
     val colors = MaterialTheme.colorScheme
     val haze = rememberHazeState()
+    val action = rememberWorkAction()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // The button sits beside the pill when both fit, and above it on narrow phones.
     val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val beside = width in 408.dp..640.dp
+    // The header's status pill hangs below the avatar while tasks run, so the list starts under it.
+    val status by androidx.compose.animation.core.animateDpAsState(if (home.online && home.tasks.any { it.status == "working" }) 36.dp else 0.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "Status room")
     val end = if (beside) 12.dp else padding.calculateEndPadding(LocalLayoutDirection.current)
     // While the screen leaves, the pill's clearance is already gone, so this can't go below the edge.
     val bottom = if (beside) (padding.calculateBottomPadding() - FabRise).coerceAtLeast(0.dp) else padding.calculateBottomPadding() + 16.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         WorkRefresh(home.refreshing, repository::refreshManually, padding, Modifier.fillMaxSize().hazeSource(haze)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(88),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(top = status), contentPadding = padding.workContent(88),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Tasks", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
@@ -109,31 +116,53 @@ internal fun TasksScreen(
                 if (listError && home.online) item { WorkError("Couldn’t refresh ${listName.lowercase()}.", repository::refreshManually) }
                 if (scheduled) {
                     if (schedules.isEmpty() && updated != null) item {
-                        EmptyPanel(if (query.isBlank()) "Nothing scheduled yet." else "No schedules match your search.")
+                        if (query.isBlank()) EmptyPanel("Nothing scheduled yet", "Nod can watch a page, send a daily brief or repeat any task.") else EmptyPanel("No schedules match your search")
                     }
-                    itemsIndexed(schedules, key = { _, row -> row.id }) { index, row ->
+                    if (schedules.isNotEmpty()) item {
+                        val monthly = schedules.filter { it.enabled }.mapNotNull { it.monthlyUsd }.sum()
+                        Text(listOfNotNull(counted(schedules.size, "schedule"), "about ${dollars(monthly)} a month".takeIf { monthly > 0 }).joinToString(" · "),
+                            Modifier.padding(start = 4.dp, bottom = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (action.error != null) item { WorkError(action.error) }
+                    itemsIndexed(schedules, key = { _, row -> row.id }) { _, row ->
                         Surface({ scheduleId = row.id }, Modifier.fillMaxWidth().animateItem(), enabled = !stale,
-                            shape = groupShape(index, schedules.size), color = colors.surfaceContainer) {
-                            Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
+                            Row(Modifier.heightIn(min = 88.dp).padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 WorkShape(if (row.activeRun == null) "scheduled" else "working", flower = true)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(row.title, style = MaterialTheme.typography.titleMedium)
-                                    Text(scheduleStatus(row), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                    Text(row.timing().cadence(), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                    Text(scheduleStatus(row), color = if (row.activeRun != null) colors.tertiary else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                                     val last = row.lastRun ?: home.runs.firstOrNull { it.scheduleId == row.id }
-                                    last?.let { Caption("Last · ${it.status.statusLabel()} · ${local(it.createdAt)}") }
+                                    Caption(listOfNotNull(row.monthlyUsd?.let { "${dollars(it)}/mo" } ?: "cost not known yet",
+                                        last?.let { "last ${it.status.statusLabel().lowercase()} ${moment(it.createdAt)}" }).joinToString(" · "))
                                 }
-                                row.monthlyUsd?.let { Caption("${dollars(it)}/mo") }
+                                val revision = row.revision
+                                Switch(row.enabled, { on ->
+                                    haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                                    action.perform(if (on) "Couldn’t resume “${row.title}”." else "Couldn’t pause “${row.title}”.") { work.setScheduleEnabled(row.id, checkNotNull(revision), on) }
+                                }, Modifier.semantics { contentDescription = if (row.enabled) "Pause ${row.title}" else "Resume ${row.title}" },
+                                    enabled = !stale && !action.busy && revision != null && (row.enabled || !row.needsInstruction),
+                                    thumbContent = { Icon(if (row.enabled) Icons.Default.Check else NodIcons.Pause, null, Modifier.size(SwitchDefaults.IconSize)) })
+                            }
+                        }
+                    }
+                    if (query.isBlank() && home.online) item(key = "ideas") {
+                        val found = workRead(work, Unit, keep = "ideas") { work.ideas() }.value?.ideas?.filter { !it.sensitive }.orEmpty()
+                        if (found.isNotEmpty()) Column(Modifier.padding(top = 12.dp)) {
+                            Rail("Ideas from your messages", found.take(6), { it.title + it.timingLabel }, all = { ideas = true }.takeIf { found.size > 1 }) { idea ->
+                                RailCard(idea.title, listOfNotNull(idea.timingLabel, idea.app).joinToString(" · "), "Set it up", mark = { WorkShape("idea") }) { prefill("Schedule ${idea.title} ${idea.timingLabel} ") }
                             }
                         }
                     }
                 } else {
                     if (taskGroups.isEmpty() && updated != null) item {
-                        EmptyPanel(when {
-                            query.isNotBlank() -> "No tasks match your search."
-                            segment == TaskSegment.Today -> "No active tasks or updates today."
-                            else -> "No tasks yet. Ask Nod to take care of something in Chat."
-                        })
+                        when {
+                            query.isNotBlank() -> EmptyPanel("No tasks match your search")
+                            segment == TaskSegment.Today -> EmptyPanel("Nothing on today", "Tasks that are moving, waiting or finished today show up here.")
+                            else -> EmptyPanel("No tasks yet", "Ask Nod to take care of something. It becomes a task you can follow here.")
+                        }
                     }
                     taskGroups.entries.sortedBy { (status, _) -> taskOrder.indexOf(status).takeIf { it >= 0 } ?: taskOrder.size }
                         .forEach { (status, rows) ->
@@ -141,11 +170,11 @@ internal fun TasksScreen(
                                 Text("${status.statusLabel()}  ${rows.size}", Modifier.heightIn(min = 48.dp).padding(start = 4.dp, top = 12.dp).semantics { heading() },
                                     style = MaterialTheme.typography.titleMedium)
                             }
-                            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                            itemsIndexed(rows, key = { _, row -> row.id }) { _, row ->
                                 val spot = remember { GrowSpot() }
                                 Surface({ openTask(row.id, spot.origin()) },
                                     Modifier.fillMaxWidth().animateItem().onPlaced(spot::place), enabled = !stale,
-                                    shape = groupShape(index, rows.size), color = colors.surfaceContainer) {
+                                    shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                                     Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         WorkShape(row.status)
@@ -164,33 +193,23 @@ internal fun TasksScreen(
                 }
             }
         }
-        if (scheduled && home.online) {
-            if (fab) {
-                Surface({ fab = false }, Modifier.fillMaxSize().frosted(haze, androidx.compose.ui.graphics.RectangleShape, scrim = true),
-                    color = Color.Transparent) {}
+        androidx.compose.animation.AnimatedVisibility(fab, enter = androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
+            Surface({ fab = false }, Modifier.fillMaxSize().frosted(haze, androidx.compose.ui.graphics.RectangleShape, scrim = true).semantics { contentDescription = "Close menu" },
+                color = Color.Transparent) {}
+        }
+        if (home.online) FloatingActionButtonMenu(fab, {
+            ToggleFloatingActionButton(fab, { fab = it }, containerColor = ToggleFloatingActionButtonDefaults.containerColor(colors.primaryContainer, colors.primary)) {
+                val part = checkedProgress
+                Icon(if (part > .5f) Icons.Default.Close else Icons.Default.Add, if (fab) "Close new work menu" else "New work",
+                    with(ToggleFloatingActionButtonDefaults) { Modifier.animateIcon({ part }, iconColor(colors.onPrimaryContainer, colors.onPrimary)) })
             }
-            Column(Modifier.align(Alignment.BottomEnd).padding(end = end, bottom = bottom)
-                .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fab) {
-                    FabOption("Watch a page", Icons.Default.Search) { fab = false; prefill("Schedule a watch for ") }
-                    FabOption("Daily brief", Icons.Default.DateRange) { fab = false; prefill("Schedule a daily brief ") }
-                    FabOption("New schedule", Icons.Default.Add) { fab = false; editor = "" }
-                    FabOption("Schedule ideas", Icons.Default.Star) { fab = false; ideas = true }
-                    FabOption("Ask Nod to schedule", Icons.Default.Send) { fab = false; prefill("Schedule ") }
-                }
-                FloatingActionButton({ fab = !fab }, shape = MaterialTheme.shapes.large,
-                    containerColor = if (fab) colors.primary else colors.primaryContainer,
-                    contentColor = if (fab) colors.onPrimary else colors.onPrimaryContainer) {
-                    Icon(if (fab) Icons.Default.Close else Icons.Default.Add, if (fab) "Close schedule menu" else "Open schedule menu")
-                }
-            }
-        } else if (home.online) {
-            FloatingActionButton({ prefill("") }, Modifier.align(Alignment.BottomEnd).padding(end = end, bottom = bottom),
-                shape = MaterialTheme.shapes.large, containerColor = colors.primaryContainer,
-                contentColor = colors.onPrimaryContainer) {
-                Icon(Icons.Default.Add, "Ask Nod to start a task")
-            }
+        // The menu keeps 16dp around its button for itself.
+        }, Modifier.align(Alignment.BottomEnd).offset(x = 16.dp - end, y = 16.dp - bottom)) {
+            FabOption("New task", NodIcons.Spark) { fab = false; prefill("") }
+            FabOption("Watch a page", NodIcons.Globe) { fab = false; prefill("Schedule a watch for ") }
+            FabOption("Daily brief", Icons.Default.DateRange) { fab = false; prefill("Schedule a daily brief ") }
+            FabOption("New schedule", NodIcons.Clock) { fab = false; editor = "" }
         }
     }
     if (picked != null && editor == null) key(picked.id) {
@@ -208,15 +227,11 @@ internal fun TasksScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
+private fun FloatingActionButtonMenuScope.FabOption(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Button(action, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer)) {
-        Icon(icon, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
+    FloatingActionButtonMenuItem(action, { Text(label) }, { Icon(icon, null) }, containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)
 }
 
 @Composable internal fun taskTint(status: String): Pair<Color, Color> {
@@ -241,10 +256,11 @@ private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.I
     val (fill, ink) = if (raised) MaterialTheme.colorScheme.run { primaryContainer to onPrimaryContainer } else taskTint(status)
     val icon = when (status) {
         "needs_you" -> Icons.Default.Notifications
-        "working", "running" -> io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark
+        "working", "running" -> NodIcons.Spark
         "done", "succeeded" -> Icons.Default.Check
+        "idea" -> NodIcons.Bulb
         "cancelled", "failed", "interrupted" -> Icons.Default.Close
-        else -> io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock
+        else -> NodIcons.Clock
     }
     Box(Modifier.size(40.dp).background(fill, shape.toShape()), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(20.dp), tint = ink)
@@ -259,5 +275,6 @@ private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.I
 }
 
 @Composable internal fun Caption(text: String) {
-    Text(text, style = NodMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // The narrow space before AM/PM isn't in the mono face.
+    Text(text.replace('\u202f', ' '), style = NodMono, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

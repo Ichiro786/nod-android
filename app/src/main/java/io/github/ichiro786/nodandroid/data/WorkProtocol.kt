@@ -10,6 +10,19 @@ import kotlinx.serialization.json.*
 
 @Serializable internal data class TaskRecord(val task: Task, val events: List<TaskEvent> = emptyList())
 @Serializable internal data class TaskEvent(val id: String, val type: String, val summary: String, val site: String? = null, val createdAt: String)
+@Serializable internal data class BrowserNow(val currentBrowser: CurrentBrowser? = null)
+/** The page Nod used last. [title] is the request behind it: the host does not say which task that was. */
+@Serializable internal data class CurrentBrowser(val browserId: String = "", val title: String? = null, val status: String = "", val lastActivityAt: String? = null)
+
+/**
+ * Whether the browser is certainly on this [task]. With one task running it can only be that one; with more, the
+ * request has to match. When it can't be told, no view is shown rather than another task's page.
+ */
+internal fun CurrentBrowser.shows(task: Task, tasks: List<Task>, request: String?): Boolean {
+    if (status != "running" || task.status != "working") return false
+    val asked = title?.trim().orEmpty()
+    return tasks.count { it.status == "working" } <= 1 || asked.isNotEmpty() && (task.title.trim() == asked || request?.trim()?.take(100) == asked)
+}
 @Serializable internal data class TaskWait(val who: String, val via: String)
 @Serializable internal data class TaskCommands(val commands: List<WorkCommand>)
 @Serializable internal data class WorkCommand(
