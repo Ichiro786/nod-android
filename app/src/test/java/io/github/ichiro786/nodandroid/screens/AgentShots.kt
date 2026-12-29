@@ -35,7 +35,28 @@ class AgentShots : ScreenRig() {
         await("Nod is driving"); shot("agent-browser")
     }
 
+    @Test fun workTab() {
+        launch(); await("On it.")
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        await("Working on"); rule.onNodeWithText("Work").performClick(); await("All tasks"); shot("agent-work")
+    }
+
+    /** A page is only captured while it is being looked at. */
+    @Test fun nothingIsCapturedUntilTheBrowserIsOpen() {
+        working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
+        host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
+        launch(); await("Watch")
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick(); await("Now"); settle()
+        assert(host.requests.none { it.first == "GET browser/screen" })
+    }
+
+    @Test fun growingOutOfTheAvatar() {
+        launch(); await("On it."); rule.mainClock.autoAdvance = false
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        repeat(4) { rule.mainClock.advanceTimeBy(64); com.github.takahirom.roborazzi.captureScreenRoboImage("${System.getProperty("nod.screens")}/agent-grow-$it.png") }
+        rule.mainClock.autoAdvance = true
+    }
+
     private fun hasClickLabel(label: String) = SemanticsMatcher("click label is $label") {
         it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == label
-    }
-}
+    }}

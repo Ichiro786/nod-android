@@ -12,7 +12,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 
 /** One foreground challenge per vault operation. Never resume a pending write after recreation. */
 @Composable
-internal fun BiometricButton(label: String, enabled: Boolean, submit: () -> Unit) {
+internal fun BiometricButton(
+    label: String, enabled: Boolean, cancelledText: String = "Verification cancelled. Nothing was saved.", submit: () -> Unit,
+) {
     val activity = LocalActivity.current as? FragmentActivity ?: return
     val strong = BiometricManager.Authenticators.BIOMETRIC_STRONG
     if (BiometricManager.from(activity).canAuthenticate(strong) != BiometricManager.BIOMETRIC_SUCCESS) {
@@ -50,5 +52,5 @@ internal fun BiometricButton(label: String, enabled: Boolean, submit: () -> Unit
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(label)
             .setAllowedAuthenticators(strong).setNegativeButtonText("Cancel").build())
     }, enabled = enabled && !waiting) { Text(label) }
-    if (cancelled) Text("Verification cancelled. Nothing was saved.")
+    if (cancelled) Text(cancelledText)
 }

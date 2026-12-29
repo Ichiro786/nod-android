@@ -54,8 +54,18 @@ class SecondaryShots : ScreenRig() {
     @Test fun vaultEntry() {
         launch(dark = true); rule.onNodeWithContentDescription("Trust").performClick(); await("Tell it once")
         rule.onNodeWithText("Vault").performClick(); await("Used once"); shot("trust-vault-dark")
-        tap("parksidedental.com"); await("Where it was used"); shot("trust-vault-entry")
+        tap("parksidedental.com"); await("Where it was used"); await("sam@example.com"); shot("trust-vault-entry")
+        assert(host.requests.none { it.first.endsWith("/password") }) { "A password is only asked for after a fingerprint" }
     }
+
+    @Test fun vaultCard() {
+        launch(); rule.onNodeWithContentDescription("Trust").performClick(); await("Tell it once")
+        rule.onNodeWithText("Vault").performClick(); await("ending 4242")
+        tap("Visa ending 4242"); await("Sam Example"); await("Expired"); shot("trust-vault-card")
+        assert(host.requests.none { it.first.endsWith("/card-number") })
+    }
+
+    @Test fun localFiles() { launch(); settings(); tap("Files on your computer"); await("Taxes"); shot("local-files") }
 
     @Test fun artifacts() { launch(); settings(); tap("Artifacts"); await("Pricing 2027"); shot("artifacts") }
 

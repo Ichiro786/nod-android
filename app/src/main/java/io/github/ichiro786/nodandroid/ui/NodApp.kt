@@ -267,7 +267,8 @@ internal fun NodApp(
     val popout = rememberPopoutState()
     val picker = remember { PickerState() }
     val voice = remember { VoicePose() }
-    CompositionLocalProvider(LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads) {
+    CompositionLocalProvider(LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads,
+        io.github.ichiro786.nodandroid.ui.components.LocalAgentSheet provides agent) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         modifier = Modifier.behindPopout(popout).then(if (popout.current == null && picker.request == null) Modifier else Modifier.clearAndSetSemantics { }),
@@ -511,7 +512,9 @@ internal fun NodApp(
     }
     }
     AgentSheet(agent, home, work, if (selected == NodTab.Chat) voice.over(home.state) else home.state,
-        takeOver = { agent.close(); handoff = it }, ask = { repository.send(AskForPage); agent.close() }, stop = repository::stop)
+        takeOver = { agent.close(); handoff = it }, ask = { repository.send(AskForPage); agent.close() }, stop = repository::stop,
+        openTask = { agent.close(); taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) }, openTasks = { agent.close(); switchTab(NodTab.Tasks) },
+        openArtifacts = { agent.close(); openArtifacts() })
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
     PopoutLayer(popout)
     PickerLayer(picker, haze)

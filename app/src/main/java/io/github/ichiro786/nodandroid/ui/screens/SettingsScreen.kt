@@ -99,6 +99,8 @@ internal fun SettingsScreen(
     val api = repository.remote
     var computer by remember(api) { mutableStateOf(false) }
     if (computer && api != null) ComputerSheet(api) { computer = false }
+    var localFiles by remember(api) { mutableStateOf(false) }
+    if (localFiles && api != null) LocalFilesSheet(remember(api) { io.github.ichiro786.nodandroid.data.LocalFilesRepository(api) }, home.online) { localFiles = false }
     var preview by rememberSaveable { mutableStateOf(false) }
     if (preview) AvatarPreview { preview = false }
     var quietHours by remember { mutableStateOf(false) }
@@ -207,6 +209,8 @@ internal fun SettingsScreen(
                     SettingsBlock.ComputerUse -> SettingsGroup(null) {
                         SettingsRow("Computer use", "Apps, permissions, keep-out list and Chrome",
                             Icons.Outlined.AccountBox, { computer = true }.takeIf { api != null })
+                        SettingsRow("Files on your computer", "Access to local files and folders kept out",
+                            NodIcons.Document, { localFiles = true }.takeIf { api != null })
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online, account)
                     SettingsBlock.Server -> SettingsGroup("Server") {

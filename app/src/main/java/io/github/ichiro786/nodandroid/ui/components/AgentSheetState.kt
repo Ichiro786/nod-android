@@ -21,10 +21,12 @@ internal class AgentSheetState {
         private set
     var closing by mutableStateOf(false)
         private set
-    var browser by mutableStateOf(false)
+    /** The tab to open on. */
+    var tab by mutableStateOf(AgentTab.Activity)
+        private set
 
-    fun show(browser: Boolean = false) {
-        this.browser = browser
+    fun show(tab: AgentTab = AgentTab.Activity) {
+        this.tab = tab
         closing = false
         visible = true
     }
@@ -36,6 +38,11 @@ internal class AgentSheetState {
         closing = false
     }
 }
+
+internal enum class AgentTab { Activity, Browser, Work }
+
+/** Lets a card in the chat open the sheet the header owns. */
+internal val LocalAgentSheet = androidx.compose.runtime.staticCompositionLocalOf<AgentSheetState?> { null }
 
 @Composable
 internal fun rememberAgentSheetState() = remember { AgentSheetState() }

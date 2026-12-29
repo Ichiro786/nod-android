@@ -66,6 +66,9 @@ internal class FakeHost : Interceptor {
         path == "memory" -> Fixtures.memory
         path == "vault" -> Fixtures.vault
         path == "vault/activity" -> Fixtures.vaultActivity
+        path == "vault/${uuid(83)}/details" -> """{"kind":"card","id":"${uuid(83)}","label":"Everyday card","brand":"Visa","last4":"4242","expiryMonth":1,"expiryYear":2020,"updatedAt":"${Fixtures.ago(60)}","cardholder":"Sam Example"}"""
+        path.matches(Regex("vault/[^/]+/details")) -> """{"kind":"login","id":"${uuid(81)}","label":"parksidedental.com","origin":"https://parksidedental.com","usernameHint":"s•••","username":"sam@example.com","hasPassword":true,"hasAuthenticator":true,"updatedAt":"2024-01-05T10:00:00Z"}"""
+        path == "local-files/keep-out" -> """{"available":true,"paths":["/Users/sam/Taxes"]}"""
         path.matches(Regex("trust/entries/[^/]+/steps.*")) -> """{"steps":[{"at":"${Fixtures.ago(44)}","kind":"model","title":"Planned the reply","costUsd":0.02},{"at":"${Fixtures.ago(44)}","kind":"action","title":"Posted to #pricing"}],"total":2}"""
         path == "trust" -> Fixtures.trust
         path == "usage/work" -> """{"tasks":{"${uuid(32)}":{"agentUsd":0.21,"otherUsd":0}}}"""
@@ -205,9 +208,9 @@ internal object Fixtures {
         note("people", "dana", "Dana Ortiz runs pricing"), note("routines", "sweep", "Invoices get a Friday sweep"),
         note("routines", "gym", "Goes to the gym on Tuesday mornings", "tentative")).joinToString(",")}],
         "archive":[],"skills":[],"addedSkills":[],"skillArchive":[]}"""
-    val vault = """[{"kind":"login","id":"v1","label":"parksidedental.com","origin":"https://parksidedental.com"},
-        {"kind":"login","id":"v2","label":"Brightline billing portal","origin":"https://billing.example.com"},
-        {"kind":"card","id":"v3","label":"Visa","brand":"Visa","last4":"4242"}]"""
+    val vault = """[{"kind":"login","id":"${uuid(81)}","label":"parksidedental.com","origin":"https://parksidedental.com"},
+        {"kind":"login","id":"${uuid(82)}","label":"Brightline billing portal","origin":"https://billing.example.com"},
+        {"kind":"card","id":"${uuid(83)}","label":"Visa","brand":"Visa","last4":"4242"}]"""
     val vaultActivity = """{"entries":[{"id":"${uuid(71)}","at":"${ago(30)}","action":"sign_in","origin":"parksidedental.com","task":"Dentist","reason":"owner"},
         {"id":"${uuid(76)}","at":"${ago(1460)}","action":"card","origin":"Lumen Lighting","task":"Desk lamp","reason":"said_yes","itemKind":"card","amount":{"minor":8640,"currency":"usd"}}]}"""
     private fun entry(n: Int, title: String, usd: Double, minutes: Long, source: String = "task", because: String? = null) =

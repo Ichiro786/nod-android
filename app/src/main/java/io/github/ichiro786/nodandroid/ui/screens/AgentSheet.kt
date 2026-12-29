@@ -4,7 +4,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -66,6 +68,7 @@ private class MorphShape(private val rect: () -> Rect, private val corner: () ->
 internal fun AgentSheet(
     state: AgentSheetState, home: Home, work: WorkRepository, avatar: NodState,
     takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
+    openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
     if (!state.visible) return
     val colors = MaterialTheme.colorScheme
@@ -112,7 +115,7 @@ internal fun AgentSheet(
             .pointerInput(Unit) { detectTapGestures { } }) {
             // Words wait until the panel is wide enough to hold them.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - .45f) / .4f).coerceIn(0f, 1f) }) {
-                SheetBody(state, home, work, takeOver, ask, stop)
+                SheetBody(state, home, work, takeOver, ask, stop, openTask, openTasks, openArtifacts)
             }
         }
         val avatarPx = with(density) { SheetAvatar.toPx() }
@@ -131,9 +134,11 @@ internal fun AgentSheet(
 @Composable
 private fun SheetBody(
     state: AgentSheetState, home: Home, work: WorkRepository, takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
+    openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val acts = remember(home.current, home.delegated) { home.agentActs() }
+    val running = home.tasks.count { it.status == "working" }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(SheetAvatar + 8.dp)) {
             if (home.stoppable) TextButton(stop, Modifier.align(Alignment.CenterStart), enabled = "stop" !in home.submitting) {
@@ -145,19 +150,78 @@ private fun SheetBody(
             !home.online -> "Can’t reach your computer"
             home.handoffTurn != null -> "Waiting for you"
             home.replying -> acts.firstOrNull { it.now }?.label ?: "Working"
-            else -> "Nothing running in this chat"
+            running > 0 -> if (running == 1) "Working on a task" else "Working on $running tasks"
+            else -> "Nothing running right now"
         }, Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        NodSegments(listOf("Activity", "Browser"), if (state.browser) 1 else 0) { state.browser = it == 1 }
-        Spacer(Modifier.height(12.dp))
-        AnimatedContent(state.browser, Modifier.weight(1f), transitionSpec = { io.github.ichiro786.nodandroid.ui.chromeThrough() }, label = "Agent tab") { browser ->
-            if (browser) BrowserPane(home, work, takeOver, ask)
-            else if (acts.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Steps show here while Nod works on something you asked for in this chat.",
-                    Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(acts, key = { it.id }) { ActRow(it, Modifier.animateItem()) }
+        val pager = rememberPagerState(state.tab.ordinal) { AgentTab.entries.size }
+        val scope = rememberCoroutineScope()
+        val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        NodSegments(AgentTab.entries.map { it.name }, pager.targetPage) { scope.launch { pager.animateScrollToPage(it, animationSpec = settle) } }
+        HorizontalPager(pager, Modifier.weight(1f).padding(top = 12.dp), pageSpacing = 16.dp, key = { AgentTab.entries[it].name }) { page ->
+            when (AgentTab.entries[page]) {
+                // Watching costs the computer a capture a second, so only the page in view asks for one.
+                AgentTab.Browser -> BrowserPane(home, work, watching = pager.settledPage == page, takeOver, ask)
+                AgentTab.Work -> WorkPane(home, openTask, openTasks, openArtifacts)
+                AgentTab.Activity -> if (acts.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Steps show here while Nod works on something you asked for in this chat.",
+                        Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(acts, key = { it.id }) { ActRow(it, Modifier.animateItem()) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tasks = remember(home.tasks, home.botId) {
+        home.tasks.filter { it.visibleIn(home.botId) }.let { all -> all.filter { it.status == "needs_you" } + railTasks(all) }.take(20)
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (tasks.isEmpty()) item { Text("No tasks from this chat yet.", Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        items(tasks, key = { it.id }) { task ->
+            Surface({ openTask(task.id) }, Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WorkShape(task.status)
+                    Column(Modifier.weight(1f)) {
+                        Text(task.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(task.headline.ifBlank { task.status.statusLabel() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(task.status.statusLabel(), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        item {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(openTasks) { Text("All tasks") }
+                FilledTonalButton(openArtifacts) { Text("Files and artifacts") }
+            }
+        }
+    }
+}
+
+/** The page Nod is on and what it did there, in the chat while it happens. Tapping opens the live view. */
+@Composable
+internal fun BrowserCard(home: Home, open: () -> Unit, modifier: Modifier = Modifier) {
+    val acts = remember(home.current, home.delegated) { home.agentActs().filter { it.kind == ActKind.Browser } }
+    val now = acts.firstOrNull { it.now } ?: return
+    val colors = MaterialTheme.colorScheme
+    Surface(open, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh) {
+        Column(Modifier.padding(16.dp).animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(now.site ?: "Nod’s browser", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Watch", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+            }
+            acts.filter { !it.now }.take(3).asReversed().forEach { act ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(8.dp).background(colors.tertiary, CircleShape))
+                    Text(act.label + act.site?.takeIf { it != now.site }?.let { " · $it" }.orEmpty(), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -207,23 +271,29 @@ internal fun ControlCue(control: BrowserControl, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun BrowserPane(home: Home, work: WorkRepository, takeOver: (String) -> Unit, ask: () -> Unit) {
+private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, takeOver: (String) -> Unit, ask: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val owner = LocalLifecycleOwner.current
-    var look by remember(work) { mutableStateOf<BrowserLook?>(null) }
-    var browser by remember(work) { mutableStateOf<CurrentBrowser?>(null) }
-    var lost by remember(work) { mutableStateOf(false) }
-    LaunchedEffect(work, home.online) {
-        if (!home.online) { look = null; browser = null; return@LaunchedEffect }
+    if (watching) ProtectConnectionForm()
+    var look by remember(work, watching) { mutableStateOf<BrowserLook?>(null) }
+    var browser by remember(work, watching) { mutableStateOf<CurrentBrowser?>(null) }
+    var lost by remember(work, watching) { mutableStateOf(false) }
+    LaunchedEffect(work, home.online, watching) {
+        if (!home.online) { look = null; browser = null }
+        if (!home.online || !watching) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    browser = work.browser()
-                    look = if (browser == null) BrowserLook.Empty else work.browserLook()
+                    val current = work.browser()
+                    val frame = if (current == null) BrowserLook.Empty else work.browserLook()
+                    ensureActive()
+                    browser = current
+                    look = frame
                     lost = false
                 } catch (_: Exception) {
                     ensureActive()
                     look = null
+                    browser = null
                     lost = true
                 }
                 delay(if (look is BrowserLook.Page) WatchEveryMs else RetryEveryMs)

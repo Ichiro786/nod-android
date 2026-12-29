@@ -22,6 +22,10 @@ class HomeShots : ScreenRig() {
 
     @Test fun aLineOfTheLogOpensItsReceipt() {
         launch(); activity(); down("Posted a reply")
+        // Scrolling to a row stops with it under the header, where the avatar takes the tap.
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollToNodeAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, -400f) }
+        settle()
         rule.onNodeWithText("Posted a reply in Slack #pricing").performClick()
         await("claude-sonnet · ${'$'}0.02"); shot("activity-receipt")
         rule.onNodeWithText("Show in chat").assertExists()

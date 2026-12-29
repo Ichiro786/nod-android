@@ -18,6 +18,26 @@ internal class TrustRepository(private val api: NodApi) {
         return wire.decodeFromString(api.request("vault/import", body))
     }
 
+    suspend fun saveCard(body: JsonObject) {
+        require(body.safeValues() && body.text("kind") == "card" && "cardNumber" in body)
+        api.request("vault", body)
+    }
+
+    suspend fun vaultDetails(id: String) = wire.decodeFromString<VaultDetails>(api.request("vault/${id.vaultId()}/details", buildJsonObject {}))
+
+    /** Revealing is recorded on the host, which is why it is a request and never part of a list. */
+    suspend fun password(id: String) = reveal("vault/${id.vaultId()}/password", "password")
+    suspend fun cardNumber(id: String) = reveal("vault/${id.vaultId()}/card-number", "cardNumber")
+    private suspend fun reveal(path: String, field: String) =
+        VaultSecret(requireNotNull(wire.decodeFromString<JsonObject>(api.request(path, buildJsonObject {})).text(field)))
+
+    suspend fun updateVault(id: String, body: JsonObject) {
+        require(body.safeValues())
+        api.request("vault/${id.vaultId()}", body, "PATCH")
+    }
+
+    suspend fun removeVault(id: String) { api.request("vault/${id.vaultId()}", method = "DELETE") }
+
     suspend fun vault() = api.get<List<VaultStatus>>("vault").filter { it.kind == "login" || it.kind == "card" }
     suspend fun preferences() = api.get<TrustPreferences>("preferences")
     suspend fun saveRules(rules: String) = send<TrustPreferences>("preferences", rulesPatch(rules), "PATCH")
@@ -94,6 +114,7 @@ internal class TrustRepository(private val api: NodApi) {
 }
 
 private val trustSlug = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
+private fun String.vaultId() = java.util.UUID.fromString(this).toString()
 private fun String.slug() = also { require(trustSlug.matches(it) && it.length <= 64) }
 private fun String.notePath() = also {
     require(it.count { char -> char == '/' } == 1 && it.substringBefore('/') in memoryAreas)

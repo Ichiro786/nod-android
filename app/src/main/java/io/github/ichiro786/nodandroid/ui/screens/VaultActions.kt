@@ -33,6 +33,7 @@ import kotlinx.serialization.json.JsonObject
 internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolean = false, reload: () -> Unit) {
     var show by remember(trust) { mutableStateOf(false) }
     var importing by remember(trust) { mutableStateOf(false) }
+    var card by remember(trust) { mutableStateOf(false) }
     var result by remember(trust) { mutableStateOf<String?>(null) }
     if (chat) DropdownMenuItem({ Text("Save login to vault") }, { show = true }, enabled = enabled)
     else {
@@ -44,11 +45,12 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
                 trailingButton = { SplitButtonDefaults.TrailingButton(more, { more = it }, enabled = enabled) { Icon(Icons.Default.KeyboardArrowDown, "More ways to add") } })
             DropdownMenu(more, { more = false }, shape = MaterialTheme.shapes.large) {
                 DropdownMenuItem({ Text("Import from a file") }, { more = false; result = null; importing = true; show = true })
-                DropdownMenuItem({ Column { Text("Payment card"); Text("Add it in Nod on your computer", style = MaterialTheme.typography.bodySmall) } }, {}, enabled = false)
+                DropdownMenuItem({ Text("Payment card") }, { more = false; result = null; card = true })
             }
         }
     }
     result?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+    if (card) VaultCardForm(trust, enabled, { card = false }) { result = "Saved to vault"; reload() }
     if (!show) return
     val action = rememberWorkAction()
     val resolver = LocalContext.current.contentResolver

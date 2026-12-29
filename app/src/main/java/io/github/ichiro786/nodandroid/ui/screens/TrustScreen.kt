@@ -136,7 +136,7 @@ private fun VaultScreen(
     val colors = MaterialTheme.colorScheme
     var opened by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    status.value?.find { it.id == picked }?.let { entry -> VaultEntrySheet(entry, (activity.value?.entries.orEmpty() + older).filter { it.of(entry) }, home) { picked = null } }
+    status.value?.find { it.id == picked }?.let { entry -> VaultEntrySheet(entry, (activity.value?.entries.orEmpty() + older).filter { it.of(entry) }, home, trust, { status.retry++ }) { picked = null } }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your computer is asleep or offline")
@@ -169,7 +169,7 @@ private fun VaultScreen(
             val uses = activity.value?.entries.orEmpty() + older
             listOf("Logins" to logins, "Cards" to cards).forEach { (title, group) ->
                 item { Text(title, Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
-                if (group.isEmpty()) item { Text(if (title == "Cards") "No cards. Add one in Nod on your computer." else "No logins yet.", Modifier.padding(start = 4.dp), color = colors.onSurfaceVariant) }
+                if (group.isEmpty()) item { Text(if (title == "Cards") "No cards yet." else "No logins yet.", Modifier.padding(start = 4.dp), color = colors.onSurfaceVariant) }
                 val whole = title in opened || group.size <= 6
                 items(if (whole) group else group.take(5), key = { it.id }) { entry ->
                     VaultEntryRow(entry, entry.usage(uses, complete = next == null && activity.value != null)) { picked = entry.id }
@@ -257,16 +257,17 @@ private fun VaultLine(icon: ImageVector?, letter: String?, title: String, detail
 }
 
 @Composable
-private fun VaultEntrySheet(entry: VaultStatus, uses: List<VaultUse>, home: Home, close: () -> Unit) {
+private fun VaultEntrySheet(entry: VaultStatus, uses: List<VaultUse>, home: Home, trust: TrustRepository, changed: () -> Unit, close: () -> Unit) {
     WorkSheet(entry.displayTitle, close, secure = true) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(when {
                     entry.unreadable -> "Nod can’t read this entry. Open the vault on your computer to fix or replace it."
                     entry.kind == "card" -> "Nod asks before each payment, and you type the security code on your computer every time."
-                    else -> "Nod fills this in for you. The password can only be shown or changed on your computer."
+                    else -> "Nod fills this in for you. The model never sees the password."
                 }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (!entry.unreadable) item { VaultItem(entry, trust, home.online, changed, close) }
             item { Text(if (uses.isEmpty()) "No recorded use" else "Where it was used", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
             items(uses, key = { it.id }) { VaultRow(it, home, dated = true) }
         }
