@@ -364,7 +364,7 @@ private fun AvatarPreview(close: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { state ->
                             val active = state == selected
-                            Surface(selected = active, onClick = { selected = state; play++ },
+                            Surface(selected = active, onClick = { if (active) play++ else selected = state },
                                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                                 shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
                                 color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {

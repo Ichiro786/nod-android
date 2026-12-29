@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -9,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -22,41 +24,61 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.ichiro786.nodandroid.R
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.NodState.*
+import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlin.math.PI
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 private val Band = Stroke(53f)
 private val Orbit = Stroke(13f, cap = StrokeCap.Round)
-private val Hub = Offset(185f, 201f)
-private val Satellite = Offset(316f, 74f)
-private const val Tau = (PI * 2).toFloat()
+private val DoneStart = Offset(130f, 200f)
+private val DoneMid = Offset(171f, 240f)
+private val DoneEnd = Offset(243f, 163f)
 
-/** The same 400-unit drawing as nod_mark.xml, on a light medallion on dark backgrounds.
+/** The same 400-unit ring and pink dot drawing as nod_mark.xml, with a theme-adaptive ring (white on dark/AMOLED,
+ * black ink on light) and no backing disc. All 9 poses morph smoothly through shared spring/effect transitions.
  * Only the header and explicit previews need motion. No polygon rebuilding or frame reads in composition. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
-    val ink = colorResource(R.color.nod_ink)
+    val lightInk = colorResource(R.color.nod_ink)
     val pink = colorResource(R.color.nod_pink)
-    val backing = colorResource(R.color.nod_icon)
     val scheme = MaterialTheme.colorScheme
-    val outline = scheme.surface.luminance() < .25f
+    val darkSurface = LocalNodDarkTheme.current || scheme.surface.luminance() < .25f
+    val targetRing = nodRingColor(darkSurface, lightInk)
     val motion = animated && rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val seconds = remember(state, motion) { mutableFloatStateOf(0f) }
-    val accent = remember(state, motion) { Animatable(0f) }
-    val scale = if (motion) animateFloatAsState(when (state) {
-        Asleep, Thinking -> .88f
-        Working, Listening -> .93f
-        else -> 1f
-    }, spatial, label = "Nod stance") else null
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val colorEffects = MaterialTheme.motionScheme.defaultEffectsSpec<androidx.compose.ui.graphics.Color>()
+    val animatedRing = if (motion) animateColorAsState(targetRing, colorEffects, label = "Nod ring") else null
+    val transition = if (motion) updateTransition(state, label = "Nod") else null
+    // Shared springs keep spatial weights summing to one across interrupted transitions; fades avoid opacity overshoot.
+    val weights = NodState.entries.map { pose ->
+        transition?.animateFloat(transitionSpec = { spatial }, label = "${pose.name} weight") { if (it == pose) 1f else 0f }
+            ?: remember(state, pose) { mutableFloatStateOf(if (state == pose) 1f else 0f) }
+    }
+    val fades = NodState.entries.map { pose ->
+        transition?.animateFloat(transitionSpec = { effects }, label = "${pose.name} fade") { if (it == pose) 1f else 0f }
+            ?: remember(state, pose) { mutableFloatStateOf(if (state == pose) 1f else 0f) }
+    }
+    val weightBuffer = remember { FloatArray(NodState.entries.size) }
+    val fadeBuffer = remember { FloatArray(NodState.entries.size) }
+    val angleTracker = remember { DotAngleTracker() }
+    val angleProgress = remember(state) { Animatable(if (motion && angleTracker.initialized) 0f else 1f) }
+    if (motion) LaunchedEffect(angleProgress) {
+        if (angleProgress.value < 1f) angleProgress.animateTo(1f, spatial)
+    }
+    val seconds = remember { mutableFloatStateOf(0f) }
+    val accent = remember { Animatable(0f) }
     if (motion) LaunchedEffect(state, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             when {
-                state.needsClock() -> {
+                state.needsClock() -> coroutineScope {
+                    launch { accent.animateTo(0f, spatial) }
                     var last = withInfiniteAnimationFrameMillis { it }
                     val period = if (state == Asleep) 64L else 16L
                     while (true) withInfiniteAnimationFrameMillis { now ->
@@ -67,10 +89,13 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                         }
                     }
                 }
-                state == Idle -> while (true) {
-                    delay(2800)
-                    accent.animateTo(1f, tween(1050))
-                    accent.animateTo(0f, tween(1250))
+                state == Idle -> {
+                    accent.animateTo(0f, spatial)
+                    while (true) {
+                        delay(2800)
+                        accent.animateTo(1f, tween(1050))
+                        accent.animateTo(0f, tween(1250))
+                    }
                 }
                 state == Done -> {
                     accent.snapTo(-.8f)
@@ -88,65 +113,93 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
         contentDescription = "Nod, ${state.description}"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
+        val entries = NodState.entries
+        for (i in entries.indices) {
+            weightBuffer[i] = weights[i].value
+            fadeBuffer[i] = fades[i].value.coerceIn(0f, 1f)
+        }
         val t = seconds.floatValue
         val beat = accent.value
-        val wave = sin(t * Tau / 2.4f)
-        val pulse = (1f - cos(t * Tau / 1.6f)) / 2
-        val alpha = if (state == Asleep) .62f else 1f
-        val unit = size.minDimension / 400f * (scale?.value ?: 1f) * (1 + beat * if (state == Done) .075f else .035f)
-        val rise = when (state) {
-            NeedsYou -> 16f * pulse * pulse * pulse
-            Asleep -> 9f * sin(t * Tau / 5f)
-            else -> 0f
-        }
+        val wave = sin(t * NodTau / 2.4f)
+        val pulse = (1f - cos(t * NodTau / 1.6f)) / 2
+        val ring = animatedRing?.value ?: targetRing
+        val alpha = blendPoseScalar(fadeBuffer) { it.poseAlpha() }.coerceIn(0f, 1f)
+        val stance = blendPoseScalar(weightBuffer) { it.poseScale() }
+        val beatScale = fadeBuffer[Done.ordinal] * beat * .075f + fadeBuffer[Idle.ordinal] * beat * .035f
+        val unit = size.minDimension / 400f * stance * (1 + beatScale)
+        val rise = blendRise(weightBuffer, t, pulse)
+        val errorTurn = fadeBuffer[NodState.Error.ordinal] * beat * 10f
+        val dotRadius = blendDotRadius(weightBuffer, state, wave)
+        val dotAngle = angleTracker.resolve(state, t, wave, motion, if (motion) angleProgress.value else 1f)
+        val dot = dotOffset(dotRadius, dotAngle)
+        val radius = blendDotSize(weightBuffer, pulse, wave, beat).coerceAtLeast(1f)
         withTransform({
             translate(center.x, center.y - rise * unit)
             scale(unit, unit, Offset.Zero)
-            if (state == NodState.Error) rotate(beat * 10f, Offset.Zero)
+            if (abs(errorTurn) > .01f) rotate(errorTurn, Offset.Zero)
             translate(-200f, -200f)
         }) {
-            if (outline) drawCircle(backing, 181f, Hub, alpha)
-            drawCircle(ink, 133f, Hub, alpha, style = Band)
-            when (state) {
-                Working -> for (i in 0..2) {
-                    drawArc(pink, t * 150f + i * 120, 40f + wave * 20, false,
-                        Hub - Offset(133f, 133f), androidx.compose.ui.geometry.Size(266f, 266f), style = Orbit)
+            drawCircle(ring, 133f, NodHub, alpha, style = Band)
+
+            val working = fadeBuffer[Working.ordinal]
+            if (working > .005f) {
+                val sweep = (40f + wave * 20f) * working
+                val orbitTopLeft = NodHub - Offset(133f, 133f)
+                val orbitSize = Size(266f, 266f)
+                for (i in 0..2) {
+                    drawArc(pink, t * 150f + i * 120f, sweep, false,
+                        orbitTopLeft, orbitSize, alpha = working * alpha, style = Orbit)
                 }
-                Listening -> for (i in 0..1) {
+            }
+
+            val listening = fadeBuffer[Listening.ordinal]
+            if (listening > .005f) {
+                for (i in 0..1) {
                     val p = (t / 1.45f + i * .5f) % 1f
-                    drawCircle(pink, 19f + p * 85f, Hub, 1f - p, style = Orbit)
+                    drawCircle(pink, 19f + p * 85f * listening, NodHub, (1f - p) * listening * alpha, style = Orbit)
                 }
-                Speaking -> for (i in -2..2) {
-                    val x = Hub.x + 30f * i
-                    val h = 16f + (1 + sin(t * 10f + i * 1.6f)) * (28f - 7f * kotlin.math.abs(i))
-                    drawLine(pink, Offset(x, Hub.y - h), Offset(x, Hub.y + h), 17f, StrokeCap.Round)
-                }
-                Done -> {
-                    val color = ink
-                    drawLine(color, Offset(130f, 200f), Offset(171f, 240f), 19f, StrokeCap.Round)
-                    drawLine(color, Offset(171f, 240f), Offset(243f, 163f), 19f, StrokeCap.Round)
-                }
-                NodState.Error -> {
-                    drawLine(if (outline) ink else scheme.error, Offset(185f, 144f), Offset(185f, 211f), 23f, StrokeCap.Round)
-                    drawCircle(if (outline) ink else scheme.error, 13f, Offset(185f, 252f))
-                }
-                NeedsYou -> drawCircle(pink, 68f + 22f * pulse, Satellite, .25f * (1 - pulse))
-                else -> Unit
             }
-            val dot = when (state) {
-                Thinking -> {
-                    val angle = if (motion) t * Tau / 3.2f + .28f * wave - .77f else -1.57f
-                    Hub + Offset(136f * cos(angle), 136f * sin(angle))
+
+            val speaking = fadeBuffer[Speaking.ordinal]
+            if (speaking > .005f) {
+                for (i in -2..2) {
+                    val x = NodHub.x + 30f * i
+                    val h = (16f + (1 + sin(t * 10f + i * 1.6f)) * (28f - 7f * abs(i))) * speaking
+                    drawLine(pink, Offset(x, NodHub.y - h), Offset(x, NodHub.y + h), 17f * speaking, StrokeCap.Round,
+                        alpha = speaking * alpha)
                 }
-                Asleep -> Offset(287f + 6f * wave, 322f)
-                else -> Satellite
             }
-            val radius = when (state) {
-                NeedsYou -> 58f + pulse * 9
-                Listening -> 55f + 7f * wave
-                Idle -> 55f + 4f * beat
-                else -> 55f
+
+            val done = fadeBuffer[Done.ordinal]
+            if (done > .005f) {
+                val leg1 = (done / .38f).coerceIn(0f, 1f)
+                val leg2 = ((done - .38f) / .62f).coerceIn(0f, 1f)
+                drawLine(ring, DoneStart, Offset(
+                    DoneStart.x + (DoneMid.x - DoneStart.x) * leg1,
+                    DoneStart.y + (DoneMid.y - DoneStart.y) * leg1,
+                ), 19f, StrokeCap.Round, alpha = done * alpha)
+                if (leg2 > 0f) {
+                    drawLine(ring, DoneMid, Offset(
+                        DoneMid.x + (DoneEnd.x - DoneMid.x) * leg2,
+                        DoneMid.y + (DoneEnd.y - DoneMid.y) * leg2,
+                    ), 19f, StrokeCap.Round, alpha = done * alpha)
+                }
             }
+
+            val err = fadeBuffer[NodState.Error.ordinal]
+            if (err > .005f) {
+                val errScale = .7f + .3f * err
+                withTransform({ scale(errScale, errScale, NodHub) }) {
+                    drawLine(scheme.error, Offset(185f, 144f), Offset(185f, 211f), 23f, StrokeCap.Round, alpha = err * alpha)
+                    drawCircle(scheme.error, 13f, Offset(185f, 252f), alpha = err * alpha)
+                }
+            }
+
+            val needsYou = fadeBuffer[NeedsYou.ordinal]
+            if (needsYou > .005f) {
+                drawCircle(pink, 68f + 22f * pulse, dot, .25f * (1 - pulse) * needsYou * alpha)
+            }
+
             drawCircle(pink, radius, dot, alpha)
         }
     }

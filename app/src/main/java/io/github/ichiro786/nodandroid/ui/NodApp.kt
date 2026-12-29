@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation.NavDestination
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
+import io.github.ichiro786.nodandroid.ui.components.HeaderScrollBlur
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
 import io.github.ichiro786.nodandroid.ui.components.VoicePose
 import io.github.ichiro786.nodandroid.ui.components.LocalVoicePose
@@ -165,6 +167,8 @@ internal fun NodApp(
     val inVoice = entry?.destination?.hasRoute<NodRoute.Voice>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
     val haze = rememberHazeState()
+    val headerScrollBlur = remember { HeaderScrollBlur() }
+    headerScrollBlur.density = LocalDensity.current.density
     var chatPrefill by rememberSaveable(home.origin, home.botId) { mutableStateOf<String?>(null) }
     var requestedFile by rememberSaveable(home.origin, home.botId, home.thread) { mutableStateOf<ArrayList<String>?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -294,7 +298,7 @@ internal fun NodApp(
         Box(Modifier.fillMaxSize()) {
             val source = if (Build.VERSION.SDK_INT >= 31) Modifier.hazeSource(haze) else Modifier
             Box(
-                Modifier.fillMaxSize().then(source).background(MaterialTheme.colorScheme.background),
+                Modifier.fillMaxSize().then(source).nestedScroll(headerScrollBlur.connection).background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 NavHost(
@@ -463,7 +467,8 @@ internal fun NodApp(
                     Chrome.None -> Spacer(Modifier.fillMaxWidth())
                     Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, headerStep(home, selected), ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
-                        chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" })
+                        chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
+                        scrollBlur = headerScrollBlur)
                 }
             }
             if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
