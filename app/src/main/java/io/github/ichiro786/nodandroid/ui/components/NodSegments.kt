@@ -37,7 +37,10 @@ internal fun NodSegments(labels: List<String>, selection: Int, onSelect: (Int) -
     val motion = MaterialTheme.motionScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 2.dp
-        val width = maxOf(minimum, (maxWidth - gap * labels.lastIndex) / labels.size)
+        val slot = (maxWidth - gap * labels.lastIndex) / labels.size
+        // On phones, let the selected shape and color carry the check before hiding a whole tab.
+        val check = slot >= minimum || labels.size < 4
+        val width = maxOf(48.dp, if (check) minimum else minimum - 20.dp, slot)
         Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(gap)) {
             labels.forEachIndexed { index, label ->
@@ -54,7 +57,7 @@ internal fun NodSegments(labels: List<String>, selection: Int, onSelect: (Int) -
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
+                    if (selected && check) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
                     Text(label, color = if (selected) colors.onPrimary else colors.onSurface,
                         style = style, textAlign = TextAlign.Center, maxLines = 1)
                 }

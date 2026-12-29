@@ -102,6 +102,24 @@ class MediaPickerTest : ScreenRig() {
         await("Nothing called “passport”"); shot("picker-no-results")
     }
 
+    @Test fun duplicateProviderRowsDoNotCrashLazyGrid() {
+        media.duplicateRow = true
+        open()
+        choose(0); settle()
+        rule.onNodeWithContentDescription("Chosen, number 1").assertExists()
+    }
+
+    @Test fun aRevokedGrantAndBrokenPermissionActivityLeaveAlternatives() {
+        val library = io.github.ichiro786.nodandroid.ui.picker.PickerLibrary(media)
+        library.launchExternal("Use Files") { throw android.content.ActivityNotFoundException() }
+        assertEquals("Use Files", library.problem)
+        media.unreadable = true
+        val uris = (0..2).map { android.net.Uri.parse("content://media/image/$it") }
+        val files = kotlinx.coroutines.runBlocking { library.readSelection(uris) }
+        assertEquals(listOf(uris[0], uris[2]), files.map { it.uri })
+        assertTrue(library.problem?.contains("couldn’t be read") == true)
+    }
+
     @Test fun anEmptyLibrarySaysSo() {
         media.count = 0
         launch(); await("On it."); plus(); await("No photos on this phone"); shot("picker-empty")

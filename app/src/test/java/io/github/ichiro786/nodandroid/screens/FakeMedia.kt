@@ -13,8 +13,10 @@ import io.github.ichiro786.nodandroid.data.*
 internal class FakeMedia : PhoneMedia {
     var allowed = MediaAccess.Full
     var count = 75
+    var duplicateRow = false
+    var unreadable = false
     override val permissions = arrayOf("android.permission.READ_MEDIA_IMAGES")
-    override fun access() = allowed
+    override fun access(video: Boolean) = allowed
 
     private fun all(video: Boolean) = List(if (video) minOf(count, 6) else count) { n ->
         MediaItem(Uri.parse("content://media/${if (video) "video" else "image"}/$n"), if (video) "Clip $n.mp4" else "IMG_${2000 + n}.jpg",
@@ -27,11 +29,14 @@ internal class FakeMedia : PhoneMedia {
     }
 
     override suspend fun page(video: Boolean, album: String?, query: String, offset: Int, limit: Int) =
-        all(video).filter { (album == null || it.album == album) && it.name.contains(query, true) }.drop(offset).take(limit)
+        all(video).let { if (duplicateRow) it.take(1) + it else it }.filter { (album == null || it.album == album) && it.name.contains(query, true) }.drop(offset).take(limit)
 
     override suspend fun thumbnail(item: MediaItem) = draw(item, 240, 240)
     override suspend fun picture(item: MediaItem, side: Int) = draw(item, 900, 1200)
-    override suspend fun describe(uris: List<Uri>) = uris.map { MediaItem(it, "File.pdf", "application/pdf", size = 1000) }
+    override suspend fun describe(uris: List<Uri>) = uris.map {
+        if (unreadable && it.lastPathSegment == "1") throw SecurityException("Grant expired")
+        MediaItem(it, "File.pdf", "application/pdf", size = 1000)
+    }
 
     private fun draw(item: MediaItem, w: Int, h: Int): Bitmap {
         val n = item.uri.lastPathSegment!!.toInt()

@@ -110,11 +110,11 @@ private fun PickerSheet(state: PickerState, request: PickerRequest, haze: HazeSt
         val density = LocalDensity.current
         val height = constraints.maxHeight.toFloat()
         val width = constraints.maxWidth.toFloat()
-        val expanded = with(density) { (bars.calculateTopPadding() + 8.dp).toPx() }
+        val expanded = with(density) { (bars.calculateTopPadding() + 8.dp).toPx() }.coerceAtMost((height - 1f).coerceAtLeast(0f))
         // Low screens (landscape, split screen) have no room for a half-open sheet.
         val collapsed = if (height < with(density) { 560.dp.toPx() }) expanded else height * .42f
         val fling = with(density) { 700.dp.toPx() }
-        val top = remember(height) { Animatable(collapsed) }
+        val top = remember(height, expanded) { Animatable(collapsed) }
         fun drag(delta: Float): Float {
             val next = (top.value + delta).coerceIn(expanded, height)
             val used = next - top.value
@@ -134,7 +134,7 @@ private fun PickerSheet(state: PickerState, request: PickerRequest, haze: HazeSt
             } else top.animateTo(stop, spatial, velocity)
         }
         fun expand() { scope.launch { top.animateTo(expanded, spatial) } }
-        val nested = remember(height) {
+        val nested = remember(top) {
             object : NestedScrollConnection {
                 private val moved get() = top.value != expanded && top.value != collapsed
                 override fun onPreScroll(available: Offset, source: NestedScrollSource) =
@@ -198,6 +198,15 @@ private fun PickerSheet(state: PickerState, request: PickerRequest, haze: HazeSt
                         NodSegments(PickerTab.entries.map { it.label }, state.tab.ordinal) { state.tab = PickerTab.entries[it]; focus.clearFocus() }
                     }
                 }
+                library.problem?.let { message ->
+                    Surface(Modifier.padding(horizontal = 16.dp), shape = MaterialTheme.shapes.large, color = colors.errorContainer) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(message, Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium)
+                            IconButton({ library.problem = null }) { Icon(Icons.Default.Close, "Dismiss picker error") }
+                        }
+                    }
+                }
                 PickerContent(state, library, request, Modifier.weight(1f), bars.calculateBottomPadding(),
                     expand = ::expand, open = { view = it }, peek = { peek = it })
             }
@@ -221,7 +230,7 @@ private fun PickerHeader(state: PickerState, request: PickerRequest, library: Pi
     val video = state.tab == PickerTab.Videos
     val grid = state.tab == PickerTab.Photos || video
     val shelf = library.shelf(video)
-    val access = library.access
+    val access = library.access(video)
     LaunchedEffect(state.tab) { if (searching) { searching = false; library.search("") } }
     val system = rememberSystemPicker(state, library)
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

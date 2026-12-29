@@ -79,19 +79,32 @@ internal fun PickerContent(
     val context = LocalContext.current
     val activity = LocalActivity.current
     val prefs = remember { context.getSharedPreferences("media_picker", android.content.Context.MODE_PRIVATE) }
+    val videoTab = state.tab == PickerTab.Videos
+    var asking by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        asking = false
         library.recheck()
         prefs.edit().putBoolean("asked", true).apply()
-        library.refused = library.media.access() == MediaAccess.None
+        library.refused = library.access(videoTab) == MediaAccess.None
     }
-    LaunchedEffect(library) {
-        library.refused = library.access == MediaAccess.None && prefs.getBoolean("asked", false)
-        library.manage = { ask.launch(library.media.permissions) }
+    LaunchedEffect(library, videoTab) {
+        library.refused = library.access(videoTab) == MediaAccess.None && prefs.getBoolean("asked", false)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { library.recheck() }
-    fun settings() = runCatching {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    // Keep launchers outside AnimatedContent: an outgoing tab must not own the return callback.
+    val system = rememberSystemPicker(state, library)
+    val requestAccess: () -> Unit = {
+        if (!asking) library.launchExternal("Can’t open photo permissions. Use Android’s picker or Files instead.") {
+            val blocked = library.refused && activity != null && library.media.permissions.none { activity.shouldShowRequestPermissionRationale(it) }
+            if (blocked) context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            else {
+                asking = true
+                try { ask.launch(library.media.permissions) }
+                catch (failure: RuntimeException) { asking = false; throw failure }
+            }
+        }
     }
+    SideEffect { library.manage = requestAccess }
     val motion = MaterialTheme.motionScheme
     val tray = if (state.chosen.isEmpty()) 0.dp else TrayRoom
     AnimatedContent(state.tab, modifier.fillMaxWidth(), transitionSpec = {
@@ -102,12 +115,8 @@ internal fun PickerContent(
         when (tab) {
             PickerTab.Photos, PickerTab.Videos -> {
                 val video = tab == PickerTab.Videos
-                if (library.access == MediaAccess.None) PickerRationale(library.refused, bottom + tray,
-                    // After a firm no, Android stops asking. Only its settings can change that.
-                    allow = {
-                        val blocked = library.refused && activity != null && library.media.permissions.none { activity.shouldShowRequestPermissionRationale(it) }
-                        if (blocked) settings() else ask.launch(library.media.permissions)
-                    }, system = rememberSystemPicker(state, library))
+                if (library.access(video) == MediaAccess.None) PickerRationale(library.refused, bottom + tray,
+                    allow = requestAccess, system = system)
                 else {
                     library.Load(video)
                     MediaGrid(state, library, video, bottom + tray, expand, open, peek)
@@ -124,12 +133,24 @@ internal fun PickerContent(
 internal fun rememberSystemPicker(state: PickerState, library: PickerLibrary): () -> Unit {
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MaxFiles)) { uris ->
-        if (uris.isNotEmpty()) scope.launch { state.add(library.media.describe(uris)) }
+        if (uris.isNotEmpty()) scope.launch { state.add(library, uris) }
     }
-    return { runCatching { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } }
+    return {
+        library.launchExternal("Android’s photo picker isn’t available. Choose Files to browse this phone.") {
+            launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
+    }
 }
 
-private fun PickerState.add(items: List<MediaItem>) = items.filter { order(it) == 0 }.forEach { toggle(it) }
+private suspend fun PickerState.add(library: PickerLibrary, uris: List<Uri>) {
+    val owner = request ?: return
+    val items = library.readSelection(uris)
+    if (closing || request !== owner) return
+    for (item in items) if (order(item) == 0 && !toggle(item)) {
+        library.problem = "This message is full. Remove a file before adding another."
+        break
+    }
+}
 
 @Composable
 private fun MediaGrid(
@@ -161,7 +182,7 @@ private fun MediaGrid(
             Text("One message carries up to $MaxFiles files. Remove one to add another.", Modifier.padding(4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-        if (library.access == MediaAccess.Partial) wide("partial") { PartialAccess(library.manage) }
+        if (library.access(video) == MediaAccess.Partial) wide("partial") { PartialAccess(library.manage) }
         when {
             shelf.loading && shelf.items.isEmpty() -> items(12) {
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest))
@@ -171,7 +192,7 @@ private fun MediaGrid(
             }
             shelf.items.isEmpty() -> wide("empty") {
                 if (library.query.isNotBlank()) PickerNote("Nothing called “${library.query.trim()}”", "Search looks at file and album names.")
-                else if (library.access == MediaAccess.Partial) PickerNote(if (video) "No videos shared with Nod" else "No photos shared with Nod",
+                else if (library.access(video) == MediaAccess.Partial) PickerNote(if (video) "No videos shared with Nod" else "No photos shared with Nod",
                     "You chose which items Nod can see.", "Choose more", library.manage)
                 else PickerNote(if (video) "No videos on this phone" else "No photos on this phone", "New ones show up here as soon as you take them.")
             }
@@ -290,13 +311,13 @@ internal fun PickerNote(title: String, detail: String, action: String? = null, r
 /** Said before Android's own prompt: what Nod would see, what it does with it, and that there are other ways. */
 @Composable
 private fun PickerRationale(refused: Boolean, bottom: Dp, allow: () -> Unit, system: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = bottom + 16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 4.dp, bottom = bottom + 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        NodAvatar(if (refused) NodState.Idle else NodState.NeedsYou, Modifier.size(72.dp))
+        NodAvatar(if (refused) NodState.Idle else NodState.NeedsYou, Modifier.size(52.dp))
         Text(if (refused) "Photo access is off" else "Pick photos without leaving Nod", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() })
         Text(if (refused) "Android’s picker, Files and Camera all work without it. You can turn it on whenever you like."
-            else "Your library stays on this phone. Only what you choose and send goes to your computer. You can share everything or just a few.",
+            else "Allow access to browse here. Only files you choose and send leave this phone.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(allow, shapes = pressMorph(), modifier = Modifier.heightIn(min = 48.dp)) { Text(if (refused) "Turn on access" else "Continue") }
@@ -310,7 +331,7 @@ private fun FilesPage(state: PickerState, library: PickerLibrary, request: Picke
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
     val browse = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) scope.launch { state.add(library.media.describe(uris)) }
+        if (uris.isNotEmpty()) scope.launch { state.add(library, uris) }
     }
     PickerPage(bottom, problem) {
         PickerDoor("Browse this phone", "Downloads, Drive and other storage. Pick several at once.", NodIcons.Document) {
@@ -330,7 +351,7 @@ private fun CameraPage(state: PickerState, library: PickerLibrary, bottom: Dp) {
     fun arrived(taken: Boolean) {
         val uri = target ?: return
         target = null
-        if (taken) scope.launch { state.add(library.media.describe(listOf(uri))) }
+        if (taken) scope.launch { state.add(library, listOf(uri)) }
     }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), ::arrived)
     val film = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo(), ::arrived)

@@ -38,7 +38,7 @@ internal data class MediaAlbum(val id: String?, val name: String, val count: Int
 
 /** The phone's own library. Behind an interface so the picker's screens can be tested without a device. */
 internal interface PhoneMedia {
-    fun access(): MediaAccess
+    fun access(video: Boolean): MediaAccess
     /** Only what the photo grid needs. Files and Camera work without any of these. */
     val permissions: Array<String>
     suspend fun albums(video: Boolean): List<MediaAlbum>
@@ -65,10 +65,10 @@ internal class DeviceMedia(private val context: Context) : PhoneMedia {
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    override fun access(): MediaAccess {
+    override fun access(video: Boolean): MediaAccess {
         fun has(name: String) = context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
         return when {
-            has(permissions[0]) -> MediaAccess.Full
+            has(permissions[if (video && Build.VERSION.SDK_INT >= 33) 1 else 0]) -> MediaAccess.Full
             Build.VERSION.SDK_INT >= 34 && has(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.Partial
             else -> MediaAccess.None
         }
@@ -106,7 +106,10 @@ internal class DeviceMedia(private val context: Context) : PhoneMedia {
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
             putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
         }, null) else resolver.query(table(video), columns, where, values, "$order LIMIT $limit OFFSET $offset")
-        cursor?.use { rows -> buildList { while (rows.moveToNext()) add(rows.item(video)) } }.orEmpty()
+        checkNotNull(cursor).use { rows -> buildList {
+            // Some providers ignore paging hints. Never materialise an entire gallery on one request.
+            while (size < limit && rows.moveToNext()) add(rows.item(video))
+        } }
     }
 
     private fun Cursor.item(video: Boolean) = MediaItem(
