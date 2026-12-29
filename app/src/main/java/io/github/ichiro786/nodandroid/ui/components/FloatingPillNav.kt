@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -38,7 +42,7 @@ import io.github.ichiro786.nodandroid.ui.NodTab
 internal fun FloatingPillNav(
     hazeState: HazeState,
     selectedTab: NodTab?,
-    needsYou: Boolean,
+    badges: Map<NodTab, NavBadge>,
     onSelectTab: (NodTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -50,7 +54,7 @@ internal fun FloatingPillNav(
     ) {
         NodTab.entries.forEach { tab ->
             val selected = tab == selectedTab
-            val badge = tab == NodTab.Tasks && needsYou
+            val badge = badges[tab]
             val fill by animateColorAsState(
                 targetValue = if (selected) colors.primary else Color.Transparent,
                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -66,18 +70,22 @@ internal fun FloatingPillNav(
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelectTab(tab) })
                     .semantics {
                         contentDescription = tab.title
-                        if (badge) stateDescription = "Needs your nod"
+                        if (badge != null) stateDescription = badge.description
                     },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(24.dp)) {
                     NodTabIcon(tab, if (selected) colors.onPrimary else colors.onSurfaceVariant)
-                    if (badge) {
+                    if (badge != null) {
                         Box(
-                            Modifier.align(Alignment.TopEnd).size(10.dp)
-                                .background(if (selected) colors.primary else colors.surfaceContainerLow, CircleShape)
-                                .padding(1.5.dp).background(colors.error, CircleShape),
-                        )
+                            Modifier.align(Alignment.TopEnd).offset(x = if (badge.label.isEmpty()) 2.dp else 8.dp, y = if (badge.label.isEmpty()) (-2).dp else (-6).dp)
+                                .defaultMinSize(if (badge.label.isEmpty()) 10.dp else 18.dp, if (badge.label.isEmpty()) 10.dp else 18.dp)
+                                .background(colors.error, CircleShape).padding(horizontal = if (badge.label.isEmpty()) 0.dp else 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (badge.label.isNotEmpty()) Text(badge.label, Modifier.clearAndSetSemantics { },
+                                color = colors.onError, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }

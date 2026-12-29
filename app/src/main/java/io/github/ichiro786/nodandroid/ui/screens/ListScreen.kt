@@ -7,7 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -32,7 +34,10 @@ import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import java.time.LocalDate
 import java.time.ZoneId
 
-private enum class TaskSegment { Today, All, Scheduled }
+/** From the content clearance down to the pill: a 56dp button centred on it. */
+private val FabBesideNav = 15.dp - io.github.ichiro786.nodandroid.ui.navClearance(true)
+
+internal enum class TaskSegment { Today, All, Scheduled }
 
 private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "scheduled", "failed", "cancelled", "done")
 
@@ -40,9 +45,10 @@ private val taskOrder = listOf("needs_you", "working", "queued", "waiting", "sch
 @Composable
 internal fun TasksScreen(
     home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
-    openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit,
+    openTask: (String, TransformOrigin?) -> Unit, prefill: (String) -> Unit, show: TaskSegment? = null, shown: () -> Unit = {},
 ) {
-    var segment by rememberSaveable { mutableStateOf(TaskSegment.Today) }
+    var segment by rememberSaveable { mutableStateOf(show ?: TaskSegment.Today) }
+    LaunchedEffect(show) { if (show != null) { segment = show; shown() } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var scheduleId by rememberSaveable(home.botId) { mutableStateOf<String?>(null) }
@@ -69,8 +75,11 @@ internal fun TasksScreen(
     val picked = home.schedules.find { it.id == scheduleId }
     val colors = MaterialTheme.colorScheme
     val haze = rememberHazeState()
-    val end = padding.calculateEndPadding(LocalLayoutDirection.current)
-    val bottom = padding.calculateBottomPadding() + 16.dp
+    // The button sits beside the pill when both fit, and above it on narrow phones.
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val beside = width in 408.dp..640.dp
+    val end = if (beside) 12.dp else padding.calculateEndPadding(LocalLayoutDirection.current)
+    val bottom = padding.calculateBottomPadding() + if (beside) FabBesideNav else 16.dp
 
     Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         WorkRefresh(home.refreshing, repository::refreshManually, padding, Modifier.fillMaxSize().hazeSource(haze)) {
@@ -214,20 +223,30 @@ private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.I
         "needs_you" -> colors.secondaryContainer to colors.onSecondaryContainer
         "working", "running", "queued" -> colors.tertiaryContainer to colors.onTertiaryContainer
         "cancelled", "failed" -> colors.errorContainer to colors.onErrorContainer
-        else -> colors.surfaceContainerHigh to colors.onSurface
+        else -> colors.surfaceContainerHighest to colors.onSurface
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable internal fun WorkShape(status: String, flower: Boolean = false) {
+@Composable internal fun WorkShape(status: String, flower: Boolean = false, raised: Boolean = false) {
     val shape = when {
         flower -> MaterialShapes.Flower
         status == "working" -> MaterialShapes.Cookie9Sided
         status == "done" -> MaterialShapes.SoftBurst
         else -> MaterialShapes.Sunny
     }
-    val fill = taskTint(status).first
-    Box(Modifier.size(36.dp).background(fill, shape.toShape()))
+    // [raised] stands on a card that already has the status tint.
+    val (fill, ink) = if (raised) MaterialTheme.colorScheme.run { primaryContainer to onPrimaryContainer } else taskTint(status)
+    val icon = when (status) {
+        "needs_you" -> Icons.Default.Notifications
+        "working", "running" -> io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark
+        "done", "succeeded" -> Icons.Default.Check
+        "cancelled", "failed", "interrupted" -> Icons.Default.Close
+        else -> io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock
+    }
+    Box(Modifier.size(40.dp).background(fill, shape.toShape()), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(20.dp), tint = ink)
+    }
 }
 
 @Composable internal fun StatusPill(status: String) {

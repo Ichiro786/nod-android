@@ -38,6 +38,22 @@ internal fun local(value: String) = runCatching {
     dateTime.withZone(ZoneId.systemDefault()).format(Instant.parse(value))
 }.getOrDefault("Time unavailable")
 
+/** The time alone, for rows already grouped under their day. */
+internal fun clock(value: String) = runCatching {
+    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(Instant.parse(value))
+}.getOrDefault("Time unavailable")
+
+/** Short enough for a card: the time today, otherwise the day. */
+internal fun moment(value: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = runCatching { Instant.parse(value).atZone(zone) }.getOrNull() ?: return ""
+    val today = now.atZone(zone).toLocalDate()
+    return when (at.toLocalDate()) {
+        today -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at)
+        today.minusDays(1) -> "Yesterday"
+        else -> DateTimeFormatter.ofPattern(if (at.year == today.year) "MMM d" else "MMM d, yyyy").format(at)
+    }
+}
+
 internal fun dollars(amount: Double) = NumberFormat.getCurrencyInstance(Locale.US).format(amount)
 internal fun String.statusLabel() = when (this) {
     "needs_you" -> "Needs your nod"
@@ -87,8 +103,16 @@ internal class WorkRead<T> {
     var retry by mutableIntStateOf(0)
 }
 
-@Composable internal fun <T> workRead(source: Any, refresh: Any?, load: suspend () -> T): WorkRead<T> {
-    val read = remember(source) { WorkRead<T>() }
+/** Named reads kept for as long as this pairing is on screen, so going back to a screen shows it at once. */
+internal val LocalReads = staticCompositionLocalOf<MutableMap<String, WorkRead<*>>> { mutableMapOf() }
+
+/** Loads [load] and reloads when [refresh] changes. With [keep], the last result survives leaving the screen. */
+@Composable internal fun <T> workRead(source: Any, refresh: Any?, keep: String? = null, load: suspend () -> T): WorkRead<T> {
+    val reads = LocalReads.current
+    @Suppress("UNCHECKED_CAST")
+    val read = remember(source, keep, reads) {
+        if (keep == null) WorkRead() else reads.getOrPut(keep) { WorkRead<T>() } as WorkRead<T>
+    }
     val online = LocalConnection.current == Connection.Connected
     LaunchedEffect(source, refresh, read.retry, online) {
         read.error = false

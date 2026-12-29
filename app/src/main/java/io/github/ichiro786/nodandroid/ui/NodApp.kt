@@ -47,6 +47,7 @@ import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
 import io.github.ichiro786.nodandroid.ui.components.LocalPopout
+import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.components.PopoutLayer
 import io.github.ichiro786.nodandroid.ui.components.behindPopout
@@ -95,6 +96,9 @@ internal enum class NodTab(val title: String, val route: NodRoute) {
     Activity("Activity", NodRoute.Activity),
     Trust("Trust", NodRoute.Trust),
 }
+
+/** Screens whose task cards a task page grows out of. */
+private fun NavDestination.listsTasks() = hasRoute<NodRoute.Tasks>() || hasRoute<NodRoute.Activity>()
 
 private fun NavDestination.isTab() = NodTab.entries.any { hasRoute(it.route::class) }
 
@@ -159,6 +163,9 @@ internal fun NodApp(
         focus.clearFocus()
         scope.launch { drawer.open() }
     }
+    val memory by repository.drawer.collectAsStateWithLifecycle()
+    val reads = remember(work) { mutableMapOf<String, WorkRead<*>>() }
+    var taskSegment by remember(work) { mutableStateOf<TaskSegment?>(null) }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
     var searchTerm by remember(models, home.botId) { mutableStateOf("") }
     val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
@@ -239,14 +246,14 @@ internal fun NodApp(
         bottom = navClearance(pillNav), side = 16.dp))
 
     val popout = rememberPopoutState()
-    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout) {
+    CompositionLocalProvider(LocalConnection provides home.connection, LocalPopout provides popout, LocalReads provides reads) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         modifier = Modifier.behindPopout(popout).then(if (popout.current == null) Modifier else Modifier.clearAndSetSemantics { }),
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen || (selected != null && !inSkills),
         drawerContent = {
-            NodDrawer(drawer, home, selected, repository::safeInput,
+            NodDrawer(drawer, haze, home, memory, selected, repository::safeInput, repository::chatVisited, repository::togglePin,
                 onChat = { repository.selectChat(it); switchTab(NodTab.Chat) },
                 onManage = { switchTab(NodTab.Chat); chatPanel = "Chats" },
                 onSearch = {
@@ -281,14 +288,14 @@ internal fun NodApp(
                     startDestination = NodRoute.Chat,
                     enterTransition = {
                         val origin = taskOrigin.takeIf {
-                            initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                            initialState.destination.listsTasks() &&
                                 targetState.destination.hasRoute<NodRoute.TaskDetail>()
                         }
                         transitions.enter(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
                             pop = false, grows = origin != null), origin ?: TransformOrigin.Center)
                     },
                     exitTransition = {
-                        val grows = taskOrigin != null && initialState.destination.hasRoute<NodRoute.Tasks>() &&
+                        val grows = taskOrigin != null && initialState.destination.listsTasks() &&
                             targetState.destination.hasRoute<NodRoute.TaskDetail>()
                         transitions.exit(navMotion(initialState.destination.isTab(), targetState.destination.isTab(),
                             pop = false, grows = grows))
@@ -316,7 +323,7 @@ internal fun NodApp(
                                 { id, origin ->
                                     taskOrigin = origin
                                     nav.navigate(NodRoute.TaskDetail(id))
-                                }, currentPrefill)
+                                }, currentPrefill, taskSegment) { taskSegment = null }
                         }
                     }
                     composable<NodRoute.TaskDetail> { detail ->
@@ -326,7 +333,14 @@ internal fun NodApp(
                         }
                     }
                     composable<NodRoute.Activity> {
-                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) { switchTab(NodTab.Chat) } }
+                        key(currentWork) {
+                            val made = workRead(currentLibrary, home.refreshCount, keep = "artifactRail") { currentLibrary.artifacts("", null, "newest") }
+                            val rails = ActivityRails(made,
+                                openTask = { id, origin -> taskOrigin = origin; nav.navigate(NodRoute.TaskDetail(id)) },
+                                openTasks = { taskSegment = it; switchTab(NodTab.Tasks) },
+                                openArtifacts = openArtifacts, openHistory = openUsage)
+                            ActivityScreen(home, repository, currentWork, padding, rails) { switchTab(NodTab.Chat) }
+                        }
                     }
                     composable<NodRoute.Trust> {
                         key(currentTrust) {
@@ -369,7 +383,7 @@ internal fun NodApp(
                         }
                     }
                     composable<NodRoute.Usage> {
-                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding) { switchTab(NodTab.Chat) } }
+                        key(currentWork) { ActivityScreen(home, repository, currentWork, padding, null) { switchTab(NodTab.Chat) } }
                     }
                     composable<NodRoute.Notifications> {
                         key(currentCompanion) {
@@ -441,7 +455,7 @@ internal fun NodApp(
             if (pillNav) FloatingPillNav(
                 hazeState = haze,
                 selectedTab = selected,
-                needsYou = home.needsYou,
+                badges = navBadges(home, selected),
                 onSelectTab = ::switchTab,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

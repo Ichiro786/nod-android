@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onPlaced
+import io.github.ichiro786.nodandroid.ui.GrowSpot
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -49,14 +53,18 @@ import kotlinx.serialization.json.buildJsonObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues, openChat: () -> Unit) {
+internal fun ActivityScreen(
+    home: Home, repository: NodRepository, work: WorkRepository, padding: PaddingValues,
+    /** The home rails, or null on the full history page, which lists every record. */
+    rails: ActivityRails?, openChat: () -> Unit,
+) {
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.All) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var exportOptions by remember { mutableStateOf(false) }
     var dateRange by remember { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    val trust = workRead(work, home.refreshCount) { work.trust() }
-    val vault = workRead(work, home.refreshCount) { work.vault() }
+    val trust = workRead(work, home.refreshCount, keep = "trust") { work.trust() }
+    val vault = workRead(work, home.refreshCount, keep = "vaultActivity") { work.vault() }
     val view = trust.value
     var older by remember(work, view?.next) { mutableStateOf<LedgerPage?>(null) }
     var olderVault by remember(work, vault.value?.next) { mutableStateOf<VaultPage?>(null) }
@@ -133,14 +141,18 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                     }
                 }
             }
-            item(key = "inbox") { Inbox(home, repository, openChat) }
+            if (rails != null) {
+                item(key = "inbox") { Inbox(home, repository, rails.openTask, openChat) }
+            }
             if (view != null) item { SpendCard(view, home.online) { editing = true } }
+            if (rails != null) activityRails(home, rails)
             if (trust.error) item { WorkError("Couldn’t load spending and the trust statement.") { trust.retry++ } }
             if (vault.error && includeVault) item { WorkError("Couldn’t load sign-ins and card uses.") { vault.retry++ } }
             if (action.error != null) item { WorkError(action.error) }
             if (view == null && !trust.error) item { WorkLoading() }
+            if (rails != null) item(key = "latest") { SectionTitle("Latest", all = rails.openHistory) }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(Modifier.bleed(16.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ActivityFilter.entries) { item ->
                         FilterChip(filter == item, { filter = item }, { Text(item.label) },
                             leadingIcon = if (filter == item) {
@@ -151,7 +163,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                     }
                 }
             }
-            if (filter == ActivityFilter.All && home.activity.isNotEmpty()) item {
+            if (rails == null && filter == ActivityFilter.All && home.activity.isNotEmpty()) item {
                 Panel {
                     Text("Recent activity", style = MaterialTheme.typography.titleMedium)
                     val turns = remember(home.activity) { home.activity.distinctBy { it.turnId } }
@@ -165,7 +177,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
             if (records.isEmpty() && (!includeLedger || view != null) && (!includeVault || vault.value != null)) item {
                 EmptyPanel("No activity matches this filter.")
             }
-            records.groupBy { instant(it.at)?.atZone(zone)?.toLocalDate() }.forEach { (day, rows) ->
+            (if (rails == null) records else records.take(LatestCount)).groupBy { instant(it.at)?.atZone(zone)?.toLocalDate() }.forEach { (day, rows) ->
                 item {
                     val label = when (day) {
                         today -> "Today"
@@ -180,7 +192,7 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                     row.use?.let { VaultRow(it, home) }
                 }
             }
-            if ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null)) item {
+            if (rails == null && ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null))) item {
                 FilledTonalButton({
                     action.perform("Couldn’t load earlier activity.") {
                         if (includeLedger && ledgerCursor != null) {
@@ -212,6 +224,51 @@ internal fun ActivityScreen(home: Home, repository: NodRepository, work: WorkRep
                     enabled = canShare && from != null && to != null && from <= to) { Text("Share CSV") }
             }
         }
+    }
+}
+
+private const val LatestCount = 5
+private const val RailCount = 8
+
+internal class ActivityRails(
+    val artifacts: WorkRead<ArtifactPage>, val openTask: (String, TransformOrigin?) -> Unit, val openTasks: (TaskSegment) -> Unit,
+    val openArtifacts: () -> Unit, val openHistory: () -> Unit,
+)
+
+/** Tasks worth a glance: what is moving first, then what finished last. The ones waiting on the owner have their own rail. */
+internal fun railTasks(tasks: List<Task>): List<Task> {
+    val order = listOf("working", "queued", "waiting", "scheduled")
+    return tasks.filter { it.status != "needs_you" }
+        .sortedWith(compareBy<Task> { order.indexOf(it.status).takeIf { rank -> rank >= 0 } ?: order.size }.thenByDescending { instant(it.updatedAt) })
+}
+
+/** Schedules by when they next run; paused ones last. */
+internal fun railSchedules(schedules: List<Schedule>): List<Schedule> =
+    schedules.sortedWith(compareBy({ it.activeRun == null }, { !it.enabled }, { it.nextRun?.let(::instant) ?: Instant.MAX }))
+
+private fun LazyListScope.activityRails(home: Home, rails: ActivityRails) {
+    val tasks = railTasks(home.tasks)
+    if (tasks.isNotEmpty()) item(key = "tasks") {
+        Rail("Tasks", tasks.take(RailCount), { it.id }, tasks.size, { rails.openTasks(TaskSegment.All) }) { task ->
+            val spot = remember { GrowSpot() }
+            RailCard(task.title, task.result.ifBlank { task.now }, task.status.statusLabel(), Modifier.onPlaced(spot::place),
+                mark = { WorkShape(task.status) }) { rails.openTask(task.id, spot.origin()) }
+        }
+    }
+    if (home.schedules.isNotEmpty()) item(key = "schedules") {
+        Rail("Schedules", railSchedules(home.schedules).take(RailCount), { it.id }, home.schedules.size,
+            { rails.openTasks(TaskSegment.Scheduled) }) { schedule ->
+            RailCard(schedule.title, scheduleStatus(schedule), schedule.monthlyUsd?.let { "${dollars(it)}/mo" },
+                mark = { WorkShape(if (schedule.activeRun == null) "scheduled" else "working", flower = true) }) { rails.openTasks(TaskSegment.Scheduled) }
+        }
+    }
+    val made = rails.artifacts.value?.artifacts.orEmpty()
+    if (made.isNotEmpty()) item(key = "artifacts") {
+        Rail("Artifacts", made.take(RailCount), { it.id }, all = rails.openArtifacts) { file ->
+            RailCard(file.title, file.artifact.name, moment(file.createdAt), mark = { ArtifactMark(file.type) }, open = rails.openArtifacts)
+        }
+    } else if (rails.artifacts.error) item(key = "artifacts") {
+        WorkError("Couldn’t load artifacts.") { rails.artifacts.retry++ }
     }
 }
 
@@ -271,7 +328,7 @@ private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(entry.actions.singleOrNull()?.label ?: entry.title, style = MaterialTheme.typography.bodyLarge)
-                Text("${local(entry.at)} · ${entry.source.statusLabel()}", style = MaterialTheme.typography.bodySmall,
+                Text("${clock(entry.at)} · ${entry.source.statusLabel()}", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
             }
             entry.costUsd?.let { Caption(dollars(it)) }
@@ -280,7 +337,7 @@ private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
 }
 
 @Composable
-internal fun VaultRow(use: VaultUse, home: Home) {
+internal fun VaultRow(use: VaultUse, home: Home, dated: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val label = when (use.action) {
         "card" -> "Card used"
@@ -303,7 +360,7 @@ internal fun VaultRow(use: VaultUse, home: Home) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(if (origin.isBlank()) label else "$label · $origin", style = MaterialTheme.typography.bodyLarge)
-            Text("${local(use.at)} · ${reasonText(use.because, use.reason, home)}", style = MaterialTheme.typography.bodySmall,
+            Text("${if (dated) local(use.at) else clock(use.at)} · ${reasonText(use.because, use.reason, home)}", style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant)
         }
         use.amount?.let { amount ->

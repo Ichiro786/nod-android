@@ -72,10 +72,6 @@ private fun summaryFor(status: ChatStatus, idle: String) = when (status) {
     ChatStatus.Idle -> idle
 }
 
-// Empty ids are reserved for the main chat. Keep only ids in saved instance state.
-internal fun recordVisit(recent: List<String>, id: String?) =
-    (listOf(id.orEmpty()) + (recent - id.orEmpty())).take(30)
-
 internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: String = ""): List<DrawerChat> {
     val mainActive = home.botId == null
     val mainStatus = if (mainActive) home.liveStatus() else ChatStatus.Idle
@@ -91,3 +87,7 @@ internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: 
         it.name.contains(term, ignoreCase = true) || (it.bot?.job ?: "Main chat").contains(term, ignoreCase = true)
     }.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
 }
+
+/** Pinned chats in the order they were pinned, skipping any that no longer exist. */
+internal fun pinnedChats(chats: List<DrawerChat>, pinned: List<String>): List<DrawerChat> =
+    pinned.mapNotNull { id -> chats.find { it.id.orEmpty() == id } }

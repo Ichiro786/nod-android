@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -23,19 +22,20 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.NodState.*
+import kotlinx.coroutines.delay
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-
-private val ink = Color(0xFF3B0A1E)
-
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated: Boolean = true) {
     val label = if (state == NeedsYou) "needs you" else state.name.lowercase()
-    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    val dark = io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme.current
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val colors = remember(scheme, dark) { scheme.nodAvatarColors(dark) }
+    val ink = colors.ink
+    val drift = scheme.onSurfaceVariant
     val motion = animated && rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     val transition = if (motion) updateTransition(state, label = "Nod") else null
     @Composable
@@ -58,12 +58,25 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
             .96f at 310
         })
     }
-    val clock = if (motion) rememberInfiniteTransition(label = "Avatar").animateFloat(
+    // Idle and Done hold still between beats, so only the poses that keep moving run the frame clock.
+    val clock = if (motion && state.needsClock()) rememberInfiniteTransition(label = "Avatar").animateFloat(
         initialValue = 0f,
         targetValue = 36f,
         animationSpec = infiniteRepeatable(tween(36000, easing = LinearEasing)),
         label = "Seconds",
     ) else null
+    val breath = if (motion) remember { Animatable(0f) } else null
+    val lids = if (motion) remember { Animatable(0f) } else null
+    if (breath != null && lids != null) LaunchedEffect(state) {
+        breath.snapTo(0f); lids.snapTo(0f)
+        if (state == Idle) while (true) {
+            delay(2_600)
+            breath.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+            breath.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
+            lids.animateTo(1f, tween(90))
+            lids.animateTo(0f, tween(130))
+        }
+    }
     val cookie = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided).toPath(0f, Path()) }
     val morphs = remember {
         with(MaterialShapes) {
@@ -80,7 +93,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
         val wave = sin(phase)
         val pulse = (1f - cos(phase * 2)) / 2
         val bounce = pulse * pulse * pulse * waiting
-        val unit = size.minDimension / 100 * (pop?.value ?: 1f) * (1 + idle * .0225f * (1 - cos(phase)))
+        val unit = size.minDimension / 100 * (pop?.value ?: 1f) * (1 + idle * .045f * (breath?.value ?: 0f))
         withTransform({
             translate(center.x, center.y - 5 * bounce * unit)
             scale(unit, unit, Offset.Zero)
@@ -98,10 +111,10 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                 scale(fit, fit, Offset.Zero)
                 translate(-bounds.center.x, -bounds.center.y)
             }) {
-                drawPath(body, lerp(Color(0xFFFF91AC), Color(0xB3B9A4AA), asleep))
+                drawPath(body, lerp(colors.body, colors.asleep, asleep))
             }
 
-            val blink = (1 - abs(t % 4 - 3.8f) / .11f).coerceAtLeast(0f) * idle
+            val blink = (lids?.value ?: 0f) * idle
             val height = (7 + 3 * waiting - 2 * working - 7 * (asleep + done + blink)).coerceAtLeast(0f)
             val stroke = Stroke(4f, cap = StrokeCap.Round)
             fun arc(x: Float, y: Float, half: Float, bend: Float) = Path().apply {
@@ -114,7 +127,7 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                 val width = 4.5f + 2 * waiting
                 if (height > 1) drawOval(ink, Offset(x - width, y - height), Size(2 * width, 2 * height))
                 else drawPath(arc(x, y, 6f, 8 * (asleep - done)), ink, style = stroke)
-                if (waiting > .1f) drawCircle(Color.White, 2.6f * waiting, Offset(x + 2, y - 4))
+                if (waiting > .1f) drawCircle(colors.ring, 2.6f * waiting, Offset(x + 2, y - 4))
             }
             val mouth = arc(5 * thinking, 9f, 14 - 9 * thinking - 9 * waiting, 18 * idle + 26 * done)
             drawPath(mouth, ink, style = stroke)
@@ -122,8 +135,8 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
             if (waiting > .1f) {
                 drawCircle(ink, 7 * waiting, Offset(0f, 12f))
                 val dot = Offset(35f, -35f)
-                drawCircle(Color.White, (13 + 2 * pulse) * waiting, dot)
-                drawCircle(colors.error, (10 + 2 * pulse) * waiting, dot)
+                drawCircle(colors.ring, (13 + 2 * pulse) * waiting, dot)
+                drawCircle(colors.alert, (10 + 2 * pulse) * waiting, dot)
             }
             if (asleep > .1f) {
                 val z = Offset(26f + 3 * wave, -42f - 5 * wave)
@@ -132,14 +145,14 @@ internal fun NodAvatar(state: NodState, modifier: Modifier = Modifier, animated:
                     relativeLineTo(12f, 0f)
                     relativeLineTo(-12f, 13f)
                     relativeLineTo(12f, 0f)
-                }, colors.onSurfaceVariant, alpha = asleep.coerceIn(0f, 1f), style = stroke)
+                }, drift, alpha = asleep.coerceIn(0f, 1f), style = stroke)
             }
             if (done > .1f) {
                 fun sparkle(at: Offset, radius: Float) {
                     rotate(12f, at) {
                         val r = radius * done
-                        drawLine(colors.tertiary, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
-                        drawLine(colors.tertiary, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
+                        drawLine(colors.spark, at - Offset(r, 0f), at + Offset(r, 0f), 4f, StrokeCap.Round)
+                        drawLine(colors.spark, at - Offset(0f, r), at + Offset(0f, r), 4f, StrokeCap.Round)
                     }
                 }
                 sparkle(Offset(-35f, -31f), 10f)

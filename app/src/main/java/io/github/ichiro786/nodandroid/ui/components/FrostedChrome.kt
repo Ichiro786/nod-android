@@ -28,13 +28,14 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
 
+/** [sheet] is for a large surface that carries text over whatever is behind it, so it lets less through. */
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false): Modifier {
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false, sheet: Boolean = false): Modifier {
     val colors = MaterialTheme.colorScheme
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
     val surface = if (oled) colors.surfaceContainerHigh else if (dark) colors.surfaceContainer else colors.surfaceContainerLow
-    val tint = if (dark) .62f else .56f
+    val tint = (if (dark) .62f else .56f) + if (sheet) .22f else 0f
     val fallback = .92f
     val hairline = if (dark) colors.onSurface.copy(alpha = .10f) else colors.surfaceContainerLowest.copy(alpha = .80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31) {

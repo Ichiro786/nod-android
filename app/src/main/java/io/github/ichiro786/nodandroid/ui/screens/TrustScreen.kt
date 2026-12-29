@@ -174,7 +174,7 @@ private fun VaultScreen(
         activity.value?.let { page ->
             val rows = (page.entries + older).distinctBy { it.id }
             if (rows.isEmpty()) item { EmptyPanel("No vault activity yet") }
-            items(rows, key = { it.id }) { use -> VaultRow(use, home) }
+            items(rows, key = { it.id }) { use -> VaultRow(use, home, dated = true) }
             next?.let { cursor ->
                 item {
                     OutlinedButton({

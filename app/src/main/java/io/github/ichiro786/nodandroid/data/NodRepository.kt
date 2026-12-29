@@ -156,6 +156,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var doneJob: Job? = null
     private val liveness = Liveness()
     private var savedChat: ChatCache? = null
+    private val drawerState = MutableStateFlow(DrawerMemory())
+    val drawer = drawerState.asStateFlow()
     private var graceJob: Job? = null
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
@@ -164,7 +166,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
             try {
                 val saved = store.load()
                 val chat = saved?.let { runCatching { store.chat() }.getOrNull() }
+                val places = saved?.let { runCatching { store.drawer() }.getOrNull() }
                 switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat)
+                if (places != null) drawerState.value = places
             } catch (_: Exception) {
                 data = Home(Connection.Unpaired, pairErrors = PairErrors(connection = "Couldn’t unlock this pairing. Pair again."))
             }
@@ -202,6 +206,15 @@ internal class NodRepository(private val store: PairingStore, private val connec
             clearPairErrors()
             pairLinkState.value = pairLinkOffer(link, api?.pair)
         }
+    }
+
+    fun chatVisited(id: String?) = arrange(drawerState.value.visit(id))
+    fun togglePin(id: String?) = arrange(drawerState.value.pin(id))
+
+    private fun arrange(next: DrawerMemory) {
+        if (next == drawerState.value) return
+        drawerState.value = next
+        session.launch { runCatching { store.saveDrawer(next) }; ensureActive() }
     }
 
     fun dismissPairLink() {
@@ -256,6 +269,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     private fun switch(next: NodApi?, setup: PhoneSetup, chat: ChatCache? = null) {
         savedChat = null
+        drawerState.value = DrawerMemory()
         session.cancel()
         chats.clear()
         liveness.reset()
