@@ -269,7 +269,7 @@ internal fun ReplyReceipt(
     val named = remember(entry, snapshot) {
         entry.copy(models = entry.models.map { used -> used.copy(model = snapshot?.connections?.firstNotNullOfOrNull { c -> c.models.find { it.id == used.model }?.name } ?: used.model) })
     }
-    val line = if (detailed) agentInfo(time, named.models.mapNotNull { it.model?.ifBlank { null } }.distinct().joinToString(", "), steps[entry.id])
+    val line = if (detailed) listOfNotNull(time?.takeIf { it.isNotBlank() }, named.receipt(steps[entry.id]).ifEmpty { null }).joinToString(" · ")
         else named.receipt(steps[entry.id])
     if (line.isNotEmpty()) Box(Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Open the receipt", onClick = open).heightIn(min = 32.dp).padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart) { Caption(line) }
