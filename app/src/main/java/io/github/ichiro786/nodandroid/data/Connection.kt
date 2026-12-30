@@ -53,6 +53,7 @@ private const val alias = "nod.pairing"
 
 internal class PairingStore(private val context: Context) {
     private val store = context.pairingStore
+    val connectivity get() = context.getSystemService(android.net.ConnectivityManager::class.java)
 
     private fun key(): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -296,8 +297,21 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             chain.proceed(request)
         }.apply { transport?.let(::addInterceptor) }.build()
 
-    // app.ts sends keepalives every 15 seconds. Reconnect if a half-open socket goes silent.
-    private val events = EventSources.createFactory(client)
+    // Only idempotent sync reads may recover a stale pooled connection. Never replay a send.
+    private val sync = client.newBuilder()
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    // SSE comments every 15s count as socket reads, not EventSourceListener callbacks.
+    // Give two beats plus slack. HTTP/2 pings catch a dead route even on multiplexed links.
+    private val events = EventSources.createFactory(client.newBuilder()
+        .connectionPool(okhttp3.ConnectionPool())
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(36, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
+        .build())
 
     private fun artifactRequest(id: String): Request.Builder {
         require(wireUuid.matches(id))
@@ -390,7 +404,8 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
     }
 
     fun events(listener: EventSourceListener) = events.newEventSource(
-        Request.Builder().url(pair.origin + "/api/events").build(), listener,
+        Request.Builder().url(pair.origin + "/api/events")
+            .header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").build(), listener,
     )
 
     internal data class ApiResponse(val code: Int, val body: String)
@@ -410,7 +425,12 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         val requestBody = body?.toString()?.toRequestBody("application/json".toMediaType())
             ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null
         val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
-        val transport = if (path == "speech/prepare") client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build() else client
+        val transport = when {
+            path == "speech/prepare" -> client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+            method == "GET" && (path == "state" || path == "tasks" || path == "schedules" ||
+                path.startsWith("schedule-runs?") || path.startsWith("bots/") && path.endsWith("/messages")) -> sync
+            else -> client
+        }
         transport.newCall(request.build()).execute().use { response ->
             val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
             if (response.code in allowStatuses) {
