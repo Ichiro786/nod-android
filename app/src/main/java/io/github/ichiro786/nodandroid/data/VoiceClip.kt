@@ -50,6 +50,7 @@ internal class VoiceClip(private val file: File, private val failure: (String) -
                     out.seek(44)
                     val samples = ShortArray(640)
                     val buffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    val started = System.nanoTime()
                     var size = 0
                     while (capturing) {
                         val count = input.read(samples, 0, samples.size)
@@ -66,6 +67,10 @@ internal class VoiceClip(private val file: File, private val failure: (String) -
                         }
                         peak.updateAndGet { maxOf(high, it) }
                         out.write(buffer.array(), 0, count * 2)
+                        // A buffered or virtual microphone can return data faster than real time.
+                        // Bound read-ahead to one block without delaying a normally clocked device.
+                        val ahead = size * 500_000_000L / Rate - (System.nanoTime() - started)
+                        if (ahead > 40_000_000L) Thread.sleep((ahead / 1_000_000L - 40).coerceAtMost(40))
                     }
                     out.seek(0)
                     out.write(waveHeader(size))

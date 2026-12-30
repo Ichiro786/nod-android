@@ -193,7 +193,7 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
                 }
                 val rest = listOfNotNull(
                     ("Edit" to { editing = original }).takeIf { original.isNotBlank() },
-                    approval.label(false) to { repository.approve(id, false) },
+                    (if (task != null) "Skip this step" else approval.label(false)) to { repository.approve(id, false) },
                     ("Stop the task" to { repository.stopTask(id) }).takeIf { task != null })
                 ConnectedActions(rest, enabled)
                 Text("Nothing is sent until you nod.",

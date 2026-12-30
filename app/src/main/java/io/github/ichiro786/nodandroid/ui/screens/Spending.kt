@@ -100,6 +100,7 @@ internal fun spendNotes(view: TrustView): List<String> {
         dayProgress,
         month.forecastUsd?.takeIf { it > month.spentUsd }?.let { "Heading for about ${dollars(it)} by the end of the month" },
         planEstimate,
+        preparationSummaryText(view.preparation?.takeIf { it.reservedUsd != null }),
         when {
             view.preparation?.exhausted == true -> "Proactive work is paused until next month."
             view.preparation?.reached == true -> "Some proactive work is paused because it doesn’t fit what’s left this month."
@@ -160,7 +161,7 @@ internal fun SpendCard(
         usage.lanes.values.any { it.total > 0.0 || it.hasTokens } ||
             usage.own.any { it.total > 0.0 || it.hasTokens }
         )
-    val budget = preparationSummaryText(view.preparation)
+    val budget = preparationSummaryText(view.preparation?.takeIf { it.reservedUsd == null })
     val hasBreakdown = budget != null || spend.notes.isNotEmpty() || hasDaily || hasUsage || usageError
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -154,8 +154,8 @@ internal fun paymentState(state: String?, notEntered: Boolean = false): Pair<Str
 }
 
 /**
- * A payment waiting for the owner. This phone shows it and can turn it down, and that is all: the security code is typed
- * on the computer, so there is no pay button here to promise otherwise. The host sends a total, not the items behind it.
+ * The host sends a total and destinations, not the items. Only an eligible request can open the
+ * separate secure biometric sheet. Entry does not confirm purchase or authorize a retry.
  */
 @Composable
 internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend: TrustView?, enabled: Boolean, skip: () -> Unit, stop: () -> Unit) {
