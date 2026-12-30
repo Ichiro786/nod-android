@@ -23,6 +23,7 @@ import io.github.ichiro786.nodandroid.ui.components.LocalProfile
 import io.github.ichiro786.nodandroid.ui.components.ProfileAvatar
 import io.github.ichiro786.nodandroid.ui.components.connectionMood
 import io.github.ichiro786.nodandroid.ui.components.serverName
+import io.github.ichiro786.nodandroid.ui.picker.ProfilePhotoPicker
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -102,8 +103,25 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edi
     val saving = edits?.savingPhoto == true
     var pickerError by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
+    var choosing by remember(origin) { mutableStateOf(false) }
     val machine = editingMachine
-    WorkSheet(if (machine == null) "Your profile" else nameTitle(machine), close) {
+    WorkSheet(if (choosing) "Choose photo" else if (machine == null) "Your profile" else nameTitle(machine), close) {
+        if (choosing && edits != null) {
+            fun select(uri: Uri) {
+                choosing = false
+                pickerError = null
+                edits.changePhoto(uri)
+            }
+            pickerError?.let { Text(it, color = colors.error) }
+            ProfilePhotoPicker(browse = {
+                pickerError = null
+                val launched = try {
+                    pickPhoto { uri -> if (uri != null) select(uri) }
+                } catch (_: RuntimeException) { false }
+                if (!launched) pickerError = "Couldn’t open Files. Try again."
+            }, cancel = { choosing = false; pickerError = null }, select = ::select)
+            return@WorkSheet
+        }
         if (machine != null) {
             ProfileNameEditor(origin, profile, machine, edits) { editingMachine = null }
             return@WorkSheet
@@ -114,10 +132,7 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(enabled = edits != null && !saving, onClick = {
                     pickerError = null
-                    // The launcher is registered by MainActivity before STARTED. Registering
-                    // here, inside a sheet opened later, crashes on some OEM builds.
-                    if (!pickPhoto { uri -> if (uri != null) edits?.changePhoto(uri) })
-                        pickerError = "No photo picker is available on this phone."
+                    choosing = true
                 }) { Text(if (saving) "Saving…" else if (profile.photo == null) "Add photo" else "Change photo") }
                 if (profile.photo != null && edits != null) TextButton(enabled = !saving, onClick = {
                     pickerError = null
