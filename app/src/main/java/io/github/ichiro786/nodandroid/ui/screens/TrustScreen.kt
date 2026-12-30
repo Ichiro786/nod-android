@@ -129,14 +129,21 @@ private fun VaultScreen(
     choose: ((TrustSegment) -> Unit)?, openTask: (String) -> Unit, openActivity: () -> Unit,
 ) {
     val status = workRead(trust, home.refreshCount, keep = "vault") { trust.vault() }
-    val activity = workRead(work, home.refreshCount, keep = "vaultActivity") { work.vault() }
-    var older by remember(activity.value) { mutableStateOf<List<VaultUse>>(emptyList()) }
-    var next by remember(activity.value) { mutableStateOf(activity.value?.next) }
+    val activity = workRead(trust, home.refreshCount, keep = "vaultActivityPage") { trust.vaultActivity() }
+    var pager by remember(activity.value) { mutableStateOf(activity.value?.let(VaultActivityPager::from)) }
     val action = rememberWorkAction()
     val colors = MaterialTheme.colorScheme
     var opened by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    status.value?.find { it.id == picked }?.let { entry -> VaultEntrySheet(entry, (activity.value?.entries.orEmpty() + older).filter { it.of(entry) }, home, trust, { status.retry++ }) { picked = null } }
+    var reviewingPayment by remember { mutableStateOf<Verification?>(null) }
+    reviewingPayment?.let { request ->
+        PaymentApprovalDialog(request, trust.paymentApi(), onSettled = { activity.retry++ }) {
+            reviewingPayment = null
+        }
+    }
+    status.value?.find { it.id == picked }?.let { entry ->
+        VaultEntrySheet(entry, home, trust, { status.retry++; activity.retry++ }) { picked = null }
+    }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         trustHeading(TrustSegment.Vault, choose, if (home.online) null else "Your computer is asleep or offline")
@@ -156,6 +163,20 @@ private fun VaultScreen(
                 }
             }
         }
+        activity.value?.week?.takeIf { it.signIns > 0 || it.payments > 0 || it.held > 0 }?.let { week ->
+            item(key = "week") {
+                Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        VaultWeekStat("Sign-ins", week.signIns)
+                        VaultWeekStat("Payments", week.payments)
+                        VaultWeekStat("Held", week.held)
+                    }
+                }
+            }
+        }
         item { TrustReadStatus(status, "Couldn’t load vault status.") }
         status.value?.let { entries ->
             val logins = entries.filter { it.kind == "login" }
@@ -166,13 +187,14 @@ private fun VaultScreen(
                     VaultActions(trust, home.online) { status.retry++ }
                 }
             }
-            val uses = activity.value?.entries.orEmpty() + older
+            val uses = pager?.entries.orEmpty()
+            val complete = pager != null && pager?.next == null
             listOf("Logins" to logins, "Cards" to cards).forEach { (title, group) ->
                 item { Text(title, Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
                 if (group.isEmpty()) item { Text(if (title == "Cards") "No cards yet." else "No logins yet.", Modifier.padding(start = 4.dp), color = colors.onSurfaceVariant) }
                 val whole = title in opened || group.size <= 6
                 items(if (whole) group else group.take(5), key = { it.id }) { entry ->
-                    VaultEntryRow(entry, entry.usage(uses, complete = next == null && activity.value != null)) { picked = entry.id }
+                    VaultEntryRow(entry, trust, home.online, entry.usageFromItems(uses, complete)) { picked = entry.id }
                 }
                 if (!whole) item { TextButton({ opened = opened + title }) { Text("View all (${group.size})") } }
             }
@@ -183,30 +205,78 @@ private fun VaultScreen(
             items(waiting, key = { "wait:${it.id}" }) { task ->
                 VaultLine(NodIcons.Key, null, task.title, "Take over the page once to sign in", colors.errorContainer, colors.onErrorContainer, needed = true) { openTask(task.id) }
             }
-            items(home.paymentRequests, key = { "pay:${it.id}" }) {
-                VaultLine(NodIcons.Card, null, "A payment", "Type the security code on your computer", colors.errorContainer, colors.onErrorContainer, needed = true, open = null)
+            items(home.paymentRequests, key = { "pay:${it.id}" }) { payment ->
+                val canReview = home.online && payment.id?.let(wireUuid::matches) == true && payment.kind == "payment"
+                VaultLine(
+                    NodIcons.Card,
+                    null,
+                    "A payment",
+                    if (canReview) "Review details before approving" else "Type the security code on your computer",
+                    colors.errorContainer,
+                    colors.onErrorContainer,
+                    needed = true,
+                    open = if (canReview) ({ reviewingPayment = payment }) else null,
+                )
             }
         }
         item { Text("Vault activity", Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
         item { TrustReadStatus(activity, "Couldn’t load vault activity.") }
-        activity.value?.let { page ->
-            val rows = (page.entries + older).distinctBy { it.id }
-            if (rows.isEmpty()) item { EmptyPanel("No vault activity yet") }
-            items(rows, key = { it.id }) { use -> VaultRow(use, home, dated = true) }
-            next?.let { cursor ->
+        pager?.let { state ->
+            if (state.entries.isEmpty()) item { EmptyPanel("No vault activity yet") }
+            items(state.entries, key = { it.id }) { item -> VaultActivityRow(item) }
+            state.next?.let { cursor ->
                 item {
                     OutlinedButton({
                         action.perform("Couldn’t load older activity.") {
-                            val nextPage = work.vault(cursor)
-                            older = older + nextPage.entries
-                            next = nextPage.next
+                            val nextPage = trust.vaultActivity(cursor = cursor)
+                            pager = state.append(nextPage, cursor)
                         }
-                    }, enabled = home.online && !action.busy) { Text("Load older activity") }
+                    }, enabled = home.online && !action.busy) {
+                        Text(if (action.busy) "Loading…" else "Load older activity")
+                    }
                 }
             }
             item { WorkError(action.error) }
         }
         usageLink(openActivity)
+    }
+}
+
+@Composable
+private fun VaultWeekStat(label: String, count: Int) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(count.toString(), style = MaterialTheme.typography.titleLarge)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun VaultActivityRow(item: VaultActivityItem) {
+    val colors = MaterialTheme.colorScheme
+    val container = when (item.action) {
+        "uncertain", "held" -> colors.errorContainer
+        "card" -> colors.primaryContainer
+        else -> colors.secondaryContainer
+    }
+    val ink = colors.contentColorFor(container).takeIf { it != Color.Unspecified } ?: colors.onSurface
+    val icon = if (item.filter == ActivityFilter.Cards || item.itemKind == "card") NodIcons.Wallet else NodIcons.Key
+    val detail = listOfNotNull(
+        local(item.at),
+        item.money()?.let { "$it, your purchase" },
+        item.reasonText().replaceFirstChar { it.lowercase() },
+    ).joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).background(container, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = ink, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.title(), style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
     }
 }
 
@@ -224,25 +294,54 @@ internal fun VaultStatus.usage(uses: List<VaultUse>, complete: Boolean): String?
     return if (complete) "$times · last ${moment(last.at)}" else "Last used ${moment(last.at)}"
 }
 
-@Composable
-private fun VaultEntryRow(entry: VaultStatus, usage: String?, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val card = entry.kind == "card"
-    VaultLine(if (card) NodIcons.Card else null, entry.displayTitle.firstOrNull()?.uppercase(), entry.displayTitle,
-        when {
-            entry.unreadable -> "Needs attention on your computer"
-            card -> "You type the security code each time"
-            else -> usage ?: entry.origin.orEmpty().site().takeIf { it.isNotEmpty() && it != entry.label.site() } ?: "Saved login"
-        }, if (card) colors.primaryContainer else colors.surfaceContainerHighest, if (card) colors.onPrimaryContainer else colors.onSurface, open = open)
+internal fun VaultStatus.usageFromItems(uses: List<VaultActivityItem>, complete: Boolean): String? {
+    val mine = uses.filter { it.matchesEntry(this) }
+    val last = mine.maxByOrNull { it.at } ?: return if (complete) "Not used yet" else null
+    val times = if (mine.size == 1) "Used once" else "Used ${mine.size} times"
+    return if (complete) "$times · last ${moment(last.at)}" else "Last used ${moment(last.at)}"
 }
 
 @Composable
-private fun VaultLine(icon: ImageVector?, letter: String?, title: String, detail: String, fill: Color, ink: Color, needed: Boolean = false, open: (() -> Unit)?) {
+private fun VaultEntryRow(entry: VaultStatus, trust: TrustRepository, online: Boolean, usage: String?, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val card = entry.kind == "card"
+    val iconBytes = workRead(trust to "icon:${entry.id}", entry.id) {
+        if (!card && !entry.unreadable) trust.vaultIcon(entry.id) else null
+    }.value
+    VaultLine(
+        if (card) NodIcons.Card else null,
+        entry.displayTitle.firstOrNull()?.uppercase(),
+        entry.displayTitle,
+        when {
+            entry.unreadable -> "Needs attention on your computer"
+            card -> usage ?: "You type the security code each time"
+            else -> usage ?: entry.origin.orEmpty().site().takeIf { it.isNotEmpty() && it != entry.label.site() } ?: "Saved login"
+        },
+        if (card) colors.primaryContainer else colors.surfaceContainerHighest,
+        if (card) colors.onPrimaryContainer else colors.onSurface,
+        iconBytes = iconBytes,
+        open = open,
+    )
+}
+
+@Composable
+private fun VaultLine(
+    icon: ImageVector?,
+    letter: String?,
+    title: String,
+    detail: String,
+    fill: Color,
+    ink: Color,
+    needed: Boolean = false,
+    iconBytes: ByteArray? = null,
+    open: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
     val content: @Composable () -> Unit = {
         Row(Modifier.heightIn(min = 72.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).background(fill, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-                if (icon != null) Icon(icon, null, tint = ink) else Text(letter.orEmpty(), color = ink, style = MaterialTheme.typography.titleMedium)
+                if (icon != null) Icon(icon, null, tint = ink)
+                else VaultSiteGlyph(iconBytes, letter, ink)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -257,19 +356,46 @@ private fun VaultLine(icon: ImageVector?, letter: String?, title: String, detail
 }
 
 @Composable
-private fun VaultEntrySheet(entry: VaultStatus, uses: List<VaultUse>, home: Home, trust: TrustRepository, changed: () -> Unit, close: () -> Unit) {
+private fun VaultEntrySheet(entry: VaultStatus, home: Home, trust: TrustRepository, changed: () -> Unit, close: () -> Unit) {
+    val itemActivity = workRead(trust to "activity:${entry.id}", home.refreshCount) { trust.vaultActivity(item = entry.id) }
+    var pager by remember(itemActivity.value) { mutableStateOf(itemActivity.value?.let(VaultActivityPager::from)) }
+    val action = rememberWorkAction()
+    val iconBytes = workRead(trust to "icon:${entry.id}", entry.id) {
+        if (entry.kind == "login" && !entry.unreadable) trust.vaultIcon(entry.id) else null
+    }.value
     WorkSheet(entry.displayTitle, close, secure = true) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(when {
                     entry.unreadable -> "Nod can’t read this entry. Open the vault on your computer to fix or replace it."
-                    entry.kind == "card" -> "Nod asks before each payment, and you type the security code on your computer every time."
+                    entry.kind == "card" -> "Nod asks before each payment, and you type the security code every time."
                     else -> "Nod fills this in for you. The model never sees the password."
                 }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!entry.unreadable) item { VaultItem(entry, trust, home.online, changed, close) }
-            item { Text(if (uses.isEmpty()) "No recorded use" else "Where it was used", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
-            items(uses, key = { it.id }) { VaultRow(it, home, dated = true) }
+            if (!entry.unreadable) item { VaultItem(entry, trust, home.online, changed, close, icon = iconBytes) }
+            val rows = pager?.entries.orEmpty()
+            item {
+                Text(
+                    if (rows.isEmpty() && itemActivity.value != null) "No recorded use" else "Where it was used",
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            item { TrustReadStatus(itemActivity, "Couldn’t load activity for this entry.") }
+            items(rows, key = { it.id }) { use -> VaultActivityRow(use) }
+            pager?.next?.let { cursor ->
+                item {
+                    OutlinedButton({
+                        action.perform("Couldn’t load older activity.") {
+                            val nextPage = trust.vaultActivity(cursor = cursor, item = entry.id)
+                            pager = pager?.append(nextPage, cursor)
+                        }
+                    }, enabled = home.online && !action.busy) {
+                        Text(if (action.busy) "Loading…" else "Load older activity")
+                    }
+                }
+            }
+            item { WorkError(action.error) }
         }
     }
 }

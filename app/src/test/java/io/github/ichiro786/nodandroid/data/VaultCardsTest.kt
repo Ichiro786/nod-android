@@ -44,7 +44,9 @@ class VaultCardsTest {
         assertEquals("4242424242424242", body.text("cardNumber"))
         assertEquals(2027, body["expiryYear"]!!.jsonPrimitive.int)
         assertNull("wrong check digit", pay("4242 4242 4242 4241"))
+        assertNull("all same digit", pay("0000 0000 0000 0000"))
         assertNull("already expired", pay(expiry = "11/26"))
+        assertNull("too far in future", pay(expiry = "01/57"))
         assertNull(pay(expiry = "13/27"))
         assertNull("a new card needs a number", pay(""))
         assertFalse("a saved one keeps its number", "cardNumber" in pay("", existing = true)!!)
@@ -57,5 +59,23 @@ class VaultCardsTest {
         assertEquals(setOf("kind", "label", "username"), body.keys)
         assertEquals("new", loginUpdate("Shop", "owner", "new", "")!!.text("password"))
         assertNull(loginUpdate(" ", "owner", "", ""))
+        assertEquals(
+            "JBSWY3DPEHPK3PXP",
+            loginUpdate("Shop", "owner", "", "JBSWY3DPEHPK3PXP")!!.text("authenticatorKey"),
+        )
+        assertNull(loginUpdate("Shop", "owner", "", "bad-key"))
+        assertEquals(
+            "",
+            loginUpdate("Shop", "owner", "", "", clearAuthenticator = true)!!.text("authenticatorKey"),
+        )
+    }
+
+    @Test fun loginDetailsKeepIdentifierLabelAndHideSecrets() {
+        val details = wire.decodeFromString<VaultDetails>(
+            """{"kind":"login","id":"id","label":"Shop","identifierLabel":"Email","username":"owner@example.com","hasPassword":true,"hasAuthenticator":true}""",
+        )
+        assertEquals("Email", details.identifierLabel)
+        assertTrue(details.hasAuthenticator)
+        assertFalse(details.toString().contains("owner"))
     }
 }

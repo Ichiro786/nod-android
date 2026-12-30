@@ -17,10 +17,28 @@ class VaultWriteTest {
         assertNull(loginPayload("Site", "https://site.example", "", ""))
     }
 
+    @Test fun acceptOptionalValidAuthenticatorKeyOnCreate() {
+        val base32 = "JBSWY3DPEHPK3PXP"
+        val withKey = loginPayload("Site", "https://site.example", "owner", "value", base32)!!
+        assertEquals(base32, withKey.text("authenticatorKey"))
+        val otpauth = "otpauth://totp/Site:owner?secret=$base32&algorithm=SHA256&digits=6&period=30"
+        assertEquals(otpauth, loginPayload("Site", "https://site.example", "owner", "value", otpauth)!!.text("authenticatorKey"))
+        assertNull(loginPayload("Site", "https://site.example", "owner", "value", "invalid"))
+        assertNull(loginPayload("Site", "https://site.example", "owner", "value", "otpauth://hotp/?secret=$base32"))
+    }
+
     @Test fun rejectUnknownOrMixedImportRowsBeforeSending() {
         val row = """{"label":"Site","origin":"https://site.example","username":"owner","password":"test"}"""
+        val withTotp = """{"label":"Site","origin":"https://site.example","username":"owner","password":"test","authenticatorKey":"JBSWY3DPEHPK3PXP"}"""
         assertEquals(1, loginImport("""{"logins":[$row]}""")!!.objects("logins").size)
+        assertEquals(1, loginImport("""{"logins":[$withTotp]}""")!!.objects("logins").size)
+        val badTotp = """{"label":"Site","origin":"https://site.example","username":"owner","password":"test","authenticatorKey":"bad"}"""
+        val nullTotp = """{"label":"Site","origin":"https://site.example","username":"owner","password":"test","authenticatorKey":null}"""
         listOf("{}", """{"logins":[$row,{"kind":"card"}]}""", """{"logins":[$row],"extra":1}""",
-            """{"logins":[]}""", "invalid").forEach { assertNull(loginImport(it)) }
+            """{"logins":[]}""", """{"logins":[$badTotp]}""", """{"logins":[$nullTotp]}""", "invalid")
+            .forEach { assertNull(loginImport(it)) }
+        val result = wire.decodeFromString<VaultImportResult>("""{"imported":2,"existing":1,"skipped":0,"authenticatorKeys":1}""")
+        assertEquals(1, result.authenticatorKeys)
+        assertEquals(0, wire.decodeFromString<VaultImportResult>("""{"imported":1,"existing":0,"skipped":0}""").authenticatorKeys)
     }
 }

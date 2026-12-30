@@ -12,7 +12,7 @@ import kotlinx.serialization.json.*
     val kind: String, val id: String, val label: String, val origin: String? = null, val username: String? = null,
     val hasPassword: Boolean = false, val hasAuthenticator: Boolean = false, val cardholder: String? = null,
     val brand: String? = null, val last4: String? = null, val expiryMonth: Int? = null, val expiryYear: Int? = null,
-    val updatedAt: String? = null,
+    val updatedAt: String? = null, val identifierLabel: String? = null,
 ) {
     override fun toString() = "VaultDetails(kind=$kind, id=$id)"
 }
@@ -56,22 +56,30 @@ internal fun cardPayload(label: String, cardholder: String, number: String, expi
     val year = parts[2].toInt().let { if (it < 100) 2000 + it else it }
     val expires = runCatching { YearMonth.of(year, parts[1].toInt()) }.getOrNull() ?: return null
     val digits = number.filterNot { it == ' ' || it == '-' }
-    if (label.trim().length !in 1..100 || cardholder.trim().length !in 1..200 || expires < now) return null
+    if (label.trim().length !in 1..100 || cardholder.trim().length !in 1..200 || expires < now || expires.year > now.year + 30) return null
     if (digits.isEmpty() && !existing) return null
-    if (digits.isNotEmpty() && (digits.length !in 12..19 || !digits.all { it in '0'..'9' } || !digits.luhn())) return null
+    if (digits.isNotEmpty() && (digits.length !in 12..19 || !digits.all { it in '0'..'9' } || digits.toSet().size <= 1 || !digits.luhn())) return null
     return buildJsonObject {
         put("kind", "card"); put("label", label.trim()); put("cardholder", cardholder.trim())
         put("expiryMonth", expires.monthValue); put("expiryYear", expires.year)
         if (digits.isNotEmpty()) put("cardNumber", digits)
-    }
+    }.takeIf { it.toString().toByteArray().size <= 16_384 }
 }
 
 /** src/server/vault.ts updateInput. The website of a saved login can't be changed, and blank secrets keep what is saved. */
-internal fun loginUpdate(label: String, username: String, password: String, authenticator: String): JsonObject? {
+internal fun loginUpdate(
+    label: String,
+    username: String,
+    password: String,
+    authenticator: String,
+    clearAuthenticator: Boolean = false,
+): JsonObject? {
     if (label.trim().length !in 1..100 || authenticator.length > 2048) return null
+    if (!clearAuthenticator && authenticator.isNotBlank() && !isValidAuthenticatorKey(authenticator)) return null
     return buildJsonObject {
         put("kind", "login"); put("label", label.trim()); put("username", username)
         if (password.isNotEmpty()) put("password", password)
-        if (authenticator.isNotBlank()) put("authenticatorKey", authenticator.trim())
+        if (clearAuthenticator) put("authenticatorKey", "")
+        else if (authenticator.isNotBlank()) put("authenticatorKey", authenticator.trim())
     }.takeIf { it.toString().toByteArray().size <= 16_384 }
 }

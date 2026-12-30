@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -46,7 +48,14 @@ private fun copySecret(context: Context, value: String) {
 
 /** One saved login or card. Everything private is masked until the owner's fingerprint, and gone again when they look away. */
 @Composable
-internal fun VaultItem(entry: VaultStatus, trust: TrustRepository, online: Boolean, changed: () -> Unit, close: () -> Unit) {
+internal fun VaultItem(
+    entry: VaultStatus,
+    trust: TrustRepository,
+    online: Boolean,
+    changed: () -> Unit,
+    close: () -> Unit,
+    icon: ByteArray? = null,
+) {
     val context = LocalContext.current
     val action = rememberWorkAction()
     val read = workRead(trust to entry.id, online) { trust.vaultDetails(entry.id) }
@@ -55,7 +64,6 @@ internal fun VaultItem(entry: VaultStatus, trust: TrustRepository, online: Boole
     var removing by remember { mutableStateOf(false) }
     val card = entry.kind == "card"
     val details = read.value
-    // A response from an earlier foreground session must not unmask on return.
     var session by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { session++; secret = null; editing = false; removing = false }
     LaunchedEffect(secret) { if (secret != null) { delay(RevealMs); secret = null } }
@@ -64,7 +72,7 @@ internal fun VaultItem(entry: VaultStatus, trust: TrustRepository, online: Boole
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (card) CardFace(entry, details, secret) else LoginFace(entry, details, secret)
+        if (card) CardFace(entry, details, secret) else LoginFace(entry, details, secret, icon)
         vaultWarning(entry.kind, details?.expiryMonth, details?.expiryYear, details?.updatedAt)?.let { warning ->
             val urgent = warning == VaultWarning.Expired
             Text(warning.words(), Modifier.fillMaxWidth().background(if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
@@ -135,16 +143,18 @@ private fun CardFace(entry: VaultStatus, details: VaultDetails?, secret: VaultSe
 }
 
 @Composable
-private fun LoginFace(entry: VaultStatus, details: VaultDetails?, secret: VaultSecret?) {
+private fun LoginFace(entry: VaultStatus, details: VaultDetails?, secret: VaultSecret?, icon: ByteArray? = null) {
     val colors = MaterialTheme.colorScheme
     val ink = colors.onSecondaryContainer
+    val bitmap = rememberVaultIconBitmap(icon)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer, contentColor = ink) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(NodIcons.Key, null)
+                if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.size(24.dp))
+                else Icon(NodIcons.Key, null)
                 Text((details?.origin ?: entry.origin).orEmpty().removePrefix("https://"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             }
-            Field("Username", details?.username, ink)
+            Field(details?.identifierLabel ?: "Username", details?.username, ink)
             Column {
                 Text("Password", color = ink.copy(alpha = .75f), style = MaterialTheme.typography.labelMedium)
                 if (details?.hasPassword == false) Text("None saved", style = MaterialTheme.typography.bodyLarge) else Hidden(null, secret, "••••••••••")
@@ -166,8 +176,14 @@ private fun VaultEdit(details: VaultDetails, trust: TrustRepository, online: Boo
     var expiry by remember { mutableStateOf(details.expiryMonth?.let { "%02d/%02d".format(it, (details.expiryYear ?: 0) % 100) }.orEmpty()) }
     var private by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    var clearAuthenticator by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        private = ""
+        code = ""
+    }
     val card = details.kind == "card"
-    val body = if (card) cardPayload(label, holder, private, expiry, existing = true) else loginUpdate(label, username, private, code)
+    val body = if (card) cardPayload(label, holder, private, expiry, existing = true)
+        else loginUpdate(label, username, private, code, clearAuthenticator)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ModelInput("Name", label, !action.busy) { label = it.take(100) }
         if (card) {
@@ -175,12 +191,30 @@ private fun VaultEdit(details: VaultDetails, trust: TrustRepository, online: Boo
             ModelInput("Expires, MM/YY", expiry, !action.busy) { expiry = it.take(7) }
             ConnectionSecret(private, { private = it.take(40) }, "New card number, blank keeps the old one", !action.busy)
         } else {
-            ModelInput("Username", username, !action.busy) { username = it }
+            ModelInput(details.identifierLabel ?: "Username", username, !action.busy) { username = it }
             ConnectionSecret(private, { private = it }, "New password, blank keeps the old one", !action.busy)
-            ConnectionSecret(code, { code = it.take(2048) }, "Authenticator key, blank keeps the old one", !action.busy)
+            if (!clearAuthenticator) {
+                ConnectionSecret(code, { code = it.take(2048) }, "Authenticator key, blank keeps the old one", !action.busy)
+                if (code.isNotBlank() && !isValidAuthenticatorKey(code)) {
+                    ModelHint("Enter a valid setup key or otpauth://totp/ link.")
+                }
+            }
+            if (details.hasAuthenticator) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(clearAuthenticator, {
+                        clearAuthenticator = it
+                        if (it) code = ""
+                    }, enabled = !action.busy)
+                    Text("Remove saved authenticator key", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         BiometricButton("Save changes", online && !action.busy && body != null) {
-            if (body != null) action.perform("Couldn’t confirm the change. Check the entry before trying again.") { trust.updateVault(details.id, body); saved() }
+            if (body != null) {
+                private = ""
+                code = ""
+                action.perform("Couldn’t confirm the change. Check the entry before trying again.") { trust.updateVault(details.id, body); saved() }
+            }
         }
         WorkError(action.error)
         TextButton(cancel) { Text("Cancel") }
@@ -205,7 +239,10 @@ internal fun VaultCardForm(trust: TrustRepository, enabled: Boolean, close: () -
         val body = cardPayload(label, holder, number, expiry, existing = false)
         if (body == null) ModelHint("Enter a name, a valid card number, the name on the card and a date that hasn’t passed.")
         BiometricButton("Save card", enabled && !action.busy && body != null) {
-            if (body != null) action.perform("Couldn’t confirm the save. Check the vault before trying again.") { trust.saveCard(body); close(); saved() }
+            if (body != null) {
+                number = ""
+                action.perform("Couldn’t confirm the save. Check the vault before trying again.") { trust.saveCard(body); close(); saved() }
+            }
         }
         WorkError(action.error)
         TextButton(close) { Text("Cancel") }

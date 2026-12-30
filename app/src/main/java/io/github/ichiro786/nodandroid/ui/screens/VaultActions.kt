@@ -58,6 +58,7 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
     var site by remember { mutableStateOf("https://") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var authenticator by remember { mutableStateOf("") }
     var batch by remember { mutableStateOf<JsonObject?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) action.perform("Choose a Nod login JSON file under 5 MB with valid HTTPS sites.") {
@@ -86,6 +87,7 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         password = ""
+        authenticator = ""
         user = ""
         batch = null
     }
@@ -97,20 +99,29 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
             ModelInput("Website", site, !action.busy) { site = it }
             ModelInput("Username", user, !action.busy) { user = it }
             ConnectionSecret(password, { password = it }, "Password", !action.busy)
-            val login = loginPayload(label, site, user, password)
-            if (login == null) ModelHint("Enter a name, an HTTPS origin without a path and the password.")
+            ConnectionSecret(authenticator, { authenticator = it.take(2048) }, "Authenticator key (optional)", !action.busy)
+            val login = loginPayload(label, site, user, password, authenticator)
+            if (authenticator.isNotBlank() && !isValidAuthenticatorKey(authenticator)) {
+                ModelHint("Enter a valid setup key or otpauth://totp/ link.")
+            } else if (login == null) {
+                ModelHint("Enter a name, an HTTPS origin without a path and the password.")
+            }
             BiometricButton("Save login", enabled && !action.busy && login != null) {
-                if (login != null) action.perform("Couldn’t confirm the save. Check the vault before trying again.") {
-                    trust.saveLogin(login)
-                    result = "Saved to vault"
-                    close()
-                    reload()
+                if (login != null) {
+                    password = ""
+                    authenticator = ""
+                    action.perform("Couldn’t confirm the save. Check the vault before trying again.") {
+                        trust.saveLogin(login)
+                        result = "Saved to vault"
+                        close()
+                        reload()
+                    }
                 }
             }
             OutlinedButton({
                 runCatching { picker.launch(arrayOf("application/json")) }
                     .onFailure { action.error = "No file picker available." }
-            }, enabled = !action.busy && password.isEmpty()) { Text("Import login JSON") }
+            }, enabled = !action.busy && password.isEmpty() && authenticator.isEmpty()) { Text("Import login JSON") }
         } else {
             val rows = imported.objects("logins")
             Text("${rows.size} logins", style = MaterialTheme.typography.titleLarge)
@@ -118,7 +129,10 @@ internal fun VaultActions(trust: TrustRepository, enabled: Boolean, chat: Boolea
             BiometricButton("Import logins", enabled && !action.busy) {
                 action.perform("Couldn’t confirm import. Refresh your vault.") {
                     val report = trust.importLogins(imported)
-                    result = "${report.imported} added · ${report.existing} existing · ${report.skipped} skipped"
+                    result = buildString {
+                        append("${report.imported} added · ${report.existing} existing · ${report.skipped} skipped")
+                        if (report.authenticatorKeys > 0) append(" · ${report.authenticatorKeys} authenticator keys")
+                    }
                     close()
                     reload()
                 }
@@ -156,9 +170,16 @@ internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend
         val status = answer.text("status")
         Triple(status, answer.text("notEntered") == "true", if (status == "pending") api.get<PaymentDetails>(path) else null)
     }
+    val context = LocalContext.current
+    val strongBiometric = remember(context) { canUseStrongBiometric(context) }
+    var approving by remember(id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val settled = read.value?.let { paymentState(it.first, it.second) }
     val details = read.value?.third
+    val safeDetails = details?.isSafeForApproval() == true
+    if (approving && safeDetails) {
+        PaymentApprovalDialog(request, api, onSettled = { read.retry++ }) { approving = false }
+    }
     Surface(Modifier.fillMaxWidth().springUp("payment:$id"), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -167,7 +188,11 @@ internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend
                 }
                 Column {
                     Text("Spending check-in", color = colors.primary, style = MaterialTheme.typography.titleSmall)
-                    Text(if (settled == null) "Finish this one on your computer" else "Payment", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(when {
+                        settled != null -> "Payment"
+                        strongBiometric && safeDetails -> "Review before approving"
+                        else -> "Finish this one on your computer"
+                    }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (settled != null) {
@@ -184,8 +209,9 @@ internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend
                 Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row { Text("Total", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); Text(details.amount, style = NodMono.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize)) }
-                        details.destinations.map { it.host() }.filter { it != shop }.distinct().takeIf { it.isNotEmpty() }
-                            ?.let { Text("Card details go to ${it.joinToString(", ")}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                        Text(details.origin, color = colors.onSurfaceVariant, style = NodMono)
+                        details.destinations.filter { it != details.origin }.distinct().takeIf { it.isNotEmpty() }
+                            ?.let { Text("Card details go to ${it.joinToString(", ")}", color = colors.error, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().border(1.dp, colors.outlineVariant, MaterialTheme.shapes.large).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -193,8 +219,19 @@ internal fun PaymentCard(request: Verification, api: NodApi, refresh: Int, spend
                     Icon(Icons.Default.Lock, null, Modifier.size(20.dp), tint = colors.tertiary)
                     Text("${details.card}, from your vault", Modifier.weight(1f))
                 }
-                Text("Type the security code in Nod on your computer. This phone can’t take it, so it can’t pay, and the code is never saved. Never type it in chat.",
-                    style = MaterialTheme.typography.bodyMedium)
+                if (strongBiometric && safeDetails) {
+                    Button({ approving = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled) {
+                        Icon(Icons.Default.Lock, null, Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Approve on this phone")
+                    }
+                    Text("Checks your fingerprint, blocks screenshots, and never saves or copies the code. Or finish on your computer. Never type it in chat.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                } else {
+                    Text(if (!safeDetails) "This payment destination can’t be approved on this phone. Finish it on your computer. Never type the code in chat."
+                        else "Set up strong biometrics to approve here, or type the security code in Nod on your computer. Never type it in chat.",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 spend?.month?.let { month ->
                     val limit = spend.limit?.monthlyUsd?.takeIf { it > 0 }
                     if (month.spentUsd > 0 || limit != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
