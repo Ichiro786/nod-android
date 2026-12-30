@@ -349,7 +349,9 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
     }
     val handoffOffer = home.handoffOffer
     val handoff = home.handoffTurn
-    val canTakeControl = canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
+    // Do not treat a pending/failed metadata read as legacy authorization.
+    val canTakeControl = watching && !lost && look != null && privacy == BrowserPrivacy.Visible &&
+        canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
     val control = browserControl(browser, handoff, driving = false)
     val page = (look as? BrowserLook.Page)?.takeIf { privacy == BrowserPrivacy.Visible && browser?.acceptsPage(it) == true }
     val cursor = if (hasV1 && page?.live == true && privacy == BrowserPrivacy.Visible) validCursor(page.cursor, privacy, frameVisible = true) ?: v1?.cursor else null

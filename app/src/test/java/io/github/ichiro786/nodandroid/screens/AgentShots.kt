@@ -22,7 +22,8 @@ class AgentShots : ScreenRig() {
         working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
         launch(); assertDots("Using Nod’s browser")
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
-        await("Clicked"); shot("agent-activity")
+        await("Activity"); rule.onNodeWithText("Activity").performClick()
+        await("Now"); await("Clicked"); shot("agent-activity")
     }
 
     @Test fun browserSheet() {
@@ -30,8 +31,6 @@ class AgentShots : ScreenRig() {
         host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
         launch(); assertDots("Using Nod’s browser")
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
-        await("Clicked")
-        rule.onNodeWithText("Browser").performClick()
         await("Nod is driving"); shot("agent-browser")
     }
 
@@ -45,9 +44,13 @@ class AgentShots : ScreenRig() {
     @Test fun nothingIsCapturedUntilTheBrowserIsOpen() {
         working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
         host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
-        launch(); await("Watch")
-        rule.onNode(hasClickLabel("See what Nod is doing")).performClick(); await("Now"); settle()
-        assert(host.requests.none { it.first == "GET browser/screen" })
+        launch(); await("Watch"); settle()
+        org.junit.Assert.assertFalse(host.requests.any { it.first == "GET browser/screen" })
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        await("Nod is driving")
+        pump({ "The visible Browser pane never requested a frame" }) {
+            host.requests.any { it.first == "GET browser/screen" }
+        }
     }
 
     @Test fun growingOutOfTheAvatar() {
