@@ -86,7 +86,7 @@ class HomeShots : ScreenRig() {
         assertEquals(listOf("", uuid(51)), repository.drawer.value.pinned)
         rule.onNodeWithContentDescription("Unpin Scout").assertExists()
         shot("drawer-pinned")
-        rule.onNodeWithText("Search chats and tools").performTextInput("invoice"); settle()
+        rule.onNodeWithText("Search chats and bots").performTextInput("invoice"); settle()
         rule.onNodeWithText("Ledger").assertExists()
         rule.onNodeWithText("Scout").assertDoesNotExist()
         shot("drawer-search")

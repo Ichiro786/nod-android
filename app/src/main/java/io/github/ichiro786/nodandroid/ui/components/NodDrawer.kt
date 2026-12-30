@@ -150,7 +150,7 @@ internal fun NodDrawer(
         }
         TextField(query, { if (it.length <= 200 && safeInput(it)) query = it },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).onFocusChanged { searchFocused = it.isFocused }, singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge, placeholder = { Text("Search chats and tools", maxLines = 1) },
+            shape = MaterialTheme.shapes.extraLarge, placeholder = { Text("Search chats and bots", maxLines = 1) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
                 Row {

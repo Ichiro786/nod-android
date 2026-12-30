@@ -1,4 +1,17 @@
-# PR #20 · Android 0.18.0 (25)
+# PR #20 · Android 0.18.1 (26)
+
+Fixes from the review of `d8a23d3`.
+
+- **Voice sends:** the avatar swipe stays locked while a clip records, uploads or transcribes, not just while the meter runs. The check repeats at release, so a send started mid-gesture is safe too.
+- **Slow links:** chat, message and task snapshots no longer have a 12 s total limit. They fail after 12 s without any data, with the same 6 s connect limit and recovery.
+- **App logos:** Jira, Asana, Trello, Zoom, ClickUp, Supabase and GitHub marks ship offline. Other provider SVGs can use linear gradients, inline fill styles, basic transforms and short hex colors. Art that can't be drawn is cached as a miss and tried again when that expires. Mostly dark logos get a light plate on dark themes.
+- **Motion and feedback:** a reordered bot springs from where it was dropped into its slot. The swipe haptic fires on crossing the commit point, once per gesture.
+- **Sidebar and profile:** the search hint names only what it searches. Closing the profile sheet or leaving Settings no longer cancels a photo or name save.
+- **Animation deletion check from `d8a23d3`:** no motion removed. The reorder settle is new, and the swipe keeps its existing springs.
+
+Regressions: `BotSwitchShots`, `SnapshotTimeoutTest`, `ProviderLogosTest`, `LibraryIconTest`, `ProfileShots` and `HomeShots`. Haptic feel, real microphones and slow mobile links still need a phone.
+
+## Previous build · Android 0.18.0 (25)
 
 ### Launch and motion
 
