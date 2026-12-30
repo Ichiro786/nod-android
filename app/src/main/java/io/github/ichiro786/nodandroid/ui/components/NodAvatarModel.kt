@@ -49,6 +49,8 @@ internal fun shortestAngleDelta(from: Float, target: Float): Float {
 }
 
 internal fun NodState.dotRadius(wave: Float): Float = when (this) {
+    // Needs-you: the ball sits in the middle of the ring and beats there. No sideways offset.
+    NeedsYou -> 0f
     Thinking -> 136f
     Working -> 158f
     Asleep -> hypot((287f + 6f * wave) - NodHub.x, 322f - NodHub.y)
@@ -214,7 +216,7 @@ internal fun blendPoseScalar(weights: FloatArray, valueOf: (NodState) -> Float):
 internal fun blendDotSize(weights: FloatArray, pulse: Float, wave: Float, beat: Float): Float =
     blendPoseScalar(weights) { state ->
         when (state) {
-            NeedsYou -> 58f + pulse * 9f
+            NeedsYou -> 44f + pulse * 18f
             Listening -> 55f + 7f * wave
             Working -> 47f
             Idle -> 55f + 4f * beat
@@ -224,13 +226,12 @@ internal fun blendDotSize(weights: FloatArray, pulse: Float, wave: Float, beat: 
 
 /** The mark rests off-centre to make room for its dot. While the dot circles, the ring moves to the middle. */
 internal fun blendCentring(weights: FloatArray): Float =
-    blendPoseScalar(weights) { if (it == Thinking || it == Working) 1f else 0f }
+    blendPoseScalar(weights) { if (it == Thinking || it == Working || it == NeedsYou) 1f else 0f }
 
 /** Smoothly interpolates vertical bob/bounce offset for the active blend of poses. */
 internal fun blendRise(weights: FloatArray, t: Float, pulse: Float): Float =
     blendPoseScalar(weights) { state ->
         when (state) {
-            NeedsYou -> 24f * pulse * pulse
             Asleep -> 9f * sin(t * NodTau / 5f)
             else -> 0f
         }
@@ -251,3 +252,16 @@ internal class VoicePose {
 }
 
 internal val LocalVoicePose = staticCompositionLocalOf<VoicePose> { error("No voice owner") }
+
+/**
+ * A heartbeat: two quick thumps, then rest, on a 1.6s cycle. Returns 0..1, peaking on each thump.
+ * Drives the needs-you centre ball so it beats in place instead of bouncing around.
+ */
+internal fun heartbeat(t: Float): Float {
+    val phase = (t % 1.6f) / 1.6f
+    fun thump(at: Float, width: Float): Float {
+        val d = (phase - at) / width
+        return exp(-d * d)
+    }
+    return maxOf(thump(.10f, .055f), .72f * thump(.30f, .065f)).coerceIn(0f, 1f)
+}

@@ -78,9 +78,9 @@ class NodLogoTest {
             this[NodState.Idle.ordinal] = 0.5f
             this[NodState.NeedsYou.ordinal] = 0.5f
         }
-        assertEquals(61f, blendDotSize(needsMid, pulse = 1f, wave = 0f, beat = 0f), 0.001f)
-        assertEquals(12f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
-        assertEquals(3f, blendRise(needsMid, t = 0f, pulse = .5f), 0.001f)
+        assertEquals(58.5f, blendDotSize(needsMid, pulse = 1f, wave = 0f, beat = 0f), 0.001f)
+        // Needs-you never bounces: the ring stays put and the ball beats in the centre.
+        assertEquals(0f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
 
         // Zero weights fall back cleanly to target pose without NaN.
         val zero = FloatArray(NodState.entries.size)
@@ -103,6 +103,24 @@ class NodLogoTest {
                 assertTrue("rise not finite for $from -> $to", blendRise(weights, 1.25f, 0.5f).isFinite())
             }
         }
+    }
+
+    @Test fun needsYouBallBeatsInTheCentreOfAStaticRing() {
+        val pure = FloatArray(NodState.entries.size).apply { this[NodState.NeedsYou.ordinal] = 1f }
+        // Centred ring, ball exactly on the hub: no sideways offset in the settled pose.
+        assertEquals(1f, blendCentring(pure), 0.001f)
+        val ball = blendDotPosition(pure, NodState.NeedsYou, wave = 0f)
+        assertEquals(NodHub.x, ball.x, 0.001f)
+        assertEquals(NodHub.y, ball.y, 0.001f)
+        assertEquals(0f, blendRise(pure, t = 0.16f, pulse = 1f), 0.001f)
+        // Heartbeat: two thumps then rest, always within 0..1, and the ball grows on a thump.
+        val samples = (0..160).map { heartbeat(it / 100f) }
+        assertTrue(samples.all { it in 0f..1f })
+        assertTrue(heartbeat(0.16f) > .9f)
+        assertTrue(heartbeat(0.48f) > .6f)
+        assertTrue(heartbeat(1.2f) < .05f)
+        assertTrue(blendDotSize(pure, pulse = heartbeat(0.16f), wave = 0f, beat = 0f) >
+            blendDotSize(pure, pulse = heartbeat(1.2f), wave = 0f, beat = 0f) + 10f)
     }
 
     private val frame = 1f / 60f

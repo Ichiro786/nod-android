@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.*
@@ -146,7 +147,7 @@ internal fun NodAvatar(
         val t = if (motion) seconds.floatValue else 0f
         val beat = if (motion) accent.value else 0f
         val wave = sin(t * NodTau / 2.4f)
-        val pulse = (1f - cos(t * NodTau / 1.6f)) / 2
+        val pulse = if (motion) heartbeat(t) else .35f
         val ring = animatedRing?.value ?: targetRing
         val alpha = blendPoseScalar(fadeBuffer) { it.poseAlpha() }.coerceIn(0f, 1f)
         val stance = blendPoseScalar(weightBuffer) { it.poseScale() }
@@ -165,7 +166,8 @@ internal fun NodAvatar(
             translate(-200f, -200f)
         }) {
             val needsYou = fadeBuffer[NeedsYou.ordinal]
-            drawCircle(ring, 133f + 4f * needsYou * pulse, NodHub, alpha, style = Band)
+            // The ring itself never moves or breathes; only the centre ball beats.
+            drawCircle(ring, 133f, NodHub, alpha, style = Band)
 
             val thinking = fadeBuffer[Thinking.ordinal]
             if (thinking > .005f) {
@@ -228,14 +230,15 @@ internal fun NodAvatar(
             }
 
             if (needsYou > .005f) {
+                // Rings leave the beating centre ball and fade before they touch the white ring.
                 for (i in 0..1) {
                     val phase = (t / 1.6f + i * .5f) % 1f
-                    drawCircle(pink, radius + 56f * phase, dot,
-                        .45f * (1f - phase) * needsYou * alpha, style = Orbit)
+                    drawCircle(lerp(pink, scheme.error, needsYou), 58f + 40f * phase, NodHub,
+                        .5f * (1f - phase) * needsYou * alpha, style = Orbit)
                 }
             }
 
-            drawCircle(pink, radius, dot, alpha)
+            drawCircle(lerp(pink, scheme.error, needsYou), radius, dot, alpha)
         }
     }
 }

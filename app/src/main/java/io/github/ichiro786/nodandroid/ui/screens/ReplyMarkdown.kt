@@ -125,17 +125,20 @@ private val inlineLink = Regex("""(?<!!)\[([^\]\n]{1,160})]\(\s*(<[^>\s]+>|[^\s(
 private val referenceDefinition = Regex("""(?m)^ {0,3}\[([^\]\n]{1,80})]:\s*(<[^>\s]+>|\S+)""")
 private val referenceLink = Regex("""(?<!!)\[([^\]\n]{1,160})]\[([^\]\n]{0,80})]""")
 private val autolink = Regex("""<((?:https?|mailto|tel):[^>\s]+)>""", RegexOption.IGNORE_CASE)
+private val imageMarkdown = Regex("""!\[[^\]\n]*]\([^)\n]*\)""")
 private val bareLink = Regex("""(?<![\w/@.-])((?:https?://|www\.)[^\s<>"'\[\]]+)""", RegexOption.IGNORE_CASE)
 
 /** Only destinations a chat link may open: web, mail, phone, or a path on Nod's own host. */
 internal fun openableChatUrl(raw: String): String? {
-    val url = raw.trim().trim('<', '>').trimEnd('.', ',', ';', ':', '!', '?')
+    var url = raw.trim().trim('<', '>').trimEnd('.', ',', ';', ':', '!', '?')
+    // A bare address in prose often carries the sentence's closing bracket; a balanced one is part of it.
+    while (url.endsWith(")") && url.count { it == ')' } > url.count { it == '(' }) url = url.dropLast(1)
     if (url.isEmpty() || url.any { it.isWhitespace() || it.code < 0x20 }) return null
-    if (url.startsWith("/") && !url.startsWith("//")) return url
-    // A host-relative path without its leading slash, as the host sometimes writes it.
-    if (':' !in url && ('/' in url || '?' in url) && url.first().isLetterOrDigit()) return "/$url"
     if (url.startsWith("//")) return "https:$url"
     if (url.startsWith("www.", ignoreCase = true)) return "https://$url"
+    if (url.startsWith("/")) return url
+    // A host-relative path without its leading slash, as the host sometimes writes it.
+    if (':' !in url && ('/' in url || '?' in url) && url.first().isLetterOrDigit()) return "/$url"
     val scheme = url.substringBefore(':', "").lowercase()
     if (scheme !in setOf("http", "https", "mailto", "tel")) return null
     if (scheme in setOf("http", "https")) {
@@ -150,7 +153,7 @@ internal fun openableChatUrl(raw: String): String? {
  * Code is not prose, so links inside fences or inline code are left alone. One entry per destination.
  */
 internal fun chatLinks(text: String): List<ChatLink> {
-    val prose = inlineCodeSpan.replace(fencedCodeBlock.replace(text, " "), " ")
+    val prose = imageMarkdown.replace(inlineCodeSpan.replace(fencedCodeBlock.replace(text, " "), " "), " ")
     val found = linkedMapOf<String, ChatLink>()
     fun add(label: String, raw: String) {
         val url = openableChatUrl(raw) ?: return
