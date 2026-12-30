@@ -17,6 +17,17 @@ internal enum class Extension(val key: String, val title: String) {
 
 internal fun JsonObject.offers(feature: Extension) = (get("androidCapabilities") as? JsonArray)?.contains(JsonPrimitive(feature.key)) == true
 internal fun Home.offers(feature: Extension) = online && wireUuid.matches(thread) && context.configuration.offers(feature)
+
+/** Owner authentication is distinct from Google app connections. No supported Android exchange yet. */
+internal enum class GoogleOwnerAccess { Offline, NotOffered, RequiresClientUpdate }
+
+internal fun Home.googleOwnerAccess(): GoogleOwnerAccess {
+    if (!online) return GoogleOwnerAccess.Offline
+    val capabilities = context.configuration["androidCapabilities"] as? JsonArray
+    return if (capabilities?.contains(JsonPrimitive("owner-google-oauth-v1")) == true)
+        GoogleOwnerAccess.RequiresClientUpdate else GoogleOwnerAccess.NotOffered
+}
+
 internal enum class RevisionAction(val title: String) { Edit("Edit"), Delete("Delete"), Regenerate("Regenerate") }
 internal fun Home.canRevise(message: Message, action: RevisionAction): Boolean {
     if (!offers(Extension.Messages) || message.botId != botId || message.id in hidden || message.id in submitting ||

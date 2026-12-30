@@ -31,6 +31,18 @@ class HostExtensionsTest {
     private val client = HostExtensions(api) { home }
     private fun enable() { home = home.copy(context = ConversationInfo(configuration = offered)) }
 
+    @Test fun ownerLoginNeverProbesOrConfusesGoogleAppsWithNodLogin() {
+        fun withCapability(key: String) = home.copy(context = ConversationInfo(configuration = buildJsonObject {
+            putJsonArray("androidCapabilities") { add(key) }
+        }))
+        assertEquals(GoogleOwnerAccess.NotOffered, home.googleOwnerAccess())
+        assertEquals(GoogleOwnerAccess.NotOffered, withCapability("gmail").googleOwnerAccess())
+        val future = withCapability("owner-google-oauth-v1")
+        assertEquals(GoogleOwnerAccess.RequiresClientUpdate, future.googleOwnerAccess())
+        assertEquals(GoogleOwnerAccess.Offline, future.copy(connection = Connection.Offline).googleOwnerAccess())
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun absentMalformedAndWithdrawnCapabilitiesNeverProbe() = runBlocking {
         for (config in listOf(JsonObject(emptyMap()), buildJsonObject { put("androidCapabilities", true) })) {
             home = home.copy(context = ConversationInfo(configuration = config))

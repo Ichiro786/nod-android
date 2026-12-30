@@ -127,7 +127,7 @@ internal fun SettingsScreen(
     val profile = rememberLocalProfile(home.origin)
     var showProfile by rememberSaveable(home.origin) { mutableStateOf(false) }
     var renameMachine by rememberSaveable(home.origin) { mutableStateOf(false) }
-    if (showProfile) ProfileSheet(home.origin, profile, owner) { showProfile = false }
+    if (showProfile) ProfileSheet(home, profile, owner) { showProfile = false }
     if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true) { renameMachine = false }
 
     LazyColumn(

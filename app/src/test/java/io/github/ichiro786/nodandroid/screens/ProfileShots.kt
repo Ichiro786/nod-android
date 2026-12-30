@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.screens
 
 import androidx.compose.ui.test.*
 import io.github.ichiro786.nodandroid.data.ProfilePreferences
+import io.github.ichiro786.nodandroid.data.cameraTarget
 import io.github.ichiro786.nodandroid.data.profileScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -9,6 +10,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ProfileShots : ScreenRig() {
+    @Test fun photoImportKeepsOnlyABoundedSquareOnThisMachine() = runBlocking {
+        val context = rule.activity
+        val uri = cameraTarget(context, video = false)
+        val source = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.BLUE)
+        checkNotNull(context.contentResolver.openOutputStream(uri)).use {
+            check(source.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        val machine = "https://photo.example:443"
+        val local = ProfilePreferences(context, machine)
+        local.changePhoto(uri)
+        val bytes = checkNotNull(ProfilePreferences(context, machine).records.first().photo)
+        val stored = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assertEquals(320, stored.width)
+        assertEquals(320, stored.height)
+        assertEquals(null, ProfilePreferences(context, "https://other.example:443").records.first().photo)
+        local.changePhoto(null)
+        assertEquals(null, local.records.first().photo)
+    }
+
     @Test fun localProfileAndMachine() {
         launch(dark = true)
         val key = requireNotNull(profileScope(repository.home.value.origin))

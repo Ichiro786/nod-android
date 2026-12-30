@@ -57,7 +57,8 @@ private fun profileStore(origin: String?): ProfilePreferences? {
 }
 
 @Composable
-internal fun ProfileSheet(origin: String?, profile: LocalProfile, owner: String?, close: () -> Unit) {
+internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, close: () -> Unit) {
+    val origin = home.origin
     val store = profileStore(origin)
     val scope = rememberCoroutineScope()
     var editingMachine by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -91,6 +92,8 @@ internal fun ProfileSheet(origin: String?, profile: LocalProfile, owner: String?
                         picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                     } catch (_: ActivityNotFoundException) {
                         error = "No photo picker is available on this phone."
+                    } catch (_: SecurityException) {
+                        error = "This phone blocked access to the photo picker."
                     }
                 }) { Text(if (saving) "Saving…" else if (profile.photo == null) "Add photo" else "Change photo") }
                 if (profile.photo != null) TextButton(enabled = !saving, onClick = { changePhoto(null) }) { Text("Remove") }
@@ -113,7 +116,11 @@ internal fun ProfileSheet(origin: String?, profile: LocalProfile, owner: String?
                     Icon(Icons.Outlined.Lock, null, tint = colors.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
-                        Text("Unavailable for this connection. Nod uses your machine’s pairing key instead.",
+                        Text(when (home.googleOwnerAccess()) {
+                            GoogleOwnerAccess.Offline -> "Reconnect to check sign-in options. You can still edit your local profile."
+                            GoogleOwnerAccess.NotOffered -> "This machine uses a Nod pairing key and doesn’t offer Google sign-in."
+                            GoogleOwnerAccess.RequiresClientUpdate -> "This version of Nod for Android can’t use the sign-in method this machine offers."
+                        },
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                 }
