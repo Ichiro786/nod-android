@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatLifecycleTest {
+    @Test fun savedRequestRetryKeepsTheHostKeyAndCannotFabricateANewTurn() {
+        val original = Message("same", "user", "hello")
+        val home = Home(connection = Connection.Connected, messages = listOf(original))
+        val target = checkNotNull(home.retryTarget(original))
+        assertEquals("\"same\"", home.payload(target.text, target.id, null)["clientMessageId"].toString())
+        val pending = home.copy(outgoing = listOf(target), submitting = setOf(target.id))
+        assertTrue(pending.retryInFlight(target.id))
+        assertNull(pending.retryTarget(original))
+        assertNull(home.retryTarget(original.copy(id = "other")))
+        for (error in listOf(null, "offline")) {
+            val settled = pending.finishReplay(target.id, error)
+            assertEquals(listOf(original), settled.messages)
+            assertTrue(settled.outgoing.isEmpty())
+            assertFalse(settled.replying)
+            assertNotNull(settled.failures[target.id])
+        }
+    }
+
     @Test fun backgroundLinkOnlyFollowsLiveOwnerReplies() {
         val chat = Home(connection = Connection.Connected)
         assertFalse(chat.syncReply)

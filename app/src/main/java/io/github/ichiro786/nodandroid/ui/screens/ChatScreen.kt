@@ -11,7 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithCache
+import io.github.ichiro786.nodandroid.ui.dockShade
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -278,12 +278,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0), bottomBar = {
         // Fade scrolling text before it reaches the floating controls, including the gaps beside the pill.
         // Draw outside the measured dock instead of adding height or another live blur.
-        Column(Modifier.fillMaxWidth().drawWithCache {
-            val edge = 24.dp.toPx()
-            val gradient = Brush.verticalGradient(listOf(colors.surface.copy(alpha = 0f), colors.surface.copy(alpha = .96f)),
-                startY = -edge, endY = 8.dp.toPx())
-            onDrawBehind { drawRect(gradient, Offset(0f, -edge), Size(size.width, size.height + edge)) }
-        }.bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().dockShade(colors.surface).bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
             speaking?.let { target ->
                 val current = entries.firstOrNull { it.key == target.key }
                 val message = current?.message
@@ -550,12 +545,16 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     }
                                 }
                                 if (message.id in home.failedSends) {
-                                    Text(home.failures[message.id].orEmpty(), color = colors.error)
-                                    FilledTonalButton({ resend(message) }, enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
+                                    Text(home.failures[message.id].orEmpty(), Modifier.align(Alignment.End), color = colors.error, style = MaterialTheme.typography.bodySmall)
+                                    FilledTonalButton({ resend(message) }, Modifier.align(Alignment.End), enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.held) {
                                     Text(if (message.afterTurn) "Queued after reply" else "Waiting for your computer", Modifier.align(Alignment.End).padding(top = 2.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
+                                } else if (!home.replying && message.id == home.messages.lastOrNull { it.role == "user" }?.id && home.phase != RunPhase.Done) {
+                                    home.failures[message.id]?.let {
+                                        Text(it, Modifier.align(Alignment.End), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                             ChatRow.Reply -> {

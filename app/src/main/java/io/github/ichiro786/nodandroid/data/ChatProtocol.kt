@@ -112,3 +112,17 @@ internal fun Home.sendResult(id: String, failure: String?): Home {
     return copy(outgoing = outgoing - pending, messages = if (visible) messages + pending else messages,
         failedSends = failedSends - id, failures = failures - id)
 }
+
+/** A saved row can be in the outbox again. An old snapshot is not an ACK of that retry. */
+internal fun Home.retryInFlight(id: String) = id in submitting && messages.any { it.id == id }
+
+internal fun Home.retryTarget(message: Message) = messages.singleOrNull {
+    online && it.id == message.id && it.botId == botId && it.role == "user" && it.id !in hidden &&
+        it.id !in submitting && it.text == message.text && it.attachments == message.attachments
+}
+
+// A successful idempotent POST may just acknowledge the old message. Only host activity proves a rerun.
+internal fun Home.finishReplay(id: String, reason: String?): Home = copy(
+    outgoing = outgoing.filterNot { it.id == id }, submitting = submitting - id,
+    failures = failures + (id to (reason ?: "Retry requested. Your computer may skip a message it already received.")),
+)

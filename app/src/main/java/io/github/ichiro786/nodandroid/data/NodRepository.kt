@@ -715,9 +715,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
     }
 
-    /** Sends [message]'s words and files as a new message. */
+    /** Preserve the host idempotency key, including on model switches. Never invent a new request. */
     fun sendAgain(message: Message): Boolean =
-        send(message.displayText ?: message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+        data.retryTarget(message) != null && send(message.displayText ?: message.text, message.replyToMessageId, retryId = message.id, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
 
     private suspend fun loadList(name: String, block: suspend () -> Unit) {
         try {
@@ -766,7 +766,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             latestTurn = latestTurn, accepted = if (same) old.accepted - known - ids else emptySet(),
             stopped = same && old.stopped && running.isEmpty(),
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
-            hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = old.outgoing.filter { it.id !in ids && (same || it.id in old.held) }, held = old.held - ids,
+            hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = old.outgoing.filter { (it.id !in ids || old.retryInFlight(it.id)) && (same || it.id in old.held) }, held = old.held - ids,
             failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
             inactiveTurns = completed,
             handoffs = turns.filter { it.status == "waiting" }.mapNotNull { turn ->
@@ -1025,7 +1025,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&
-            send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+            sendAgain(message)
 
     fun approve(id: String, approved: Boolean) {
         val message = actionable(id)?.takeIf { it.answerChoices == null } ?: return
@@ -1105,7 +1105,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             val failure = stopOnHost(client, botId)
             if (data.botId != botId) return@launch
             data = data.settleStop(failure)
-            if (failure == null) send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+            if (failure == null) sendAgain(message)
         }
     }
 
@@ -1122,11 +1122,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val botId = data.botId
         val origin = data
         val outgoing = origin.outgoing.find { it.id == id }
+        val replay = outgoing != null && origin.messages.any { it.id == id }
         if (id in data.submitting || body.toString().contains(client.pair.token)) return
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             fun finishSend(reason: String?) {
-                fun updated(home: Home) = home.sendResult(id, reason).copy(submitting = home.submitting - id,
+                fun updated(home: Home) = if (replay) home.finishReplay(id, reason) else home.sendResult(id, reason).copy(submitting = home.submitting - id,
                     accepted = if (reason == null && outgoing?.text?.clearsChat() == false) home.accepted + id else home.accepted)
                 if (data.botId == botId) data = updated(data)
                 else chats[botId]?.let { chats[botId] = updated(it) }
