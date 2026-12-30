@@ -50,6 +50,10 @@ import io.github.ichiro786.nodandroid.data.NodState
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
 import io.github.ichiro786.nodandroid.ui.components.DrawerPlace
+import io.github.ichiro786.nodandroid.ui.components.botCycle
+import io.github.ichiro786.nodandroid.ui.components.liveStatus
+import io.github.ichiro786.nodandroid.ui.components.nextChat
+import io.github.ichiro786.nodandroid.ui.components.rememberLocalProfile
 import io.github.ichiro786.nodandroid.ui.components.FloatingHeader
 import io.github.ichiro786.nodandroid.ui.components.HeaderScrollBlur
 import io.github.ichiro786.nodandroid.ui.components.FloatingPillNav
@@ -184,6 +188,9 @@ internal fun NodApp(
         scope.launch { drawer.open() }
     }
     val memory by repository.drawer.collectAsStateWithLifecycle()
+    val profile = rememberLocalProfile(home.origin)
+    val cycle = remember(home.bots, home.botId, home.liveStatus(), memory.botOrder) { botCycle(home, memory.botOrder) }
+    val drafts = remember(models) { mutableMapOf<Pair<String?, String>, androidx.compose.ui.text.input.TextFieldValue>() }
     val reads = remember(work) { mutableMapOf<String, WorkRead<*>>() }
     var taskSegment by remember(work) { mutableStateOf<TaskSegment?>(null) }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
@@ -270,6 +277,9 @@ internal fun NodApp(
     val popout = rememberPopoutState()
     val picker = remember { PickerState() }
     val voice = remember { VoicePose() }
+    val tray = repository.uploads
+    val hasAttachments by remember(tray) { tray.files.map { it.isNotEmpty() } }
+        .collectAsStateWithLifecycle(tray.files.value.isNotEmpty())
     CompositionLocalProvider(LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads,
         io.github.ichiro786.nodandroid.ui.components.LocalAgentSheet provides agent) {
     Box(Modifier.fillMaxSize()) {
@@ -286,7 +296,7 @@ internal fun NodApp(
                     searchTerm = it
                     chatPanel = "Search chat"
                 },
-                onTab = ::switchTab,
+                cycle = cycle, machine = profile.machine, onReorder = repository::reorderBots,
                 onPlace = {
                     when (it) {
                         DrawerPlace.Apps -> openApps()
@@ -349,7 +359,7 @@ internal fun NodApp(
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
                                 { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } },
-                                showMessageInfo = appearance.showMessageInfo,
+                                drafts = drafts, showMessageInfo = appearance.showMessageInfo,
                                 openPage = { page ->
                                     when (page) {
                                         "/" -> switchTab(NodTab.Chat)
@@ -506,7 +516,17 @@ internal fun NodApp(
                     Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, null, ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice || inPrepared) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
-                        scrollBlur = headerScrollBlur, agent = agent)
+                        profile = profile, scrollBlur = headerScrollBlur, agent = agent,
+                        next = cycle.nextChat()?.takeIf {
+                            selected == NodTab.Chat && !hasAttachments && voice.recording == null && !agent.visible
+                        },
+                        switchChat = { id ->
+                            // A lift must never discard a recording or the upload tray.
+                            if (repository.uploads.files.value.isEmpty() && voice.recording == null) {
+                                focus.clearFocus()
+                                repository.selectChat(id)
+                            }
+                        })
                 }
             }
             if (feedback) FeedbackSheet(currentCompanion, repository.remote) { feedback = false }

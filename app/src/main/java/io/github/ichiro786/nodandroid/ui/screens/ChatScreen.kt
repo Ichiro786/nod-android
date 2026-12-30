@@ -69,6 +69,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {}, showMessageInfo: Boolean = false,
     openPrepared: (String) -> Unit = {},
     openPage: (String) -> Unit = {},
+    drafts: MutableMap<Pair<String?, String>, TextFieldValue>? = null,
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -80,7 +81,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         { openedFile = arrayListOf(it.id, it.name, it.mimeType.orEmpty()) }
     }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    // A quick switch should neither lose a draft nor put it in another bot's composer.
+    val draftKey = home.botId to home.thread
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(drafts?.get(draftKey) ?: TextFieldValue()) }
+    androidx.compose.runtime.DisposableEffect(drafts, draftKey) {
+        onDispose {
+            if (draft.text.isEmpty()) drafts?.remove(draftKey) else drafts?.set(draftKey, draft)
+        }
+    }
     LaunchedEffect(requestedFile) {
         if (requestedFile != null) {
             repository.uploads.add(requestedFile)

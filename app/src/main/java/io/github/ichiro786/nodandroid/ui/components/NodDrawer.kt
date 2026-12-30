@@ -60,7 +60,7 @@ internal fun NodDrawer(
     drawer: DrawerState, haze: HazeState, home: Home, memory: DrawerMemory, selected: NodTab?, safeInput: (String) -> Boolean,
     onVisit: (String?) -> Unit, onPin: (String?) -> Unit,
     onChat: (String?) -> Unit, onManage: () -> Unit, onSearch: (String) -> Unit,
-    onTab: (NodTab) -> Unit, onPlace: (DrawerPlace) -> Unit,
+    cycle: List<DrawerChat>, machine: String, onReorder: (List<String>) -> Unit, onPlace: (DrawerPlace) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -73,6 +73,7 @@ internal fun NodDrawer(
     var filtersOpen by remember { mutableStateOf(false) }
     val pinnedRail = rememberLazyListState()
     val botsRail = rememberLazyListState()
+    var ordering by rememberSaveable(home.origin) { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     fun pin(id: String?) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -85,6 +86,7 @@ internal fun NodDrawer(
         if (drawer.isClosed) {
             if (searchFocused) focus.clearFocus()
             query = ""
+            ordering = false
             expanded = false
             filter = DrawerFilter.All
             filtersOpen = false
@@ -113,14 +115,15 @@ internal fun NodDrawer(
     val all = remember(directory, term) { directory.matching(term) }
     val chats = all.filter { filter.matches(it, memory.pinned) }
     val filtered = filter != DrawerFilter.All
-    val tabs = NodTab.entries.filter { !filtered && it != NodTab.Chat && it.title.contains(term, true) }
     val searching = term.isNotEmpty()
     val places = DrawerPlace.entries.filter { !filtered && (searching || it != DrawerPlace.Settings) && it.title.contains(term, true) }
     val results = searching || filtered
     val pinned = if (results) emptyList() else pinnedChats(chats, memory.pinned)
-    val others = if (results) chats else chats - pinned.toSet()
+    val others = if (results) chats else chats.filter {
+        (it.id == null || it.id in memory.recent) && it.id.orEmpty() !in memory.pinned
+    }
     val visible = if (results || expanded) others else others.take(4)
-    val bots = if (results) emptyList() else chats.filter { it.id != null }
+    val bots = if (results) emptyList() else cycle.drop(1)
     // The sheet is glass over the app, like the header and the pill it slides across.
     val shape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
     ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(.9f).widthIn(max = 360.dp).frosted(haze, shape, sheet = true),
@@ -139,6 +142,11 @@ internal fun NodDrawer(
                 }, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
             IconButton({ close() }) { Icon(Icons.Default.Close, "Close sidebar") }
+        }
+        if (ordering && bots.isNotEmpty()) {
+            BackHandler(drawer.isOpen) { ordering = false }
+            BotOrderPane(bots, onReorder, { id -> close { onChat(id) } }, { close(onManage) }) { ordering = false }
+            return@ModalDrawerSheet
         }
         TextField(query, { if (it.length <= 200 && safeInput(it)) query = it },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).onFocusChanged { searchFocused = it.isFocused }, singleLine = true,
@@ -200,26 +208,43 @@ internal fun NodDrawer(
                 }
             }
             if (bots.isNotEmpty()) {
-                item(key = "bots") { DrawerTitle("Bots · ${bots.size}") { TextButton({ close(onManage) }) { Text("Manage") } } }
+                item(key = "bots") {
+                    DrawerTitle("Bots · ${bots.size}") {
+                        TextButton({ ordering = true }) { Text("View all") }
+                    }
+                }
                 item(key = "botRail") {
-                    LazyRow(state = botsRail, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(bots.take(8), key = { it.id.orEmpty() }) { chat ->
+                    LazyRow(state = botsRail, flingBehavior = rememberSnapFlingBehavior(botsRail),
+                        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(bots, key = { it.id.orEmpty() }) { chat ->
                             val open = { close { onChat(chat.id) } }
-                            val peek = drawerPeek("bot", chat, chat.id.orEmpty() in memory.pinned, { pin(chat.id) }, open)
-                            Column(Modifier.width(84.dp).clip(MaterialTheme.shapes.large).then(peek)
-                                .semantics(mergeDescendants = true) { if (chat.status != ChatStatus.Idle) stateDescription = chat.summary }
-                                .padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                BotAvatar(chat.id, chat.initial, 60.dp, chat.status)
-                                Text(chat.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge,
+                            val isPinned = chat.id in memory.pinned
+                            val peek = drawerPeek("bot", chat, isPinned, { pin(chat.id) }, open)
+                            val active = selected == NodTab.Chat && chat.active
+                            Column(Modifier.animateItem().width(128.dp).clip(MaterialTheme.shapes.extraLarge)
+                                .background(if (active) colors.secondaryContainer else colors.surfaceContainerHigh)
+                                .then(peek).semantics { this.selected = active }
+                                .padding(start = 12.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    BotAvatar(chat.id, chat.initial, 52.dp, chat.status)
+                                    if (!isPinned) IconButton({ pin(chat.id) }) {
+                                        Icon(NodIcons.Pin, "Pin ${chat.name}", Modifier.size(20.dp), tint = colors.outline)
+                                    }
+                                }
+                                Text(chat.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(chat.summary.ifBlank { "Bot" }, style = MaterialTheme.typography.bodySmall,
+                                    color = if (chat.status == ChatStatus.NeedsYou) colors.primary else colors.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (bots.size > 8) item { TextButton({ close(onManage) }, Modifier.height(96.dp)) { Text("View all") } }
+                        item(key = "manage") { TextButton({ close(onManage) }, Modifier.height(120.dp)) { Text("Manage bots") } }
                     }
                 }
             }
             if (visible.isNotEmpty() || (!results && bots.isEmpty())) item(key = "chatsTitle") {
-                DrawerTitle(if (results) "Chats" else "Recent chats") {
+                DrawerTitle(if (results) "Chats" else if (bots.isEmpty() && visible.isEmpty()) "Bots" else "Recent chats") {
                     if (!results && bots.isEmpty()) TextButton({ close(onManage) }) { Text("New bot") }
                 }
             }
@@ -236,21 +261,26 @@ internal fun NodDrawer(
                     Text(if (expanded) "Show fewer" else "View all chats (${others.size})")
                 }
             }
-            if (tabs.isNotEmpty() || places.isNotEmpty()) item(key = "placesTitle") { DrawerTitle("Go to") }
-            if (tabs.isNotEmpty() || places.isNotEmpty()) item(key = "places") {
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    places.forEach { place ->
-                        Place(place.title, false, { if (place == DrawerPlace.Settings) Icon(Icons.Default.Settings, null) else PlaceIcon(place) }) {
-                            close { onPlace(place) }
+            // The bottom pill already owns Tasks, Activity and Trust. Only unique destinations live here.
+            if (places.isNotEmpty()) {
+                item(key = "placesTitle") { DrawerTitle("Workspace") }
+                item(key = "places") {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        places.forEach { place ->
+                            Surface(onClick = { close { onPlace(place) } }, modifier = Modifier.weight(1f).widthIn(min = 108.dp),
+                                shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (place == DrawerPlace.Settings) Icon(Icons.Default.Settings, null) else PlaceIcon(place)
+                                    Text(if (!searching && place == DrawerPlace.Apps) "Apps" else place.title,
+                                        style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
                         }
-                    }
-                    tabs.forEach { tab ->
-                        Place(tab.title, selected == tab, { NodTabIcon(tab, LocalContentColor.current) }) { close { onTab(tab) } }
                     }
                 }
             }
-            if (chats.isEmpty() && tabs.isEmpty() && places.isEmpty()) item {
+            if (chats.isEmpty() && places.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle, Modifier.size(52.dp), animated = false)
                     Text("No matching chats or tools", color = colors.onSurfaceVariant)
@@ -265,7 +295,7 @@ internal fun NodDrawer(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(NodIcons.Computer, null, Modifier.size(32.dp), tint = colors.primary)
                 Column(Modifier.weight(1f)) {
-                    Text(serverName(home.origin) ?: "Your server", style = MaterialTheme.typography.titleSmall,
+                    Text(machine, style = MaterialTheme.typography.titleSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(connectionMood(home.connection).replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -340,16 +370,6 @@ private fun drawerPeek(section: String, chat: DrawerChat, pinned: Boolean, pin: 
         awaitEachGesture { touch[0] = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position }
     }.combinedClickable(role = Role.Button, onClickLabel = "Open chat", onClick = open,
         onLongClickLabel = "Chat options", onLongClick = { show(touch[0]) })
-}
-
-@Composable
-private fun Place(title: String, selected: Boolean, icon: @Composable () -> Unit, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(selected, open, { Text(title) }, Modifier.heightIn(min = 48.dp), leadingIcon = { Box(Modifier.size(20.dp), Alignment.Center) { icon() } },
-        shape = MaterialTheme.shapes.medium, border = null, colors = FilterChipDefaults.filterChipColors(
-            containerColor = colors.surfaceContainerHigh, labelColor = colors.onSurface, iconColor = colors.onSurfaceVariant,
-            selectedContainerColor = colors.secondaryContainer, selectedLabelColor = colors.onSecondaryContainer,
-            selectedLeadingIconColor = colors.onSecondaryContainer))
 }
 
 @Composable

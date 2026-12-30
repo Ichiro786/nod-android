@@ -76,13 +76,33 @@ internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: 
     val mainActive = home.botId == null
     val mainStatus = if (mainActive) home.liveStatus() else ChatStatus.Idle
     val main = DrawerChat(null, "Nod", "N", summaryFor(mainStatus, "Main chat"), mainStatus, mainActive, null)
-    val chats = listOf(main) + home.bots.filter { it.id.isNotEmpty() }.distinctBy { it.id }.map { bot ->
+    val chats = listOf(main) + home.bots.filter { it.id.isNotBlank() }.distinctBy { it.id }.map { bot ->
         val active = home.botId == bot.id
         val status = maxOf(botStatus(bot.status), if (active) home.liveStatus() else ChatStatus.Idle)
         DrawerChat(bot.id, bot.name.trim().ifBlank { "Untitled bot" }, initialOf(bot.name, "•"),
             summaryFor(status, bot.job), status, active, bot)
     }
     return chats.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }.matching(query)
+}
+
+/** Always start from host order, never MRU. Removed ids vanish and newcomers follow the saved order. */
+internal fun botCycle(home: Home, order: List<String>): List<DrawerChat> {
+    val live = drawerChats(home).associateByTo(linkedMapOf()) { it.id }
+    return buildList {
+        add(checkNotNull(live.remove(null)))
+        for (id in order) live.remove(id)?.let(::add)
+        addAll(live.values)
+    }
+}
+
+internal fun List<DrawerChat>.nextChat(): DrawerChat? {
+    val current = indexOfFirst { it.active }
+    return if (size < 2 || current < 0) null else get((current + 1) % size)
+}
+
+internal fun List<String>.moved(from: Int, to: Int): List<String> {
+    if (from !in indices || to !in indices || from == to) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
 }
 
 internal fun List<DrawerChat>.matching(query: String): List<DrawerChat> {
@@ -94,7 +114,6 @@ internal fun List<DrawerChat>.matching(query: String): List<DrawerChat> {
 /** Pinned chats in the order they were pinned, skipping any that no longer exist. */
 internal fun pinnedChats(chats: List<DrawerChat>, pinned: List<String>): List<DrawerChat> =
     pinned.mapNotNull { id -> chats.find { it.id.orEmpty() == id } }
-
 
 internal enum class DrawerFilter(val label: String) {
     All("All chats"), Pinned("Pinned only"), Attention("Needs your nod"), Running("Working");

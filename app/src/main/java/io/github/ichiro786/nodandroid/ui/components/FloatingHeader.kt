@@ -102,6 +102,9 @@ internal fun FloatingHeader(
     scrollBlur: HeaderScrollBlur? = null,
     /** Opens what Nod is doing. The sheet grows out of the avatar, which steps aside while the sheet's own is on screen. */
     agent: AgentSheetState? = null,
+    profile: LocalProfile? = null,
+    next: DrawerChat? = null,
+    switchChat: (String?) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -201,8 +204,12 @@ internal fun FloatingHeader(
                     .clickable(role = Role.Button, onClickLabel = "See what Nod is doing") { agent.show() }),
                 contentAlignment = Alignment.Center,
             ) {
-                NodAvatar(state, Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f },
-                    clock = agent?.clock ?: remember { NodAvatarClock() }, meter = LocalVoicePose.current.recording)
+                Box(Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f }) {
+                    BotSwitch(next, animationsEnabled, switchChat) { movement ->
+                        NodAvatar(state, movement, clock = agent?.clock ?: remember { NodAvatarClock() },
+                            meter = LocalVoicePose.current.recording)
+                    }
+                }
             }
             Box(
                 Modifier.align(Alignment.CenterEnd).size(HeaderButton).clip(CircleShape)
@@ -210,7 +217,9 @@ internal fun FloatingHeader(
                     .semantics { contentDescription = "Open Settings" },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
+                if (profile != null && (profile.photo != null || profile.name != null)) {
+                    ProfileAvatar(profile, Modifier.size(40.dp))
+                } else Box(
                     modifier = Modifier.size(36.dp)
                         .background(colors.secondaryContainer, nodShape()),
                     contentAlignment = Alignment.Center,
