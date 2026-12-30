@@ -82,6 +82,7 @@ internal fun SettingsScreen(
     onOpenArtifacts: () -> Unit,
     onReconnect: () -> Unit,
     section: SettingsSection? = null,
+    pickProfilePhoto: ((android.net.Uri?) -> Unit) -> Boolean = { false },
 ) {
     val list = rememberLazyListState()
     // A link to a section opens Settings already scrolled there, once.
@@ -128,7 +129,7 @@ internal fun SettingsScreen(
     val edits = rememberProfileEdits(home.origin)
     var showProfile by rememberSaveable(home.origin) { mutableStateOf(false) }
     var renameMachine by rememberSaveable(home.origin) { mutableStateOf(false) }
-    if (showProfile) ProfileSheet(home, profile, owner, edits) { showProfile = false }
+    if (showProfile) ProfileSheet(home, profile, owner, edits, pickProfilePhoto) { showProfile = false }
     if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true, edits = edits) { renameMachine = false }
 
     LazyColumn(

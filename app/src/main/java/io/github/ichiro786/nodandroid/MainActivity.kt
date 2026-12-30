@@ -13,7 +13,12 @@ import io.github.ichiro786.nodandroid.data.NodApplication
 import io.github.ichiro786.nodandroid.data.isPairLinkIntent
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
+import android.net.Uri
 import androidx.activity.SystemBarStyle
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.ichiro786.nodandroid.ui.screens.launchProfilePhotoPicker
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -38,6 +43,9 @@ class MainActivity : FragmentActivity() {
     private val nod get() = (application as NodApplication).repository
 
     private var alertIntent by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
+    private var profilePhotoResult: ((Uri?) -> Unit)? = null
+    private lateinit var profilePhotoPicker: ActivityResultLauncher<PickVisualMediaRequest>
+    private lateinit var profileDocumentPicker: ActivityResultLauncher<Array<String>>
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -67,6 +75,13 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Register before STARTED: registering from the profile sheet crashes on ColorOS.
+        profilePhotoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            profilePhotoResult?.invoke(uri); profilePhotoResult = null
+        }
+        profileDocumentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            profilePhotoResult?.invoke(uri); profilePhotoResult = null
+        }
         val alerts = io.github.ichiro786.nodandroid.data.PhoneAlerts(applicationContext)
         if (alerts.enabled && alerts.allowed && getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(734) == null) alerts.enable()
         if (savedInstanceState == null && !offerPairLink(intent)) alertIntent = intent
@@ -135,6 +150,13 @@ class MainActivity : FragmentActivity() {
                     onAmoledChange = { enabled -> saveAppearance { repository.setAmoled(enabled) } },
                     onDynamicColorChange = { enabled -> saveAppearance { repository.setDynamicColor(enabled) } },
                     onShowMessageInfoChange = { enabled -> saveAppearance { repository.setShowMessageInfo(enabled) } },
+                    pickProfilePhoto = { result ->
+                        profilePhotoResult = result
+                        launchProfilePhotoPicker(
+                            primary = { profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            fallback = { profileDocumentPicker.launch(arrayOf("image/*")) },
+                        ).also { if (!it) profilePhotoResult = null }
+                    },
                 )
             }
         }
