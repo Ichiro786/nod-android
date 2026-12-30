@@ -580,7 +580,7 @@ private fun AppSignInForm(
         setupApp?.let { app ->
             val slug = app.slug ?: return@let
             AppMark(slug, app.name ?: attempt.name,
-                iconPaths = listOfNotNull(catalogIconPath(slug, app.logoUrl)), library = library)
+                iconPaths = listOfNotNull(catalogMark(slug, app.logoUrl)), library = library)
         }
         if (opened && !desktop && attempt.proposal == null && progress == SetupProgress.Waiting) FilledTonalButton({
             action.perform("Couldn’t return to desktop.") {

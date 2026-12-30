@@ -24,7 +24,7 @@ internal class LibraryIconCache<T : Any>(
 
     suspend fun load(paths: List<String>): T? {
         for (path in paths.distinct()) {
-            if (!isSafeAppIconPath(path)) continue
+            if (!isSafeAppIconPath(path) && providerLogoName(path) == null) continue
             currentCoroutineContext().ensureActive()
             val result = locks[(path.hashCode() ushr 1) % locks.size].withLock {
                 cached(path)?.let { return@withLock it.value }

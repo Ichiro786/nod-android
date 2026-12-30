@@ -35,7 +35,7 @@ internal data class NodIntegration(
     val connected get() = status == "connected" && !reconnectRequired && !disconnectPending
 
     fun iconPaths(): List<String> = listOfNotNull(
-        catalogIconPath(slug, logoUrl),
+        catalogMark(slug, logoUrl),
         connectionIconPath(connectionId),
     ).distinct()
 
@@ -68,8 +68,8 @@ internal data class IntegrationGroup(
                 (accounts.isEmpty() && service.status != "not_configured"))
 
     fun iconPaths(): List<String> = (
-        listOfNotNull(catalogIconPath(service.slug, service.logoUrl)) +
-            accounts.flatMap { listOfNotNull(catalogIconPath(it.slug, it.logoUrl)) } +
+        listOfNotNull(catalogMark(service.slug, service.logoUrl)) +
+            accounts.mapNotNull { catalogMark(it.slug, it.logoUrl) } +
             listOfNotNull(connectionIconPath(service.connectionId)) +
             accounts.mapNotNull { connectionIconPath(it.connectionId) }
         ).distinct()

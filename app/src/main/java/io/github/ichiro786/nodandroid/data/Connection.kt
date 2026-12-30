@@ -527,22 +527,11 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             if (response.code >= 500 || response.code == 408) throw IOException("Icon temporarily unavailable")
             if (response.code != 200) return@use null
             val body = response.body ?: return@use null
-            val mime = body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() } ?: return@use null
-            if (mime !in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon")) return@use null
+            val mime = body.contentType()?.takeIf { it.type == "image" && it.subtype != "svg+xml" } ?: return@use null
             val limit = 256L * 1024
             val source = body.source()
             if (source.request(limit + 1)) return@use null
-            val bytes = source.readByteArray()
-            if (bytes.isEmpty()) return@use null
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            val edge = maxOf(options.outWidth, options.outHeight)
-            if (options.outWidth <= 0 || options.outHeight <= 0 || edge > 2048) return@use null
-            options.inJustDecodeBounds = false
-            while (edge / options.inSampleSize.coerceAtLeast(1) > 256) {
-                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
-            }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            rasterLogo(source.readByteArray(), mime.subtype)
         }
     }
 

@@ -105,7 +105,10 @@ internal class LibraryRepository(
                 cachedApps = cachedApps?.filterNot { it.connectionId == id }
             }
 
-    private val icons = LibraryIconCache<Bitmap>(fetch = api::appIcon)
+    private val publicLogos by lazy { ProviderLogos() }
+    private val icons = LibraryIconCache<Bitmap> { path ->
+        if (isSafeAppIconPath(path)) api.appIcon(path) else publicLogos.fetch(path)
+    }
     fun cachedIcon(paths: List<String>) = icons.peek(paths)
     suspend fun icon(paths: List<String>) = icons.load(paths)
 
