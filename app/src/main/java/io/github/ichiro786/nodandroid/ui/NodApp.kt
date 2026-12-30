@@ -360,8 +360,9 @@ internal fun NodApp(
                                         }
                                         "/settings/voice" -> nav.navigate(NodRoute.Voice) { launchSingleTop = true }
                                         "/settings/notifications" -> nav.navigate(NodRoute.Notifications) { launchSingleTop = true }
-                                        "/settings", "/settings/privacy", "/settings/computer-use" -> {
+                                        "/settings", "/settings/privacy", "/settings/computer-use", "/settings/server" -> {
                                             targetSection = when (page) {
+                                                "/settings/server" -> SettingsSection.Server
                                                 "/settings/privacy" -> SettingsSection.Privacy
                                                 "/settings/computer-use" -> SettingsSection.ComputerUse
                                                 else -> null

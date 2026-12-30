@@ -215,12 +215,14 @@ class AnswerSafetyTest {
 
         val acted = wire.parseToJsonElement("""{
             "version":1,"title":"Brief","sources":[],"type":"schedule-run",
-            "scheduleId":"$uuid1","revision":2,"outcome":"failed","acted":true,
+            "scheduleId":"$uuid1","revision":2,"outcome":"failed","acted":true,"code":"model_offline","link":"server",
             "dueAt":"2026-12-16T08:00:00Z","startedAt":"2026-12-16T08:00:05Z",
             "skipped":[{"at":"2026-12-15T08:00:00Z","reason":"instruction"}],"timeZone":"UTC"
         }""")
         val runCard = Message("m", "assistant", presentation = acted).card()!!
         assertTrue(runCard.body!!.contains("outside Nod"))
+        assertEquals("/settings/server", runCard.links.single().url)
+        assertEquals("model_offline", runCard.fields.single { it.label == "Code" }.value)
         assertTrue(runCard.columns.single().value.contains("incomplete"))
 
         val draft = wire.parseToJsonElement("""{

@@ -93,7 +93,7 @@ private fun JsonObject.field(): CardRow? {
 
 private val appPages = setOf("/", "/tasks", "/apps", "/channels", "/usage", "/vault", "/artifacts", "/settings",
     "/settings/notifications", "/settings/models", "/settings/voice", "/settings/memory",
-    "/settings/computer-use", "/settings/privacy")
+    "/settings/computer-use", "/settings/privacy", "/settings/server")
 
 internal fun appPagePath(raw: String): String? {
     val path = raw.trim()
@@ -349,11 +349,19 @@ private fun JsonObject.readPresentation(): ChatCard? {
                     .takeIf { get("acted") == JsonPrimitive(true) }).joinToString("\n\n").ifBlank { null },
             fields = listOf("dueAt", "startedAt", "nextRunAt").mapNotNull { key ->
                 localTime(key)?.let { CardRow(fieldLabel(key), value = it) }
-            }, columns = objects("skipped").take(100).mapNotNull { skip ->
+            } + listOfNotNull(
+                text("timeZone")?.let { CardRow("Schedule time zone", value = it) },
+                text("code")?.let { CardRow("Code", value = it) },
+            ), links = listOfNotNull(when (text("link")) {
+                "server" -> CardLink("Server settings", "/settings/server")
+                "models" -> CardLink("Review models", "/settings/models")
+                "usage" -> CardLink("Review usage", "/usage")
+                else -> null
+            }) + sources, columns = objects("skipped").take(100).mapNotNull { skip ->
                 val reason = skip.text("reason") ?: return@mapNotNull null
                 val label = when (reason) {
                     "stopped" -> "Skipped while Nod was off or computer was asleep"
-                    "paused" -> "Skipped while model was paused after failed requests"
+                    "paused" -> "Paused"
                     "instruction" -> "Skipped because the saved instruction was incomplete"
                     else -> fieldLabel(reason)
                 }

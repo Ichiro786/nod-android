@@ -193,11 +193,13 @@ class ProtocolTest {
     }
 
     @Test fun interactionOnlyForPureSelections() {
+        val target = "6851639f-58da-4787-be1c-ff848b37d5a1"
         val options = Choices(listOf(Option("1", "A"), Option("2", "B")), true)
         val question = Message("m", "assistant", answerChoices = options, answerChoicesPending = true,
-            interaction = Interaction("i", "open"))
+            interaction = Interaction(target, "open"))
         val pure = options.answer(listOf("2"), "")!!
-        assertEquals("i", question.selectionTarget(pure))
+        assertEquals(target, question.selectionTarget(pure))
+        assertNull(question.copy(interaction = Interaction("i", "open")).selectionTarget(pure))
         assertNull(question.copy(interaction = null).selectionTarget(pure))
         assertNull(question.selectionTarget(options.answer(listOf("2"), "extra")!!))
         assertNull(question.selectionTarget(options.answer(emptyList(), "custom")!!))
