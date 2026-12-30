@@ -19,7 +19,7 @@ class ChatLinksTest {
 
     @Test fun bareAndReferenceLinksAreFoundOnce() {
         val text = "See https://example.com/docs, and [the guide][g].\n\n[g]: https://example.com/guide\nAgain https://example.com/docs"
-        assertEquals(listOf("https://example.com/guide", "https://example.com/docs"), chatLinks(text).map { it.url }.sorted())
+        assertEquals(listOf("https://example.com/docs", "https://example.com/guide"), chatLinks(text).map { it.url }.sorted())
     }
 
     @Test fun unsafeSchemesAndCodeNeverBecomeLinks() {
