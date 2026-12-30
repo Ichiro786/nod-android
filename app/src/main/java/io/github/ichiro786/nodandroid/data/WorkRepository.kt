@@ -42,7 +42,7 @@ internal class WorkRepository(
     suspend fun costs() = client.get<WorkUsage>("usage/work")
     suspend fun commands(id: String) = client.get<TaskCommands>("tasks/${id.pathId()}/commands")
     suspend fun renameTask(id: String, title: String) = change("tasks/${id.pathId()}", "PATCH", buildJsonObject {
-        put("title", title.trim())
+        put("title", taskRename(title))
     })
     suspend fun stopTask(id: String) = change("tasks/${id.pathId()}/stop", "POST", buildJsonObject {})
     suspend fun taskModel(id: String, model: ModelSelection?) = change("tasks/${id.pathId()}/model", "PUT", buildJsonObject {
@@ -111,6 +111,13 @@ internal class WorkRepository(
 }
 
 private fun String.pathId() = UUID.fromString(this).toString()
+
+/** The host accepts a trimmed task name of 1 to 160 characters and nothing else. */
+internal fun taskRename(raw: String): String {
+    val title = raw.trim()
+    require(title.length in 1..160)
+    return title
+}
 
 private fun ledgerQuery(path: String, cursor: LedgerCursor?) =
     query(path, "at" to cursor?.at, "id" to cursor?.id?.pathId())

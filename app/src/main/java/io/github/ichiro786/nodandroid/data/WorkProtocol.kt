@@ -9,7 +9,27 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 @Serializable internal data class TaskRecord(val task: Task, val events: List<TaskEvent> = emptyList())
-@Serializable internal data class TaskEvent(val id: String, val type: String, val summary: String, val site: String? = null, val createdAt: String)
+@Serializable internal data class TaskEvent(
+    val id: String, val type: String, val summary: String, val site: String? = null, val createdAt: String,
+    val runId: String? = null, val parentRunId: String? = null,
+)
+internal data class TaskEventRow(val event: TaskEvent, val count: Int) {
+    /** A helper's work is nested under its parent run, as on the host's task page. */
+    val helper get() = event.parentRunId != null
+}
+/** Consecutive identical tool events collapse into one row; steps and messages stay separate. */
+internal fun List<TaskEvent>.grouped(): List<TaskEventRow> {
+    val rows = ArrayList<TaskEventRow>()
+    for (event in this) {
+        val last = rows.lastOrNull()
+        val same = last != null && event.type != "message" && event.type != "step" &&
+            last.event.type == event.type && last.event.summary == event.summary &&
+            last.event.site == event.site && last.event.parentRunId == event.parentRunId
+        if (same) rows[rows.lastIndex] = TaskEventRow(last.event, last.count + 1)
+        else rows += TaskEventRow(event, 1)
+    }
+    return rows
+}
 @Serializable internal data class BrowserNow(val currentBrowser: CurrentBrowser? = null)
 @Serializable internal data class BrowserTakeoverRequest(
     val state: String = "none",
@@ -58,7 +78,18 @@ internal fun CurrentBrowser.shows(task: Task, tasks: List<Task>, request: String
 @Serializable internal data class TaskCommands(val commands: List<WorkCommand>)
 @Serializable internal data class WorkCommand(
     val id: String, val command: String, val state: String, val exitCode: Int? = null, val output: String? = null,
+    val helper: Boolean = false, val startedAt: String? = null, val finishedAt: String? = null,
 )
+/** Same wording as the host's workspace command line. */
+internal fun WorkCommand.statusLabel(): String = when (state) {
+    "running" -> "Running"
+    "interrupted" -> "Interrupted"
+    "failed" -> "Failed"
+    else -> exitCode?.let { "Exit $it" } ?: "Finished"
+}
+internal val WorkCommand.failed get() = state == "failed" || (exitCode != null && exitCode != 0)
+internal val WorkCommand.emptyOutput get() =
+    if (state == "running") "Output is saved when the command ends." else "No output was recorded."
 @Serializable internal data class WorkUsage(val tasks: Map<String, WorkCost> = emptyMap())
 @Serializable internal data class WorkCost(val agentUsd: Double = 0.0, val otherUsd: Double = 0.0) {
     val total get() = agentUsd + otherUsd

@@ -7,8 +7,22 @@ import kotlinx.serialization.json.*
     val size: Long? = null, val source: String? = null, val version: JsonObject? = null) {
     val isAudio get() = mimeType?.startsWith("audio/") == true
 }
-@Serializable internal data class Suggestions(val tasks: List<Suggestion> = emptyList(), val intro: String = "")
-@Serializable internal data class Suggestion(val title: String, val request: String? = null)
+@Serializable internal data class Suggestions(
+    val tasks: List<Suggestion> = emptyList(), val intro: String = "",
+    val apps: List<String> = emptyList(), val offer: Boolean = false, val connected: Boolean? = null,
+)
+@Serializable internal data class Suggestion(
+    val title: String, val request: String? = null, val id: String = "",
+    val source: String = "web", val kind: String? = null, val daily: Boolean = false,
+    val pitch: String? = null, val origin: String? = null,
+) {
+    /** Only the details the host's task cards show: the source when it isn't plain web research, and repeats. */
+    val detail: String get() = listOfNotNull(
+        source.takeIf { it.isNotBlank() && it != "web" },
+        "Repeats".takeIf { kind == "ongoing" },
+    ).joinToString(" · ")
+    val repeats get() = kind == "ongoing"
+}
 
 @Serializable internal data class Bot(
     val id: String = "",

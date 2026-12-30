@@ -718,11 +718,15 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         suggestions.forEachIndexed { index, suggestion ->
             val value = suggestion.request?.takeIf { it.isNotBlank() } ?: suggestion.title
-            if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
-                Text(suggestion.title)
-            } else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
-                Text(suggestion.title)
+            val detail = suggestion.detail
+            val content: @Composable RowScope.() -> Unit = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(suggestion.title)
+                    if (detail.isNotEmpty()) Caption(detail)
+                }
             }
+            if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small, content = content)
+            else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small, content = content)
         }
     }
 }

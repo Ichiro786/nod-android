@@ -321,7 +321,9 @@ internal data class Streams(
     fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
-@Serializable internal data class Delegation(val messageId: String, val name: String)
+@Serializable internal data class Delegation(
+    val messageId: String, val name: String, val resultId: String? = null, val parentId: String? = null,
+)
 @Serializable internal data class Task(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
@@ -330,8 +332,11 @@ internal data class Streams(
     val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
     val messageId: String? = null, val questionMessageId: String? = null, val finishMessageId: String? = null,
     val delegation: Delegation? = null, val browserHandoff: Boolean = false,
-    val cancelReason: String? = null,
+    val cancelReason: String? = null, val closedAt: String? = null,
+    val revision: Int? = null, val appliedRevision: Int? = null,
 ) {
+    val closed get() = status == "done" || status == "cancelled"
+
     fun visibleIn(chat: String?) = botId == chat || (chat == null && delegation != null)
 
     // src/web/pages/tasks.tsx routes only the original delegation message to main.

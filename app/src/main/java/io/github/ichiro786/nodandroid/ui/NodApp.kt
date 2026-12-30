@@ -361,7 +361,9 @@ internal fun NodApp(
                     place<NodRoute.TaskDetail>(gate) { detail ->
                         key(currentWork, home.botId) {
                             TaskDetailScreen(detail.toRoute<NodRoute.TaskDetail>().id, home, repository, currentWork,
-                                currentModels, currentModelState, padding, currentPrefill) { switchTab(NodTab.Chat) }
+                                currentModels, currentModelState, padding, currentPrefill,
+                                { switchTab(NodTab.Chat) },
+                                { botId -> repository.selectChat(botId); switchTab(NodTab.Chat) })
                         }
                     }
                     place<NodRoute.Activity>(gate) {

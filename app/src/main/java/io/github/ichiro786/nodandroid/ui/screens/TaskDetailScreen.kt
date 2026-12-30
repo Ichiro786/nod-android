@@ -29,11 +29,12 @@ import io.github.ichiro786.nodandroid.ui.components.frosted
 internal fun TaskDetailScreen(
     id: String, home: Home, repository: NodRepository, work: WorkRepository, models: ModelsRepository,
     modelState: ModelsState, padding: PaddingValues, prefill: (String) -> Unit, openChat: () -> Unit,
+    openBot: (String) -> Unit = {},
 ) {
     val record = workRead(work to id, home.refreshCount) { work.task(id) }
     val usage = workRead(work, home.refreshCount) { work.costs() }
     val full = record.value?.task
-    val task = home.tasks.firstOrNull { it.id == id }?.let { if (it.steps.isEmpty() && full != null) it.copy(steps = full.steps, stepIndex = full.stepIndex) else it } ?: full
+    val task = full ?: home.tasks.firstOrNull { it.id == id }
     var sheet by remember(id) { mutableStateOf<String?>(null) }
     var stop by remember(id) { mutableStateOf(false) }
     var title by remember(id) { mutableStateOf("") }
@@ -55,10 +56,17 @@ internal fun TaskDetailScreen(
                 if (task == null && !record.error) item { WorkLoading() }
                 if (task != null) {
                     val completed = if (task.status == "done") task.steps.size else task.stepIndex.coerceIn(0, task.steps.size)
+                    val closed = task.closed
                     item {
+                        val timing = task.closedAt?.let { at ->
+                            listOfNotNull(
+                                "${if (task.status == "cancelled") "Stopped" else "Finished"} ${moment(at)}",
+                                cancelReasonText(task.cancelReason)?.takeIf { task.result.isNotBlank() },
+                            )
+                        } ?: listOfNotNull("Started ${moment(task.createdAt)}")
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusPill(task.status)
-                            Text(listOfNotNull("Started ${moment(task.createdAt)}", task.delegation?.let { "with ${it.name}" },
+                            Text((timing + listOfNotNull(task.delegation?.let { "with ${it.name}" },
                                 "step ${(completed + 1).coerceAtMost(task.steps.size)} of ${task.steps.size}".takeIf { task.steps.isNotEmpty() && task.status != "done" }).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
@@ -125,8 +133,15 @@ internal fun TaskDetailScreen(
                             task.nextCheck?.let { Caption("Next check · ${local(it)}") }
                         }
                     }
+                    if (!closed && (task.revision ?: 0) > (task.appliedRevision ?: 0)) item { Caption("Owner update queued") }
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            task.delegation?.let { delegation ->
+                                val bot = task.botId
+                                if (bot != null) OutlinedButton({ openBot(bot) }, enabled = enabled) {
+                                    Text("Open ${delegation.name}")
+                                }
+                            }
                             if (task.status == "done") FilledTonalButton({
                                 action.perform("Couldn’t prepare schedule.") {
                                     val result = work.draft(id)
@@ -145,22 +160,28 @@ internal fun TaskDetailScreen(
                             FilledTonalButton({ sheet = "Commands" }, shapes = pressMorph()) { Text("Commands") }
                         }
                     }
-                    val events = record.value?.events.orEmpty().filter { it.type != "message" }.asReversed()
-                    if (events.isNotEmpty()) item { SectionTitle("What Nod did", events.size) }
-                    val listed = if (all) events else events.take(6)
-                    items(listed.size, key = { "${listed[it].type}:${listed[it].id}" }) { index ->
-                        val event = listed[index]
+                    val events = record.value?.events.orEmpty().filter { it.type != "message" }
+                    val rows = events.asReversed().grouped()
+                    if (rows.isNotEmpty()) item { SectionTitle("What Nod did", rows.size) }
+                    val listed = if (all) rows else rows.take(6)
+                    items(listed.size, key = { "${listed[it].event.type}:${listed[it].event.id}" }) { index ->
+                        val row = listed[index]
+                        val event = row.event
                         Surface(Modifier.fillMaxWidth().animateItem(), shape = groupShape(index, listed.size), color = if (event.type == "tool_failed") colors.errorContainer else colors.surfaceContainer) {
                             Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(event.summary)
+                                    Text(buildString {
+                                        if (row.helper) append("Helper · ")
+                                        append(event.summary)
+                                        if (row.count > 1) append(" ×${row.count}")
+                                    })
                                     event.site?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                                 }
                                 Caption(moment(event.createdAt))
                             }
                         }
                     }
-                    if (events.size > 6) item { TextButton({ all = !all }) { Text(if (all) "Show less" else "View all (${events.size})") } }
+                    if (rows.size > 6) item { TextButton({ all = !all }) { Text(if (all) "Show less" else "View all (${rows.size})") } }
                 }
             }
         }
@@ -222,6 +243,7 @@ internal fun TaskDetailScreen(
             if (task == null) Text("This task is no longer available.") else {
                 val commands = workRead(work to id, home.refreshCount) { work.commands(id) }
                 WorkError("Couldn’t load workspace commands.".takeIf { commands.error }) { commands.retry++ }
+                Caption("Nod runs these in its isolated workspace. You can view them here.")
                 LazyColumn(Modifier.heightIn(max = 540.dp).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
@@ -230,8 +252,13 @@ internal fun TaskDetailScreen(
                         else -> items(commands.value?.commands.orEmpty().asReversed(), key = { it.id }) { command ->
                             Panel {
                                 Caption(command.command)
-                                Text(listOfNotNull(command.state.statusLabel(), command.exitCode?.let { "Exit $it" }).joinToString(" · "))
-                                command.output?.takeIf { it.isNotBlank() }?.let { Caption(it) }
+                                Text(listOfNotNull(command.statusLabel(), "Helper".takeIf { command.helper }).joinToString(" · "),
+                                    color = if (command.failed) colors.error else colors.onSurfaceVariant)
+                                val times = listOfNotNull(command.startedAt?.let { "Started ${moment(it)}" },
+                                    command.finishedAt?.let { "Ended ${moment(it)}" })
+                                if (times.isNotEmpty()) Caption(times.joinToString(" · "))
+                                val output = command.output.orEmpty()
+                                if (output.isNotBlank()) Caption(output) else Caption(command.emptyOutput)
                             }
                         }
                     }

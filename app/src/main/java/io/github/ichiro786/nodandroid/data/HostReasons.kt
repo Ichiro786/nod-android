@@ -43,9 +43,16 @@ private val cancelReasons = mapOf(
     "schedule_changed" to "Its schedule was changed, paused or deleted, or started a new run.",
 )
 
+internal fun cancelReasonText(reason: String?): String? = cancelReasons[reason]
+
 /** The one line that says where a task stands: its question, its result, why it stopped, or what it is doing. */
-internal val Task.headline: String get() = question
-    ?: result.ifBlank { cancelReasons[cancelReason].takeIf { status == "cancelled" } ?: now }
+internal val Task.headline: String get() = when (status) {
+    "done" -> result.ifBlank { "Finished without a result." }
+    "cancelled" -> result.ifBlank { cancelReasonText(cancelReason) ?: now }
+    "needs_you" -> question ?: "Reply to continue this task."
+    "failed" -> "This task failed. Reply to continue, or stop the task."
+    else -> now
+}
 
 @Serializable internal data class RunDelivery(val target: String = "web", val result: String = "", val reason: String? = null)
 
