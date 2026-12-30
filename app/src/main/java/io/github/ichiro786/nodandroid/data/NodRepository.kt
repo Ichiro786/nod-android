@@ -759,12 +759,18 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun dismiss(id: String) {
         val m = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
-        val target = m.interaction?.id?.let { "interactions/$it" } ?: "messages/$id"
+        val target = m.interaction?.let {
+            if (wireUuid.matches(it.id)) "interactions/${it.id}" else return
+        } ?: if (wireUuid.matches(id)) "messages/$id" else return
         post(id, "$target/dismiss", buildJsonObject {}, "Dismissed")
     }
 
     fun pass(id: String) {
-        if (!data.online || data.messages.none { it.id == id && it.passBot() != null && it.turnId !in data.verification }) return
+        if (!data.online || data.verification.isNotEmpty() || !wireUuid.matches(id)) return
+        if (data.messages.none { m ->
+            m.id == id && m.botId == data.botId && m.id !in data.hidden && m.id !in data.answered &&
+                m.turnId !in data.verification && m.passBot()?.let { target -> data.bots.any { it.id == target } } == true
+        }) return
         post(id, "messages/$id/pass", buildJsonObject {}, "Passed")
     }
 
@@ -917,9 +923,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
             send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
 
     fun approve(id: String, approved: Boolean) {
-        val message = actionable(id) ?: return
+        val message = actionable(id)?.takeIf { it.answerChoices == null } ?: return
         val approval = message.approval?.takeIf { it.state == "pending" && it.allowed } ?: return
-        val label = approval.label(approved, message.work?.kind == "task" && data.tasks.any { it.id == message.work.id })
+        val label = approval.label(approved, message.work?.kind == "task" && data.tasks.any { it.id == message.work.id && it.botId == data.botId })
         val body = data.payload(label, approval.clientId(id, approved), id) {
             putJsonObject("approvalAnswer") {
                 put("approvalId", approval.id)
@@ -929,20 +935,20 @@ internal class NodRepository(private val store: PairingStore, private val connec
         post(id, "messages", body, label)
     }
 
-    /**
-     * The owner's own wording for a pending action. The host reads a written reply to an approval as a no to that draft
-     * plus what to do instead, so nothing is sent: Nod drafts again and asks again.
-     */
     fun reword(id: String, text: String): Boolean {
-        actionable(id)?.approval?.takeIf { it.state == "pending" && it.allowed } ?: return false
-        return send("Don’t send that draft. Use exactly this text instead, and ask me again before sending:\n\n${text.trim()}", reply = id)
+        actionable(id)?.takeIf { it.answerChoices == null }?.approval?.takeIf { it.state == "pending" && it.allowed } ?: return false
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 4_000) return false
+        return send("Don’t send that draft. Use exactly this text instead, and ask me again before sending:\n\n$trimmed", reply = id)
     }
 
     fun choose(id: String, ids: List<String>, written: String) {
         val message = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
         if (!safeInput(written)) return
         val answer = message.answerChoices?.answer(ids, written) ?: return
-        val target = message.selectionTarget(answer)
+        val target = if (!answer.custom && answer.ids.isNotEmpty() && message.interaction != null) {
+            message.selectionTarget(answer) ?: return
+        } else null
         val options = JsonArray(answer.ids.map { JsonPrimitive(it) })
         if (target != null) {
             post(id, "interactions/$target/select", buildJsonObject { put("optionIds", options) }, answer.text)
@@ -1000,7 +1006,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun stopTask(id: String) {
         val message = actionable(id) ?: return
-        val task = message.work?.takeIf { it.kind == "task" } ?: return
+        val task = message.work?.takeIf { it.kind == "task" && wireUuid.matches(it.id) } ?: return
         if (data.tasks.any { it.id == task.id && it.botId == data.botId }) {
             post(id, "tasks/${task.id}/stop", buildJsonObject {}, "Stopped")
         }
@@ -1062,6 +1068,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 if (data.botId != botId) return@launch
                 if (e is HttpFailure && e.code in listOf(404, 409) && path.endsWith("/dismiss")) {
                     data = data.copy(answered = data.answered + (id to "Closed"), submitting = data.submitting - id)
+                    refresh()
+                    return@launch
+                }
+                if (e is HttpFailure && e.code in listOf(404, 409) && path.endsWith("/select")) {
+                    val reason = e.serverMessage() ?: "This card is no longer open."
+                    data = data.copy(failures = data.failures + (id to reason), submitting = data.submitting - id)
                     refresh()
                     return@launch
                 }

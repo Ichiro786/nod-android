@@ -23,9 +23,11 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
@@ -93,6 +95,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val modelState = repository.models?.state?.collectAsStateWithLifecycle()?.value
     val snapshot = modelState?.snapshot
     val chosen = remember(home.bot, snapshot) { repository.chatModel() }
+    val showTasks by rememberUpdatedState(tasks)
+    val showArtifacts by rememberUpdatedState(openArtifacts)
     val showModels by rememberUpdatedState(openModels)
     val showUsage by rememberUpdatedState(openUsage)
     val showPrepared by rememberUpdatedState(openPrepared)
@@ -102,23 +106,32 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val links = remember(systemLinks, origin, linkApi) {
         object : UriHandler {
             override fun openUri(uri: String) {
-                origin?.let { artifactLinkId(uri, it) }?.let { openFile(Attachment(it, "Artifact")); return }
-                origin?.let { preparedId(uri, it) }?.let { showPrepared(it); return }
-                val id = origin?.let { discoveryId(uri, it) }
+                val trimmed = uri.trim()
+                if (!repository.safeInput(trimmed)) return
+                origin?.let { artifactLinkId(trimmed, it) }?.let { openFile(Attachment(it, "Artifact")); return }
+                origin?.let { preparedId(trimmed, it) }?.let { showPrepared(it); return }
+                val id = origin?.let { discoveryId(trimmed, it) }
                 if (id != null) {
                     openProposal(id)
                     return
                 }
-                when (uri.substringBefore('?').substringBefore('#')) {
-                    "/settings/models" -> { showModels(); return }
-                    "/usage" -> { showUsage(); return }
-                }
-                val target = if (origin == null) uri
-                    else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
-                if (target != null && runCatching { java.net.URI(target).scheme?.lowercase() }.getOrNull() in
-                    setOf("http", "https", "mailto", "tel")) runCatching { systemLinks.openUri(target) }.onSuccess {
-                        openedSite = linkApi?.pair?.linkOrigin(target)
+                val path = trimmed.substringBefore('?').substringBefore('#')
+                if (!trimmed.contains("://")) {
+                    when (appPagePath(path)) {
+                        "/tasks" -> showTasks()
+                        "/artifacts" -> showArtifacts()
+                        "/settings/models" -> showModels()
+                        "/usage" -> showUsage()
                     }
+                    if (path.startsWith("/")) return
+                }
+                val parsed = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return
+                val scheme = parsed.scheme?.lowercase() ?: return
+                if (scheme in setOf("http", "https") && parsed.rawUserInfo == null && !parsed.host.isNullOrBlank()) {
+                    runCatching { systemLinks.openUri(trimmed) }.onSuccess { openedSite = linkApi?.pair?.linkOrigin(trimmed) }
+                } else if (scheme in setOf("mailto", "tel")) {
+                    runCatching { systemLinks.openUri(trimmed) }
+                }
             }
         }
     }
@@ -494,7 +507,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
                                 if (message.text.isNotBlank()) ReplyText(message.text, links)
-                                ChatNotice(approvalNotice(message.approval?.title?.takeIf(::safeApprovalText).orEmpty()))
+                                val approval = message.approval
+                                val safeTitle = approval?.title?.takeIf(::safeApprovalText).orEmpty()
+                                val settled = approval?.takeIf { it.state !in setOf("pending", "working") }
+                                    ?.let { approvalReceipt(it.state, null, null) }
+                                if (settled != null) ApprovalReceiptRow(safeTitle, settled)
+                                else ChatNotice(approvalNotice(safeTitle))
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
@@ -587,7 +605,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
                                     }
                                 }
-                                message.passBot()?.takeIf { message.turnId !in home.verification && message.id !in home.answered }?.let { bot ->
+                                message.passBot()?.takeIf { message.turnId !in home.verification && message.id !in home.answered && message.id !in home.hidden }?.let { bot ->
                                     val recipient = home.bots.find { it.id == bot }
                                     if (recipient != null) {
                                         TextButton({ repository.pass(message.id) }, enabled = home.online && message.id !in home.submitting) {
@@ -747,6 +765,7 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
 @Composable
 private fun ChoicesCard(message: Message, home: Home, repository: NodRepository) {
     val choices = message.answerChoices ?: return
+    if (choices.options.isEmpty()) return
     val id = message.id
     val interaction = message.interaction
     val receipt = home.answered[id] ?: message.choiceAnswer?.text
@@ -754,8 +773,20 @@ private fun ChoicesCard(message: Message, home: Home, repository: NodRepository)
         ApprovalReceiptRow("Question", ApprovalReceipt(receipt, ReceiptKind.Answered))
         return
     }
-    val locked = !message.openQuestion
-    val enabled = home.canAnswer(message)
+    var expiredNow by remember(id, interaction?.validUntil) { mutableStateOf(interaction?.expired() == true) }
+    LaunchedEffect(id, interaction?.validUntil, message.openQuestion) {
+        val until = interaction?.expiryInstant() ?: return@LaunchedEffect
+        while (true) {
+            val waitMs = until.toEpochMilli() - System.currentTimeMillis()
+            if (waitMs <= 0L) {
+                expiredNow = true
+                return@LaunchedEffect
+            }
+            delay(waitMs.coerceAtMost(86_400_000L))
+        }
+    }
+    val locked = !message.openQuestion || expiredNow
+    val enabled = home.canAnswer(message) && !expiredNow
     var selected by remember(id) { mutableStateOf(emptyList<String>()) }
     var custom by remember(id) { mutableStateOf("") }
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
@@ -779,8 +810,15 @@ private fun ChoicesCard(message: Message, home: Home, repository: NodRepository)
                 }
             }
             if (locked) {
-                Text(home.answered[id] ?: message.choiceAnswer?.text ?: interaction?.status ?: "Closed")
+                val closedLabel = if (expiredNow) "Expired" else interaction?.statusLabel() ?: "Closed"
+                Text(home.answered[id] ?: message.choiceAnswer?.text ?: closedLabel,
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             } else {
+                interaction?.expiryInstant()?.let { until ->
+                    Text("Open until ${local(until.toString())}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedTextField(custom, {
                     if (repository.safeInput(it)) {
                         custom = it

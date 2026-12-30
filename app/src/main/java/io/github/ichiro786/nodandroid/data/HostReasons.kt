@@ -20,11 +20,14 @@ private val askReasons = mapOf(
 /** Why Nod stopped to ask, with the check's own code when the check is what went wrong. */
 internal fun Approval.askedBecause(): String? {
     val text = askReasons[reason] ?: return null
-    fun part(key: String) = (trustCheck as? JsonObject)?.get(key).let { it as? JsonPrimitive }?.contentOrNull
+    val check = trustCheck as? JsonObject
+    fun part(key: String) = (check?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
         ?.takeIf { it.length <= 60 && it.matches(Regex("[A-Za-z0-9_]+")) }
+    fun httpStatus() = (check?.get("status") as? JsonPrimitive)?.takeUnless { it.isString }
+        ?.content?.toIntOrNull()?.takeIf { it in 400..599 }?.let { "HTTP $it" }
     val detail = when (reason) {
         "answer_rejected" -> listOfNotNull(part("rejection"))
-        "check_failed" -> listOfNotNull(part("errorClass"), part("status")?.let { "HTTP $it" }, part("code"))
+        "check_failed" -> listOfNotNull(part("errorClass"), httpStatus(), part("code"))
         else -> emptyList()
     }
     return if (detail.isEmpty()) text else "$text (${detail.joinToString()})"
