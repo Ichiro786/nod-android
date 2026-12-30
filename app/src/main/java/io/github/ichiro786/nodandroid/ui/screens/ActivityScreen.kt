@@ -32,6 +32,9 @@ import androidx.compose.ui.layout.onPlaced
 import io.github.ichiro786.nodandroid.ui.GrowSpot
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -66,10 +70,12 @@ internal fun ActivityScreen(
     var editing by rememberSaveable { mutableStateOf(false) }
     var exportOptions by remember { mutableStateOf(false) }
     var dateRange by remember { mutableStateOf(false) }
+    var pendingSaveRequest by remember { mutableStateOf<ActivityExportRequest?>(null) }
     var pickedUse by rememberSaveable { mutableStateOf<String?>(null) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     val trust = workRead(work, home.refreshCount, keep = "trust") { work.trust() }
     val vault = workRead(work, home.refreshCount, keep = "vaultActivity") { work.vault() }
+    val usage = workRead(work, home.refreshCount, keep = "workUsage") { work.costs() }
     val view = trust.value
     var older by remember(work, view?.next) { mutableStateOf<LedgerPage?>(null) }
     var olderVault by remember(work, vault.value?.next) { mutableStateOf<VaultPage?>(null) }
@@ -90,18 +96,30 @@ internal fun ActivityScreen(
     val selected = ledger.find { it.id == picked }
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
+    val hostZone = view?.month?.timeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
+    val monthStart = view?.month?.start?.let { runCatching { Instant.parse(it).atZone(hostZone).toLocalDate() }.getOrNull() }
+        ?: today.withDayOfMonth(1)
     val canShare = home.online && home.verification.isEmpty() && !action.busy
-    fun share(from: LocalDate? = null, to: LocalDate? = null) {
-        action.perform("Couldn’t prepare the activity CSV.") {
-            val file = withContext(Dispatchers.IO) {
-                val folder = File(context.cacheDir, "activity-exports").apply { mkdirs() }
-                val retention = System.currentTimeMillis() - 86_400_000L
-                folder.listFiles().orEmpty().filter { it.lastModified() < retention }.forEach { it.delete() }
-                File.createTempFile("nod-activity-", ".csv", folder)
-            }
+    suspend fun writeExport(request: ActivityExportRequest): File {
+        val file = withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "activity-exports").apply { mkdirs() }
+            val retention = System.currentTimeMillis() - 86_400_000L
+            folder.listFiles().orEmpty().filter { it.lastModified() < retention }.forEach { it.delete() }
+            File.createTempFile("nod-activity-", ".csv", folder)
+        }
+        try {
+            work.export(file, request.from, request.to, request.session)
+            check(repository.home.value.verification.isEmpty())
+            return file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
+    fun share(request: ActivityExportRequest = ActivityExportRequest()) {
+        action.perform("Couldn’t prepare the activity CSV.", explain = { (it as? HttpFailure)?.serverMessage() }) {
+            val file = writeExport(request)
             try {
-                work.export(file, from?.toString(), to?.toString())
-                check(repository.home.value.verification.isEmpty())
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.activity-export", file)
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/csv"
@@ -116,6 +134,28 @@ internal fun ActivityScreen(
                 throw e
             }
         }
+    }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val request = pendingSaveRequest
+        pendingSaveRequest = null
+        if (uri == null || request == null) return@rememberLauncherForActivityResult
+        action.perform("Couldn’t save the activity CSV.", explain = { (it as? HttpFailure)?.serverMessage() }) {
+            val file = writeExport(request)
+            try {
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri) ?: error("Couldn’t open the destination file.")
+                    out.use { output -> file.inputStream().use { input -> input.copyTo(output) } }
+                }
+                dateRange = false
+            } finally {
+                file.delete()
+            }
+        }
+    }
+    fun saveToDevice(request: ActivityExportRequest) {
+        if (!canShare) return
+        pendingSaveRequest = request
+        saveLauncher.launch("nod-activity-$today.csv")
     }
     WorkRefresh(home.refreshing, repository::refresh, padding, Modifier.widthIn(max = 640.dp).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.workContent(8),
@@ -137,7 +177,20 @@ internal fun ActivityScreen(
                                     Icon(Icons.Default.ArrowDropDown, "Export options")
                                 }
                                 DropdownMenu(exportOptions, { exportOptions = false }) {
-                                    DropdownMenuItem({ Text("Choose date range") }, {
+                                    DropdownMenuItem({ Text("This month (CSV)") }, {
+                                        exportOptions = false
+                                        exportRange(ExportRangeMode.ThisMonth, today, monthStart)?.let(::share)
+                                    })
+                                    DropdownMenuItem({ Text("Last 7 days (CSV)") }, {
+                                        exportOptions = false
+                                        exportRange(ExportRangeMode.Last7Days, today)?.let(::share)
+                                    })
+                                    DropdownMenuItem({ Text("Last 30 days (CSV)") }, {
+                                        exportOptions = false
+                                        exportRange(ExportRangeMode.Last30Days, today)?.let(::share)
+                                    })
+                                    HorizontalDivider()
+                                    DropdownMenuItem({ Text("Custom range & options…") }, {
                                         exportOptions = false
                                         dateRange = true
                                     })
@@ -148,7 +201,9 @@ internal fun ActivityScreen(
                 }
             }
             if (rails != null && home.inboxItems().any { it.pending }) item(key = "inbox") { Inbox(home, repository, rails.openTask, openChat) }
-            if (view != null) item(key = "spend") { SpendCard(view, home) { editing = true } }
+            if (view != null) item(key = "spend") {
+                SpendCard(view, home, usage = usage.value, usageError = usage.error, retryUsage = { usage.retry++ }) { editing = true }
+            }
             else if (trust.error) item(key = "spend") { SpendUnavailable(true) { trust.retry++ } }
             if (vault.error && includeVault) item { WorkError("Couldn’t load sign-ins and card uses.") { vault.retry++ } }
             if (action.error != null) item { WorkError(action.error) }
@@ -163,6 +218,11 @@ internal fun ActivityScreen(
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer))
                     }
+                }
+            }
+            if (includeVault) {
+                vaultWeekSummary(vault.value?.week)?.let { summary ->
+                    item(key = "vaultWeek") { Caption(summary) }
                 }
             }
             if (rails == null && filter == ActivityFilter.All && home.activity.isNotEmpty()) item {
@@ -231,21 +291,16 @@ internal fun ActivityScreen(
     }
     uses.find { it.id == pickedUse }?.let { use -> key(use.id) { VaultSheet(use, home, rails?.openTask) { pickedUse = null } } }
     if (editing && view != null) LimitsSheet(view, home.online, work, { trust.retry++ }) { editing = false }
-    if (dateRange) {
-        var start by remember { mutableStateOf(today.withDayOfMonth(1).toString()) }
-        var end by remember { mutableStateOf(today.toString()) }
-        val from = runCatching { LocalDate.parse(start) }.getOrNull()
-        val to = runCatching { LocalDate.parse(end) }.getOrNull()
-        WorkSheet("Export activity", { if (!action.busy) dateRange = false }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkField(start, { start = it }, "From (YYYY-MM-DD)", !action.busy)
-                WorkField(end, { end = it }, "Through (YYYY-MM-DD)", !action.busy)
-                WorkError(action.error)
-                Button({ share(from, to) }, Modifier.fillMaxWidth(),
-                    enabled = canShare && from != null && to != null && from <= to) { Text("Share CSV") }
-            }
-        }
-    }
+    if (dateRange) ExportActivitySheet(
+        today = today,
+        monthStart = monthStart,
+        canShare = canShare,
+        busy = action.busy,
+        error = action.error,
+        onShare = ::share,
+        onSave = ::saveToDevice,
+        close = { if (!action.busy) dateRange = false },
+    )
 }
 
 private const val LatestCount = 12
@@ -347,14 +402,66 @@ internal fun String.sourceLabel() = when (this) {
 internal fun LedgerEntry.receipt(steps: Int? = null) = listOfNotNull(models.mapNotNull { it.model?.ifBlank { null } }.distinct().joinToString(", ").ifEmpty { null },
     cost(), steps?.takeIf { it > 0 }?.let { "$it step${if (it == 1) "" else "s"}" }).joinToString(" · ")
 
+internal fun LedgerEntry.channelLabel(): String? = channel?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+    when (raw.lowercase()) {
+        "web" -> "web"
+        "api" -> "API"
+        "telegram" -> "Telegram"
+        "whatsapp" -> "WhatsApp"
+        else -> raw.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+}
+
+internal fun vaultWeekSummary(week: VaultWeek?): String? {
+    week ?: return null
+    val parts = listOfNotNull(
+        week.signIns.takeIf { it > 0 }?.let { "$it ${if (it == 1) "sign-in" else "sign-ins"}" },
+        week.payments.takeIf { it > 0 }?.let { "$it ${if (it == 1) "card use" else "card uses"}" },
+        week.held.takeIf { it > 0 }?.let { "$it held" },
+    )
+    return if (parts.isEmpty()) null else "Vault this week: ${parts.joinToString(" · ")}"
+}
+
+internal fun reasonText(reason: LedgerReason?, fallback: String): String = when (reason?.kind) {
+    "approved" -> "You approved it"
+    "scheduleApproval" -> "You approved this schedule"
+    "message" -> if (reason.whole) "You asked for it" else reason.text?.let { "You said “$it”" } ?: "Your message"
+    "schedule" -> reason.text?.let { "Your schedule says “$it”" } ?: "Schedule"
+    "standing" -> reason.text?.let { "Your standing instruction says “$it”" } ?: "Standing instruction"
+    "rule" -> reason.text?.let { "Your rule says “$it”" } ?: "Your rule"
+    else -> when (fallback) {
+        "said_yes", "payment", "code_typed" -> "You approved it"
+        "owner" -> "Requested by you"
+        "asked" -> "You asked"
+        "schedule" -> "Schedule"
+        "always" -> "Always for this site"
+        "allowed" -> "You allowed it"
+        "revoked" -> "You removed access"
+        "entered" -> "You entered it"
+        "picked" -> "You chose it"
+        "mailbox" -> "From your email"
+        "readonly" -> "Read-only work"
+        "background" -> "Background work"
+        "injection" -> "A page had instructions"
+        "unrequested" -> "You didn’t mention it"
+        "rule" -> "Your rule"
+        "check_failed" -> "The check failed"
+        "answer_rejected" -> "The check gave no usable answer"
+        else -> fallback.statusLabel()
+    }
+}
+
 @Composable
 private fun StatementRow(entry: LedgerEntry, home: Home, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val single = entry.actions.singleOrNull()
     val approved = entry.actions.any { it.because?.kind == "approved" }
+    val readOnly = entry.actions.isNotEmpty() && entry.actions.all { it.read }
+    val via = entry.channelLabel()?.takeIf { it != "web" }?.let { "via $it" }
     LogRow(entry.icon(), if (entry.error != null) colors.errorContainer else if (approved) colors.tertiaryContainer else colors.surfaceContainerHighest,
         single?.let { listOfNotNull(it.label, it.target).joinToString(" · ") } ?: entry.title,
-        listOfNotNull(clock(entry.at), if (approved) "you approved it" else entry.source.sourceLabel(),
+        listOfNotNull(clock(entry.at), if (approved) "you approved it" else entry.source.sourceLabel(), via,
+            "read only".takeIf { readOnly },
             entry.actions.size.takeIf { it > 1 }?.let { "$it app actions" }, "failed".takeIf { entry.error != null }).joinToString(" · "), entry.cost(), open)
 }
 
@@ -396,13 +503,19 @@ internal fun VaultUse.money() = amount?.let { amount ->
 internal fun VaultRow(use: VaultUse, home: Home, dated: Boolean = false, open: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     LogRow(if (use.filter == ActivityFilter.Cards) NodIcons.Wallet else NodIcons.Key, colors.secondaryContainer, use.title(),
-        listOfNotNull(if (dated) local(use.at) else clock(use.at), use.money()?.let { "$it, your purchase" }, reasonText(use.because, use.reason, home).replaceFirstChar { it.lowercase() })
+        listOfNotNull(if (dated) local(use.at) else clock(use.at), use.money()?.let { "$it, your purchase" }, reasonText(use.because, use.reason).replaceFirstChar { it.lowercase() })
             .joinToString(" · "), null, open)
 }
 
 @Composable
 private fun VaultSheet(use: VaultUse, home: Home, openTask: ((String, Rect?) -> Unit)?, close: () -> Unit) {
     val task = home.tasks.firstOrNull { it.title == use.task || it.id == use.task }
+    val itemKindLabel = when (use.itemKind) {
+        "card" -> "Saved card"
+        "login" -> "Saved login"
+        "session" -> "Saved session"
+        else -> null
+    }
     WorkSheet(use.title(), close) {
         Column(Modifier.padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Panel {
@@ -410,7 +523,9 @@ private fun VaultSheet(use: VaultUse, home: Home, openTask: ((String, Rect?) -> 
                     Text(it, style = MaterialTheme.typography.headlineSmall)
                     Text("Your purchase, paid with your card. Not part of model spend.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(reasonText(use.because, use.reason, home))
+                itemKindLabel?.let { Caption(it) }
+                Text(reasonText(use.because, use.reason))
+                if (use.origin.isNotBlank()) Caption(use.origin)
                 if (use.task.isNotBlank()) Text("For “${task?.title ?: use.task}”")
                 Caption(local(use.at))
             }
@@ -419,17 +534,57 @@ private fun VaultSheet(use: VaultUse, home: Home, openTask: ((String, Rect?) -> 
     }
 }
 
-private fun reasonText(reason: LedgerReason?, fallback: String, home: Home): String = when (reason?.kind) {
-    "approved" -> "You approved it"
-    "scheduleApproval" -> "You approved this schedule"
-    "message" -> if (reason.whole) "You asked for it" else reason.text?.let { it } ?: "Your message"
-    "rule", "standing", "schedule" -> reason.text?.let { it } ?: reason.kind.statusLabel()
-    else -> when (fallback) {
-        "said_yes" -> "You approved it"
-        "owner" -> "Requested by you"
-        "check_failed" -> "The check failed"
-        "answer_rejected" -> "The check gave no usable answer"
-        else -> fallback.statusLabel()
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ExportActivitySheet(
+    today: LocalDate,
+    monthStart: LocalDate,
+    canShare: Boolean,
+    busy: Boolean,
+    error: String?,
+    onShare: (ActivityExportRequest) -> Unit,
+    onSave: (ActivityExportRequest) -> Unit,
+    close: () -> Unit,
+) {
+    var mode by rememberSaveable { mutableStateOf(ExportRangeMode.ThisMonth) }
+    var start by rememberSaveable { mutableStateOf(monthStart.toString()) }
+    var end by rememberSaveable { mutableStateOf(today.toString()) }
+    var showSession by rememberSaveable { mutableStateOf(false) }
+    var session by rememberSaveable { mutableStateOf("") }
+    val request = exportRange(mode, today, monthStart, start, end, if (showSession) session else "")
+    val sessionInvalid = showSession && session.trim().isNotEmpty() && !wireUuid.matches(session.trim())
+    val datesInvalid = mode == ExportRangeMode.Custom &&
+        exportRange(ExportRangeMode.Custom, today, monthStart, start, end) == null
+    WorkSheet("Export activity", close) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Exports a UTF-8 CSV with times, requests, steps, actions, costs, and workspace command outputs.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ExportRangeMode.entries) { option ->
+                    FilterChip(mode == option, { mode = option }, { Text(option.label) },
+                        enabled = !busy, shape = MaterialTheme.shapes.extraSmall)
+                }
+            }
+            if (mode == ExportRangeMode.Custom) {
+                WorkField(start, { start = it }, "From (YYYY-MM-DD)", !busy)
+                WorkField(end, { end = it }, "Through (YYYY-MM-DD)", !busy)
+                if (datesInvalid) Text("Enter valid YYYY-MM-DD dates with From on or before Through.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton({ showSession = !showSession }, enabled = !busy) {
+                Text(if (showSession) "Hide session filter" else "Filter by session ID")
+            }
+            if (showSession) {
+                WorkField(session, { session = it }, "Session ID (UUID)", !busy)
+                if (sessionInvalid) Text("Enter a valid UUID or leave blank for all sessions.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            WorkError(error)
+            Button({ request?.let(onShare) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = canShare && request != null, shapes = pressMorph()) { Text("Share CSV") }
+            OutlinedButton({ request?.let(onSave) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = canShare && request != null, shapes = pressMorph()) { Text("Save CSV to device") }
+        }
     }
 }
 
@@ -440,6 +595,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
     val first = data.value
     var more by remember(entry.id, first) { mutableStateOf<List<LedgerStep>>(emptyList()) }
     val steps = first?.steps.orEmpty() + more
+    val colors = MaterialTheme.colorScheme
     WorkSheet("Receipt", close) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -447,11 +603,24 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
                 Panel {
                     Text(entry.title, style = MaterialTheme.typography.titleMedium)
                     entry.receipt(first?.total).ifEmpty { null }?.let { Caption(it) }
-                    Text("${local(entry.at)} · ${entry.source.sourceLabel()}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    entry.error?.let { Text(it) }
-                    entry.actions.forEach { action ->
-                        Text(listOfNotNull(action.label, action.target).joinToString(" · "))
-                        action.because?.let { Caption(reasonText(it, "", home)) }
+                    Text(listOfNotNull(local(entry.at), entry.source.sourceLabel(), entry.channelLabel()?.let { "via $it" }).joinToString(" · "),
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    if (entry.models.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            entry.models.forEach { used ->
+                                val billing = when (used.billing) { "plan" -> "Plan"; "api" -> "API"; else -> used.billing?.statusLabel() }
+                                val line = listOfNotNull(used.provider?.ifBlank { null }, used.model?.ifBlank { null }, billing).joinToString(" · ")
+                                if (line.isNotEmpty()) Caption(line)
+                            }
+                        }
+                    }
+                    entry.error?.let { Text(it, color = colors.error) }
+                    entry.actions.forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(listOfNotNull(item.label, item.target).joinToString(" · "), Modifier.weight(1f))
+                            if (item.read) StatusPill("Read only", quiet = true)
+                        }
+                        item.because?.let { Caption(reasonText(it, "")) }
                     }
                     entry.messageId?.let { id -> FilledTonalButton({ show(id) }, enabled = home.online, shapes = pressMorph()) { Text("Show in chat") } }
                 }
@@ -462,25 +631,37 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
             items(steps) { step ->
                 var expanded by remember { mutableStateOf(false) }
                 Surface({ expanded = !expanded }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    color = colors.surfaceContainerHigh) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            if (step.helper) StatusPill("Helper", quiet = true)
                             Icon(Icons.Default.ArrowDropDown, if (expanded) "Collapse step" else "Expand step")
                         }
-                        Caption(listOfNotNull(step.kind.statusLabel(), local(step.at), step.costUsd?.let(::dollars),
+                        Caption(listOfNotNull(step.kind.statusLabel(), local(step.at), step.costUsd?.let(::spendCostText),
                             "Failed".takeIf { step.failed }).joinToString(" · "))
                         if (expanded) {
                             step.detail?.let { Text(it) }
-                            step.because?.let { Caption(reasonText(it, "", home)) }
+                            step.because?.let { Caption(reasonText(it, "")) }
                             step.command?.let { command ->
-                                Caption(command.command)
-                                Text(listOfNotNull(command.state.statusLabel(), command.exitCode?.let { code -> "Exit $code" }).joinToString(" · "))
+                                SelectionContainer { Text(command.command, style = NodMono) }
                                 val full = workRead(work to command.id, home.refreshCount) { work.statementCommand(command.id) }
+                                val loaded = full.value?.command
+                                val exitCode = loaded?.exitCode ?: command.exitCode
+                                val state = loaded?.state ?: command.state
+                                val isHelper = loaded?.helper == true || command.helper
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(listOfNotNull(state.statusLabel(), exitCode?.let { code -> "Exit $code" }).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall)
+                                    if (isHelper) StatusPill("Helper", quiet = true)
+                                }
+                                val times = listOfNotNull(loaded?.startedAt?.let { "Started ${local(it)}" }, loaded?.finishedAt?.let { "Finished ${local(it)}" })
+                                if (times.isNotEmpty()) Caption(times.joinToString(" · "))
                                 WorkError("Couldn’t load command output.".takeIf { full.error }) { full.retry++ }
-                                val output = full.value?.command?.output
-                                if (!output.isNullOrBlank()) Caption(output)
-                                else if (full.value == null && !full.error) Text("Loading command output…")
+                                val output = loaded?.output
+                                if (!output.isNullOrBlank()) SelectionContainer { Text(output, style = NodMono, color = colors.onSurfaceVariant) }
+                                else if (loaded != null && !full.error) Caption("No output recorded.")
+                                else if (loaded == null && !full.error) Text("Loading command output…")
                             }
                         }
                     }
@@ -489,7 +670,7 @@ private fun StatementSheet(entry: LedgerEntry, home: Home, work: WorkRepository,
             if (steps.size < (first?.total ?: 0)) item {
                 WorkError(action.error)
                 FilledTonalButton({
-                    action.perform("Couldn’t load more steps.") {
+                    action.perform("Couldn’t load more steps.", explain = { (it as? HttpFailure)?.serverMessage() }) {
                         more = more + work.steps(entry.id, steps.size).steps
                     }
                 }, enabled = home.online && !action.busy) { Text("More steps") }
@@ -522,14 +703,25 @@ private fun LimitsSheet(view: TrustView, online: Boolean, work: WorkRepository, 
     WorkSheet("Spending limits", { if (!action.busy) close() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Model spending in USD. Leave the monthly or task limit blank to turn it off.")
+            base.month?.let { month ->
+                val spent = if (month.spentUsd <= 0.0 && month.planUsage) "on your plan" else spendCostText(month.spentUsd)
+                Caption("Spent so far this month: $spent")
+            }
             WorkField(monthly, { monthly = it }, "Monthly limit (USD)", !action.busy, keyboard = keyboard)
             WorkField(task, { task = it }, "Per-task check-in (USD)", !action.busy, keyboard = keyboard)
-            if (base.preparation != null) WorkField(preparation, { preparation = it }, "Proactive work limit (USD)", !action.busy, keyboard = keyboard)
+            if (base.preparation != null) {
+                WorkField(preparation, { preparation = it }, "Proactive work limit (USD)", !action.busy, keyboard = keyboard)
+                preparationSummaryText(base.preparation)?.let { Caption(it) }
+                if (base.preparation.exhausted) Text("Proactive work is paused until next month.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                else if (base.preparation.reached) Text("Some proactive work is paused because it doesn’t fit what’s left this month.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             if (!valid) Text("Enter a dollar amount of at least $1 with up to two decimal places.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             WorkError(action.error)
             Button({
-                action.perform("Couldn’t save spending limits.") {
+                action.perform("Couldn’t save spending limits.", explain = { (it as? HttpFailure)?.serverMessage() }) {
                     work.limits(changed)
                     updated()
                     close()

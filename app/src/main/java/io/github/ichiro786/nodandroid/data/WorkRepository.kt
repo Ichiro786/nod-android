@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.data
 
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -89,14 +90,25 @@ internal class WorkRepository(
     suspend fun stopRun(id: String, turn: String) = change("schedules/${id.pathId()}/runs/${turn.pathId()}/stop", "POST", buildJsonObject {})
 
     suspend fun trust() = client.get<TrustView>("trust")
-    suspend fun statements(cursor: LedgerCursor? = null) = client.get<LedgerPage>(ledgerQuery("trust/entries", cursor))
+    suspend fun statements(cursor: LedgerCursor? = null, session: String? = null) =
+        client.get<LedgerPage>(ledgerQuery("trust/entries", cursor,
+            "session" to session?.trim()?.takeIf { it.isNotEmpty() }?.strictId()))
     suspend fun steps(id: String, offset: Int = 0) = client.get<LedgerSteps>(query("trust/entries/${id.pathId()}/steps",
-        "offset" to offset.toString()))
+        "offset" to offset.coerceAtLeast(0).toString()))
     suspend fun statementCommand(id: String) = client.get<LedgerCommand>("trust/commands/${id.pathId()}")
-    suspend fun vault(cursor: LedgerCursor? = null) = client.get<VaultPage>(ledgerQuery("vault/activity", cursor))
+    suspend fun vault(cursor: LedgerCursor? = null, origin: String? = null, item: String? = null) =
+        client.get<VaultPage>(ledgerQuery("vault/activity", cursor,
+            "origin" to origin?.trim()?.takeIf { it.isNotEmpty() },
+            "item" to item?.trim()?.takeIf { it.isNotEmpty() }?.strictId()))
     suspend fun limits(body: JsonObject) = change("trust/limit", "PUT", body)
-    suspend fun export(file: File, from: String?, to: String?) =
-        client.exportActivity(query("trust/export", "from" to from, "to" to to), file)
+    suspend fun export(file: File, from: String? = null, to: String? = null, session: String? = null) {
+        val parsedFrom = from?.trim()?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
+        val parsedTo = to?.trim()?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
+        if (parsedFrom != null && parsedTo != null) require(parsedFrom <= parsedTo) { "Start date must be on or before end date." }
+        val sessionId = session?.trim()?.takeIf { it.isNotEmpty() }?.strictId()
+        client.exportActivity(query("trust/export",
+            "from" to parsedFrom?.toString(), "to" to parsedTo?.toString(), "session" to sessionId), file)
+    }
 
     private suspend fun change(path: String, method: String, body: JsonObject) {
         // Check the decoded strings before serialization can escape them.
@@ -119,8 +131,13 @@ internal fun taskRename(raw: String): String {
     return title
 }
 
-private fun ledgerQuery(path: String, cursor: LedgerCursor?) =
-    query(path, "at" to cursor?.at, "id" to cursor?.id?.pathId())
+private fun String.strictId(): String {
+    require(wireUuid.matches(this)) { "Enter a valid UUID." }
+    return lowercase()
+}
+
+private fun ledgerQuery(path: String, cursor: LedgerCursor?, vararg extra: Pair<String, String?>) =
+    query(path, "at" to cursor?.at, "id" to cursor?.id?.pathId(), *extra)
 
 private fun query(path: String, vararg parameters: Pair<String, String?>): String =
     "https://localhost/".toHttpUrl().newBuilder().addPathSegments(path).apply {

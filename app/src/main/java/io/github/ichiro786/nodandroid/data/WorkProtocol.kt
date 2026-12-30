@@ -90,9 +90,52 @@ internal fun WorkCommand.statusLabel(): String = when (state) {
 internal val WorkCommand.failed get() = state == "failed" || (exitCode != null && exitCode != 0)
 internal val WorkCommand.emptyOutput get() =
     if (state == "running") "Output is saved when the command ends." else "No output was recorded."
-@Serializable internal data class WorkUsage(val tasks: Map<String, WorkCost> = emptyMap())
-@Serializable internal data class WorkCost(val agentUsd: Double = 0.0, val otherUsd: Double = 0.0) {
+internal data class TokenBand(
+    val threshold: Double, val input: Double, val output: Double,
+    val cacheRead: Double, val cacheWrite: Double, val cacheWrite1h: Double,
+)
+@Serializable internal data class WorkUsage(
+    val tasks: Map<String, WorkCost> = emptyMap(),
+    val lanes: Map<String, WorkCost> = emptyMap(),
+    val schedules: Map<String, WorkCost> = emptyMap(),
+    val own: List<OwnWorkCost> = emptyList(),
+)
+@Serializable internal data class WorkCost(
+    val agentUsd: Double = 0.0, val otherUsd: Double = 0.0,
+    val input: Double = 0.0, val output: Double = 0.0,
+    val cacheRead: Double = 0.0, val cacheWrite: Double = 0.0, val cacheWrite1h: Double = 0.0,
+    val models: List<String> = emptyList(),
+    val pricingSignatures: List<String?> = emptyList(),
+    val tokensAbove: List<List<Double>> = emptyList(),
+) {
     val total get() = agentUsd + otherUsd
+    val totalInputTokens get() = input + cacheRead + cacheWrite
+    val totalTokens get() = totalInputTokens + output
+    val hasTokens get() = totalTokens > 0.0 || cacheWrite1h > 0.0
+    val unpriced get() = hasTokens && agentUsd <= 0.0 && pricingSignatures.all { it == null }
+    val tokenBands get() = tokensAbove.mapNotNull { row ->
+        if (row.size < 6) null else TokenBand(row[0], row[1], row[2], row[3], row[4], row[5])
+    }
+}
+@Serializable internal data class OwnWorkCost(
+    val kind: String = "",
+    val task: ModelSelection? = null,
+    val schedule: ModelSelection? = null,
+    val agentUsd: Double = 0.0, val otherUsd: Double = 0.0,
+    val input: Double = 0.0, val output: Double = 0.0,
+    val cacheRead: Double = 0.0, val cacheWrite: Double = 0.0, val cacheWrite1h: Double = 0.0,
+    val models: List<String> = emptyList(),
+    val pricingSignatures: List<String?> = emptyList(),
+    val tokensAbove: List<List<Double>> = emptyList(),
+) {
+    val total get() = agentUsd + otherUsd
+    val totalInputTokens get() = input + cacheRead + cacheWrite
+    val totalTokens get() = totalInputTokens + output
+    val hasTokens get() = totalTokens > 0.0 || cacheWrite1h > 0.0
+    val unpriced get() = hasTokens && agentUsd <= 0.0 && pricingSignatures.all { it == null }
+    val tokenBands get() = tokensAbove.mapNotNull { row ->
+        if (row.size < 6) null else TokenBand(row[0], row[1], row[2], row[3], row[4], row[5])
+    }
 }
 
 @Serializable internal data class ActiveRun(val turnId: String, val status: String)
@@ -224,21 +267,69 @@ internal fun scheduleBody(title: String, prompt: String, saved: Schedule?, timin
 }
 
 internal enum class ActivityFilter(val label: String) { All("All"), Apps("App actions"), SignIns("Sign-ins"), Cards("Card uses") }
+internal enum class ExportRangeMode(val label: String) {
+    All("All activity"),
+    ThisMonth("This month"),
+    Last7Days("Last 7 days"),
+    Last30Days("Last 30 days"),
+    Custom("Custom range"),
+}
+internal data class ActivityExportRequest(val from: String? = null, val to: String? = null, val session: String? = null)
+internal fun exportRange(
+    mode: ExportRangeMode,
+    today: LocalDate,
+    monthStart: LocalDate? = null,
+    customFrom: String = "",
+    customTo: String = "",
+    session: String = "",
+): ActivityExportRequest? {
+    val sessionId = session.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+        if (!wireUuid.matches(raw)) return null
+        raw.lowercase()
+    }
+    return when (mode) {
+        ExportRangeMode.All -> ActivityExportRequest(session = sessionId)
+        ExportRangeMode.ThisMonth -> {
+            val start = monthStart ?: today.withDayOfMonth(1)
+            if (start > today) return null
+            ActivityExportRequest(from = start.toString(), to = today.toString(), session = sessionId)
+        }
+        ExportRangeMode.Last7Days -> ActivityExportRequest(
+            from = today.minusDays(6).toString(), to = today.toString(), session = sessionId,
+        )
+        ExportRangeMode.Last30Days -> ActivityExportRequest(
+            from = today.minusDays(29).toString(), to = today.toString(), session = sessionId,
+        )
+        ExportRangeMode.Custom -> {
+            val from = runCatching { LocalDate.parse(customFrom.trim()) }.getOrNull() ?: return null
+            val to = runCatching { LocalDate.parse(customTo.trim()) }.getOrNull() ?: return null
+            if (from > to) return null
+            ActivityExportRequest(from = from.toString(), to = to.toString(), session = sessionId)
+        }
+    }
+}
 @Serializable internal data class LedgerCursor(val at: String, val id: String)
+@Serializable internal data class SpendWeek(
+    val things: Int = 0, val actions: Int = 0, val spentUsd: Double = 0.0, val planUsd: Double = 0.0,
+)
 @Serializable internal data class TrustView(
     /** Null when this Nod keeps no spending record. */
     val month: SpendMonth? = null, val limit: SpendLimit? = null, val taskUsd: Double? = null,
     val preparation: PreparationLimit? = null, val entries: List<LedgerEntry> = emptyList(), val next: LedgerCursor? = null,
+    val week: SpendWeek? = null,
 )
 @Serializable internal data class SpendMonth(
     val spentUsd: Double, val forecastUsd: Double? = null, val planUsage: Boolean = false, val unpriced: Boolean = false,
     /** Null before v0.11.4. That release dropped backgroundUsd, which counted differently. */
     val proactiveUsd: Double? = null,
     val start: String? = null, val timeZone: String? = null,
+    val days: Int? = null, val elapsedDays: Double? = null, val planUsd: Double? = null,
+    val daily: List<Double> = emptyList(),
 )
 @Serializable internal data class SpendLimit(val monthlyUsd: Double, val reached: Boolean = false)
 @Serializable internal data class PreparationLimit(
     val monthlyUsd: Double, val spentUsd: Double = 0.0, val reached: Boolean = false, val exhausted: Boolean = false,
+    val reservedUsd: Double? = null,
 )
 @Serializable internal data class LedgerPage(val entries: List<LedgerEntry>, val next: LedgerCursor? = null)
 @Serializable internal data class LedgerEntry(
@@ -246,20 +337,28 @@ internal enum class ActivityFilter(val label: String) { All("All"), Apps("App ac
     val actions: List<LedgerAction> = emptyList(), val error: String? = null, val pricing: String? = null,
     /** The reply this work ended in, or the message that asked for it. */
     val messageId: String? = null, val models: List<LedgerModel> = emptyList(),
+    val channel: String? = null,
 )
 @Serializable internal data class LedgerModel(val provider: String? = null, val model: String? = null, val billing: String? = null)
-@Serializable internal data class LedgerAction(val label: String, val target: String? = null, val because: LedgerReason? = null)
+@Serializable internal data class LedgerAction(
+    val label: String, val target: String? = null, val because: LedgerReason? = null, val read: Boolean = false,
+)
 @Serializable internal data class LedgerReason(val kind: String, val text: String? = null, val whole: Boolean = false)
 @Serializable internal data class LedgerCommand(val command: WorkCommand)
 @Serializable internal data class LedgerSteps(val steps: List<LedgerStep>, val total: Int)
 @Serializable internal data class LedgerStep(
     val at: String, val kind: String, val title: String, val detail: String? = null,
     val because: LedgerReason? = null, val costUsd: Double? = null, val failed: Boolean = false, val command: WorkCommand? = null,
+    val helper: Boolean = false,
 )
-@Serializable internal data class VaultPage(val entries: List<VaultUse>, val next: LedgerCursor? = null)
+@Serializable internal data class VaultWeek(val signIns: Int = 0, val payments: Int = 0, val held: Int = 0)
+@Serializable internal data class VaultPage(
+    val entries: List<VaultUse>, val next: LedgerCursor? = null, val week: VaultWeek? = null,
+)
 @Serializable internal data class VaultUse(
     val id: String, val at: String, val action: String, val origin: String, val task: String, val reason: String,
     val itemKind: String? = null, val amount: VaultAmount? = null, val because: LedgerReason? = null,
+    val itemId: String? = null,
 ) {
     val filter get() = when (action) {
         "card" -> ActivityFilter.Cards
