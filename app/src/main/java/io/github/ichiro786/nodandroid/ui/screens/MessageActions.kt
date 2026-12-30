@@ -134,6 +134,16 @@ private fun MessageDetails(message: Message, groups: List<ReactionGroup>, close:
             }
             line("From", if (message.role == "user") "You" else message.speakerName?.ifBlank { null } ?: "Nod")
             line("Time", local(message.createdAt))
+            if (message.cardAnswer || message.cardChoice) line("Card", if (message.cardChoice) "Selection" else "Answer")
+            message.scheduleId?.let { line("Schedule", it) }
+            message.work?.let { line(it.kind, it.title) }
+            message.quotedText?.let { line("Quoted", it) }
+            message.mentions.orEmpty().forEach { line("Mention", "@${it.name}") }
+            message.attachments.forEach { file ->
+                file.size?.let { line(file.name, "$it bytes") }
+                file.source?.let { line("Source", it) }
+                file.version?.text("version")?.let { line("Version", it) }
+            }
             groups.forEach { line("Reaction", "${it.emoji} ${it.who}") }
             if (message.attachments.isNotEmpty()) line("Attached", message.attachments.joinToString { it.name })
             val raw = message.text.ifBlank { message.replyText }

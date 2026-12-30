@@ -65,7 +65,7 @@ private const val codeRefusal = "A payment is waiting for its card security code
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
     change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit,
-    openArtifacts: () -> Unit, confirmClear: () -> Unit, clear: () -> Unit,
+    openArtifacts: () -> Unit, confirmClear: () -> Unit, quote: String? = null, clear: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,6 +92,7 @@ internal fun ChatComposer(
         }
     }
     val available = home.canSend && progress == null
+    var defer by remember(home.replying) { mutableStateOf(false) }
     val queue = (home.canQueue || home.canHold) && progress == null
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -178,7 +179,7 @@ internal fun ChatComposer(
         progress = "Transcribing and sending…"
         scope.launch {
             try {
-                repository.voice(file, draft.text, reply, home.botId, validMentions(draft.text, pins, home.bots))
+                repository.voice(file, draft.text, reply, home.botId, validMentions(draft.text, pins, home.bots), quote)
                 pins = emptyList()
                 clear()
             } catch (e: Exception) {
@@ -215,7 +216,7 @@ internal fun ChatComposer(
         else if (draft.text.length > MessageTextLimit) error = "Shorten your message to 100,000 characters."
         else if (home.refusesCode(draft.text)) error = codeRefusal
         else if (files.any { it.done == null }) { tray.sendWhenReady(true); return }
-        else if (repository.send(draft.text, reply, files = files.mapNotNull { it.done },
+        else if (repository.send(draft.text, reply, quote = quote, afterTurn = defer, files = files.mapNotNull { it.done },
                 mentions = validMentions(draft.text, pins, home.bots))) {
             pins = emptyList()
             tray.clear()
@@ -253,6 +254,14 @@ internal fun ChatComposer(
                     change(next)
                 }
             }
+        }
+        if (home.replying && queue && draft.text.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!defer, { defer = false }, { Text("Send now") })
+                FilterChip(defer, { defer = true }, { Text("Queue after reply") })
+            }
+            Text(if (defer) "Wait on this phone until the turn ends." else "Send a follow-up to steer Nod. The host decides when it’s read.",
+                style = MaterialTheme.typography.bodySmall)
         }
         ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {

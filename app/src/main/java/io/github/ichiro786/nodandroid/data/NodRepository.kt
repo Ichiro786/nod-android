@@ -84,6 +84,9 @@ internal data class Home(
     val reacting: Map<String, String> = emptyMap(),
     val pendingQuestions: Set<String>? = null,
     val phoneSetup: PhoneSetup = PhoneSetup.Done,
+    val context: ConversationInfo = ConversationInfo(),
+    val chromeRevision: Long = 0,
+    val traceRevision: Long = 0,
 ) {
     val bot get() = bots.find { it.id == botId }
     val online get() = connection == Connection.Connected
@@ -400,9 +403,16 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                 if (dropped || !data.online) refresh()
                                 dropped = false
                             }
-                            "refresh" -> follow()
+                            "refresh" -> {
+                                data = data.copy(context = data.context.copy(revision = event.eventRevision))
+                                follow()
+                            }
+                            "chrome" -> data = data.copy(chromeRevision = data.chromeRevision + 1)
                             "activity" -> data = data.withActivity(event.items)
-                            "trace" -> if (event.turnId in data.turns) follow()
+                            "trace" -> {
+                                data = data.copy(traceRevision = data.traceRevision + 1)
+                                if (event.turnId in data.turns) follow()
+                            }
                             "delta" -> {
                                 frame.add(event)
                                 if (frame.size == 1) launch {
@@ -603,7 +613,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     /** Sends [message]'s words and files as a new message. */
     fun sendAgain(message: Message): Boolean =
-        send(message.displayText ?: message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
+        send(message.displayText ?: message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
 
     private suspend fun loadList(name: String, block: suspend () -> Unit) {
         try {
@@ -647,6 +657,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val failedTurn = failedOwnerTurn(turns, messages, background)
         val latestTurn = turns.filter { it.owner && it.id !in background }.maxByOrNull { it.createdAt }
         data = old.copy(
+            context = s.conversation(botId),
+            tasks = if ("Tasks" in old.listUpdated) old.tasks else s.tasks?.filter { it.visibleIn(botId) } ?: old.tasks,
             latestTurn = latestTurn, accepted = if (same) old.accepted - known - ids else emptySet(),
             stopped = same && old.stopped && running.isEmpty(),
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
@@ -671,8 +683,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (botId == null && carried.isNotEmpty()) {
             val mine = carried.filter { it.thread == s.threadId && it.cleared == s.chatClearedAt }
             carried = emptyList()
-            data = data.restore(mine).let { it.copy(held = it.held - mine.map { m -> m.message.id }.toSet()) }
-            for (saved in mine) if (data.outgoing.any { it.id == saved.message.id }) deliver(saved.message)
+            val restored = data.restore(mine)
+            val (ready, pendingSends) = restored.release(restored)
+            data = ready
+            pendingSends.forEach(::deliver)
         }
         keepUnsent()
         if (ended) {
@@ -829,10 +843,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     suspend fun picture(id: String) = checkNotNull(api).picture(id)
 
-    suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?, pins: List<BotMention>) {
+    suspend fun voice(file: java.io.File, text: String, reply: String?, botId: String?, pins: List<BotMention>, quote: String? = null) {
         check(data.canSend && botId == data.botId && safeInput(text) && data.verification.isEmpty())
         require(!text.clearsChat() && text.length <= MessageTextLimit && validMentions(text, pins, data.bots) == pins)
         val body = data.payload(text, UUID.randomUUID().toString(), reply) {
+            data.reference(reply, quote)?.let { put("replyQuote", it.text) }
+            data.seen()?.let { put("seenMessageId", it) }
             if (pins.isNotEmpty()) put("mentions", wire.encodeToJsonElement(pins))
         }
         checkNotNull(api).voice(file, body)
@@ -842,17 +858,20 @@ internal class NodRepository(private val store: PairingStore, private val connec
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
     fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList(),
-        mentions: List<BotMention> = emptyList(), confirmedClear: Boolean = false): Boolean {
+        mentions: List<BotMention> = emptyList(), confirmedClear: Boolean = false, quote: String? = null, afterTurn: Boolean = false): Boolean {
         if (text.length > MessageTextLimit || text.clearsChat() != confirmedClear) return false
         if (confirmedClear && (data.botId != null || !data.canSend || files.isNotEmpty() || reply != null)) return false
-        val hold = data.canHold && !confirmedClear
+        val deferred = afterTurn && data.replying && !confirmedClear
+        val hold = (data.canHold || deferred) && !confirmedClear
+        val reference = if (quote == null) null else runCatching { data.reference(reply, quote) }.getOrNull() ?: return false
         if (!data.canQueue && !hold || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
         val id = retryId ?: UUID.randomUUID().toString()
         val pins = if (data.botId == null) validMentions(text, mentions, data.bots) else emptyList()
         if (pins.size != mentions.size) return false
         if (id in data.submitting) return false
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files,
-            mentions = pins, createdAt = java.time.Instant.now().toString())
+            mentions = pins, replyTo = reference, afterTurn = deferred,
+            seenMessageId = if (confirmedClear) null else data.seen(), createdAt = java.time.Instant.now().toString())
         data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id,
             held = if (hold) data.held + id else data.held, failures = data.failures - id, stopped = false)
         if (!hold) deliver(pending)
@@ -861,6 +880,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
     }
 
     private fun deliver(message: Message) = post(message.id, "messages", data.payload(message.text, message.id, message.replyToMessageId, message.attachments) {
+        message.replyTo?.takeIf { it.isQuote && it.id == message.replyToMessageId }?.let { put("replyQuote", it.text) }
+        message.seenMessageId?.let { put("seenMessageId", it) }
         message.mentions?.takeIf { it.isNotEmpty() }?.let { put("mentions", wire.encodeToJsonElement(it)) }
     })
 
@@ -873,6 +894,18 @@ internal class NodRepository(private val store: PairingStore, private val connec
         session.launch { unsentLock.withLock { runCatching { store.saveUnsent(savedUnsent) } }; ensureActive() }
     }
 
+    suspend fun changeContext(expected: Home, command: ConversationCommand) {
+        val client = checkNotNull(api)
+        check(data.online && data.thread == expected.thread && data.botId == expected.botId && data.origin == expected.origin)
+        if (command == ConversationCommand.Restart) check(data.context.recovery == expected.context.recovery)
+        if (command == ConversationCommand.Reset || command == ConversationCommand.Forget) {
+            check(data.outgoing.isEmpty() && chats.values.none { it.outgoing.isNotEmpty() } && carried.isEmpty())
+        }
+        val response = wire.decodeFromString<JsonObject>(client.request(command.path, data.commandBody(command)))
+        command.verify(response, expected.thread)
+        if (client === api) refresh()
+    }
+
     fun clearChat(): Boolean = send("/clear", retryId = data.outgoing.find { it.text.clearsChat() }?.id, confirmedClear = true)
 
     fun continueReply(message: Message) {
@@ -881,7 +914,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&
-            send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
+            send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
 
     fun approve(id: String, approved: Boolean) {
         val message = actionable(id) ?: return
@@ -961,7 +994,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             val failure = stopOnHost(client, botId)
             if (data.botId != botId) return@launch
             data = data.settleStop(failure)
-            if (failure == null) send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty())
+            if (failure == null) send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
         }
     }
 

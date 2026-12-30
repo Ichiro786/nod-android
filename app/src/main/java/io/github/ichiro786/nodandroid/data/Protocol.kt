@@ -78,7 +78,16 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     val bots: List<Bot> = emptyList(),
     val hasEarlierMessages: Boolean = false,
     val phoneOffer: PhoneOffer? = null,
+    val eventRevision: String? = null,
+    val chatRecovery: Recovery? = null,
+    val sleepNotice: Boolean = false,
+    val configuration: JsonObject = JsonObject(emptyMap()),
+    val hiddenMessageCount: Int = 0,
+    val planningTasks: Boolean = false,
+    val planningStep: String? = null,
+    val tasks: List<Task>? = null,
 )
+@Serializable internal data class Recovery(val turnId: String)
 @Serializable internal data class Verification(val turnId: String, val botId: String? = null,
     val id: String? = null, val kind: String? = null)
 // nod-v0.11.2 src/shared/contracts.ts. A delegated speaker is not the chat's botId.
@@ -90,13 +99,13 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     val id: String, val status: String, val botId: String? = null,
     // user | schedule | event | resume | task. Only owner turns drive the chat's Working state.
     val source: String = "user", val error: String? = null, val createdAt: String = "",
-    val handoffMessageId: String? = null,
+    val handoffMessageId: String? = null, val finishedAt: String? = null,
 ) {
     val owner get() = source == "user" || source == "resume"
 }
 @Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
 @Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
-@Serializable internal data class Work(val kind: String, val id: String, val title: String = "")
+@Serializable internal data class Work(val kind: String, val id: String, val title: String = "", val turnId: String? = null)
 @Serializable internal data class Message(
     val id: String,
     val role: String,
@@ -126,6 +135,9 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     val speakerName: String? = null,
     val reactions: List<Reaction> = emptyList(),
     val mentions: List<BotMention>? = null,
+    val cardAnswer: Boolean = false, val cardChoice: Boolean = false,
+    val scheduleId: String? = null, val revision: Long? = null,
+    val seenMessageId: String? = null, val afterTurn: Boolean = false,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
         openQuestion && it.isNotBlank() && !answer.custom && answer.ids.isNotEmpty()
@@ -249,7 +261,7 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     val background: Boolean = false, val taskId: String? = null, val runId: String? = null,
     val scheduleId: String? = null, val doing: String? = null,
     val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
-    val site: String? = null, val quietSince: String? = null, val model: String? = null,
+    val site: String? = null, val quietSince: String? = null, val model: String? = null, val received: Boolean = false,
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
     val foreground get() = !background && taskId == null && runId == null && scheduleId == null
@@ -276,7 +288,7 @@ internal fun paymentCodeLike(text: String) = codeLike.containsMatchIn(text)
 @Serializable internal data class Event(
     val type: String, val threadId: String = "", val turnId: String = "",
     val streamId: String? = null, val botId: String? = null,
-    val text: String = "", val done: Boolean = false, val items: List<Step> = emptyList(),
+    val text: String = "", val done: Boolean = false, val items: List<Step> = emptyList(), val eventRevision: String? = null,
 )
 internal data class Stream(val turn: String, val text: String)
 internal data class Streams(

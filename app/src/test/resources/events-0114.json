@@ -1,0 +1,52 @@
+[
+  {
+    "type": "refresh",
+    "eventRevision": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01"
+  },
+  {
+    "type": "refresh"
+  },
+  {
+    "type": "activity",
+    "items": [
+      {
+        "turnId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11",
+        "taskId": null,
+        "title": null,
+        "step": "Thinking",
+        "site": null,
+        "since": "2026-12-30T05:05:00.000Z",
+        "doing": "model",
+        "quietSince": "2026-12-30T05:05:05.000Z"
+      }
+    ]
+  },
+  {
+    "type": "activity",
+    "items": []
+  },
+  {
+    "type": "delta",
+    "threadId": "11111111-1111-4111-8111-111111111111",
+    "turnId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+    "text": "Here is ",
+    "streamId": "reply-1",
+    "done": false
+  },
+  {
+    "type": "delta",
+    "threadId": "11111111-1111-4111-8111-111111111111",
+    "turnId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05",
+    "botId": "44444444-4444-4444-8444-444444444444",
+    "text": "",
+    "streamId": "reply-2",
+    "done": true
+  },
+  {
+    "type": "trace",
+    "turnId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01"
+  },
+  {
+    "type": "chrome"
+  }
+]

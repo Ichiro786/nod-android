@@ -27,6 +27,13 @@ internal fun Home.release(before: Home): Pair<Home, List<Message>> {
     if (held.isEmpty()) return this to emptyList()
     val waiting = outgoing.filter { it.id in held }
     val same = before.thread == thread && before.cleared == cleared
+    if (same && waiting.any { it.afterTurn }) {
+        // Don't turn a queued follow-up into an answer to a newly arrived question.
+        if (turns.isNotEmpty() || streaming || delegated.isNotEmpty()) return this to emptyList()
+        if (verification.isNotEmpty() || messages.any { it.pending && it.id !in answered } || stopped) {
+            return waiting.fold(copy(held = emptySet())) { home, it -> home.sendResult(it.id, "Review before sending. The run stopped or needs your answer.") } to emptyList()
+        }
+    }
     return if (same) copy(held = emptySet()) to waiting
     else waiting.fold(copy(held = emptySet())) { home, it -> home.sendResult(it.id, "This chat was cleared while you were away. Send it again if you still want it.") } to emptyList()
 }

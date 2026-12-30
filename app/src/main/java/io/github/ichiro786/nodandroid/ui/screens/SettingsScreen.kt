@@ -97,8 +97,10 @@ internal fun SettingsScreen(
     }
     var choosingTheme by remember { mutableStateOf(false) }
     val api = repository.remote
+    var conversation by remember(api) { mutableStateOf(false) }
+    if (conversation) ConversationSheet(home, repository) { conversation = false }
     var computer by remember(api) { mutableStateOf(false) }
-    if (computer && api != null) ComputerSheet(api) { computer = false }
+    if (computer && api != null) key(home.chromeRevision) { ComputerSheet(api) { computer = false } }
     var localFiles by remember(api) { mutableStateOf(false) }
     if (localFiles && api != null) LocalFilesSheet(remember(api) { io.github.ichiro786.nodandroid.data.LocalFilesRepository(api) }, home.online) { localFiles = false }
     var preview by rememberSaveable { mutableStateOf(false) }
@@ -214,6 +216,8 @@ internal fun SettingsScreen(
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online, account)
                     SettingsBlock.Server -> SettingsGroup("Server") {
+                        SettingsRow("Conversation", "Stop work, restart context or reset", NodIcons.Document, { conversation = true })
+                        SettingsDivider()
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()
                             onReconnect()

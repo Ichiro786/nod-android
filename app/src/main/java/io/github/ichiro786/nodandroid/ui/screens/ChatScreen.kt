@@ -114,7 +114,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             }
         }
     }
-    var reply by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
+    var reply by rememberSaveable(home.thread, home.botId, home.cleared) { mutableStateOf<String?>(null) }
+    var quote by remember(home.thread, home.botId, home.cleared, reply) { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = LocalHapticFeedback.current
@@ -223,13 +224,14 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         speaking = entry
     }
     fun startReply(message: Message) {
+        quote = null
         reply = message.id
         focus.requestFocus()
         keyboard?.show()
     }
     fun resend(message: Message) {
         if (message.text.clearsChat()) confirmClear = true
-        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty())
+        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty(), quote = message.quotedText)
     }
     fun suggest(value: String) {
         if (!repository.safeInput(value)) return
@@ -312,6 +314,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Review") }
                 }
             }
+            ConversationNotices(home, repository)
             ComposerLine(reply, "Reply quote") { id ->
                 val target = messages.find { it.id == id }
                 val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
@@ -322,12 +325,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                             Text("Replying to $author", style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            (target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
+                            (quote ?: target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
-                        IconButton({ reply = null }, Modifier.size(36.dp)) {
+                        if (target != null && target.quotable.isNotBlank()) QuoteButton(target) { quote = it }
+                        IconButton({ reply = null }, Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, "Cancel reply", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                         }
                     }
@@ -339,7 +343,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     choose = { switching = ModelSwitch(null, null, null) })
             }
             ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
-                openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
+                quote = quote, openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
                 draft = TextFieldValue()
                 reply = null
                 scope.launch { list.scrollToItem(0) }
@@ -505,7 +509,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     Text(home.failures[message.id].orEmpty(), color = colors.error)
                                     FilledTonalButton({ resend(message) }, enabled = home.canSend && message.id !in home.submitting) { Text("Retry send") }
                                 } else if (message.id in home.held) {
-                                    Text("Waiting for your computer", Modifier.align(Alignment.End).padding(top = 2.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                    Text(if (message.afterTurn) "Queued after reply" else "Waiting for your computer", Modifier.align(Alignment.End).padding(top = 2.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 } else if (message.id in home.submitting) {
                                     Text("Sending…", Modifier.align(Alignment.End), color = colors.onSurfaceVariant)
                                 }
