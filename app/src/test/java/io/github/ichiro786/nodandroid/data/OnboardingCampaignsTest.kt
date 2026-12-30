@@ -175,6 +175,7 @@ class OnboardingCampaignsTest {
             when {
                 req.method == "POST" && req.path == "/api/onboarding/suggestions" -> 202 to """{"ok":true}"""
                 req.method == "POST" && req.path == "/api/account/welcome" -> 200 to """{"ok":true}"""
+                req.method == "GET" && req.path == "/api/session" -> 200 to """{"settings":{"usageData":true},"analytics":{"enabled":true,"surveys":true}}"""
                 req.method == "POST" && req.path == "/api/account/survey-seen" -> 200 to """{"ok":true}"""
                 req.method == "POST" && req.path == "/api/onboarding/profile" -> 200 to """{"ok":true,"shared":true}"""
                 req.method == "POST" && req.path == "/api/onboarding/updates-email" -> 200 to """{"ok":true}"""
@@ -201,14 +202,15 @@ class OnboardingCampaignsTest {
         assertTrue(repo.subscribeUpdatesEmail("person@example.com", consent = true).ok)
         assertTrue(repo.updateUsageData(true).settings!!.usageData)
 
-        assertEquals(6, recorded.size)
+        assertEquals(7, recorded.size)
+        assertEquals("/api/session", recorded.get(2).path)
         assertEquals(RecordedRequest("POST", "/api/onboarding/suggestions", "{}"), recorded[0])
         assertEquals(RecordedRequest("POST", "/api/account/welcome", "{}"), recorded[1])
-        assertEquals("""{"survey":"c9e55531-4ccb-423e-a861-e92dbef388a9_2"}""", recorded[2].body)
-        assertEquals("/api/onboarding/profile", recorded[3].path)
-        assertEquals("""{"scope":"work","roles":["engineering"],"jobs":[]}""", recorded[3].body)
-        assertEquals("""{"email":"person@example.com","consent":true}""", recorded[4].body)
-        assertEquals(buildJsonObject { put("usageData", true) }.toString(), recorded[5].body)
+        assertEquals("""{"survey":"c9e55531-4ccb-423e-a861-e92dbef388a9_2"}""", recorded[3].body)
+        assertEquals("/api/onboarding/profile", recorded[4].path)
+        assertEquals("""{"scope":"work","roles":["engineering"],"jobs":[]}""", recorded[4].body)
+        assertEquals("""{"email":"person@example.com","consent":true}""", recorded[5].body)
+        assertEquals(buildJsonObject { put("usageData", true) }.toString(), recorded[6].body)
     }
 
     @Test fun repositoryPreservesHostSpecificErrorsForWelcomeProfileAndUpdatesEmail() = runBlocking {

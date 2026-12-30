@@ -333,6 +333,7 @@ internal fun CampaignSheet(api: NodApi, close: () -> Unit) {
 
                 SurveysCampaignPanel(
                     session = session,
+                    openWeb = { openLink(api.pair.origin) },
                     online = online,
                     surveyInput = surveyInput,
                     onSurveyInputChange = {
@@ -883,6 +884,7 @@ private fun UpdatesEmailPanel(
 @Composable
 private fun SurveysCampaignPanel(
     session: CampaignSession,
+    openWeb: () -> Unit,
     online: Boolean,
     surveyInput: String,
     onSurveyInputChange: (String) -> Unit,
@@ -912,6 +914,11 @@ private fun SurveysCampaignPanel(
             else -> "Eligible for surveys on your Nod server."
         }
         Text(availability, style = MaterialTheme.typography.bodyMedium)
+        if (analytics?.enabled == true && analytics.surveys && session.settings?.usageData == true) {
+            Text("Nod web matches and displays questionnaires through PostHog. Opening it uses your browser session and may share usage data. Your Android pairing token stays here.",
+                style = MaterialTheme.typography.bodySmall)
+            FilledTonalButton(openWeb, enabled = online && !busy) { Text("Allow and open Nod web") }
+        }
         val seen = analytics?.seenSurveys.orEmpty()
         if (seen.isNotEmpty()) {
             Text(

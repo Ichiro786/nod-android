@@ -260,18 +260,21 @@ internal fun scheduleBody(
     now: Instant,
     botId: String? = null,
     clearWatch: Boolean = false,
+    watchIds: List<String>? = null,
 ): JsonObject? {
     if (title.isBlank() || prompt.isBlank() || (saved != null && saved.revision == null)) return null
     val original = saved?.timing()
     val comparable = timing.fields(Instant.MIN)
     val sameTiming = original == timing || (comparable != null && comparable == original?.fields(Instant.MIN))
     val fields = if (sameTiming) null else timing.fields(now) ?: return null
-    val dropWatch = clearWatch && saved != null && !saved.watch.isNullOrEmpty() && timing.frequency != Frequency.Once
+    val watch = if (clearWatch) emptyList() else watchIds
+    val changeWatch = timing.frequency != Frequency.Once && watch != null && watch != saved?.watch.orEmpty()
+    if (changeWatch && watch != null && (watch.size > 10 || watch.distinct() != watch || watch.any { !wireUuid.matches(it) })) return null
     val body = buildJsonObject {
         if (saved?.title != title.trim()) put("title", title.trim())
         if (saved?.prompt != prompt.trim()) put("prompt", prompt.trim())
         fields?.forEach { (key, value) -> put(key, value) }
-        if (dropWatch) put("watch", JsonNull)
+        if (changeWatch && watch != null) put("watch", if (watch.isEmpty()) JsonNull else JsonArray(watch.map(::JsonPrimitive)))
     }
     if (body.isEmpty()) return null
     return buildJsonObject {

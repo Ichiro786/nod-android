@@ -37,6 +37,10 @@ internal class WorkRepository(
         val body = buildControlRequest(browser.turnId, browser.revision, action)
         val response = client.requestResponse("browser/control", body, "POST", allowStatuses = setOf(409, 423))
         val outcome = parseControlResponse(response.code, response.body, action)
+        if (outcome is BrowserControlOutcome.Updated && (outcome.revision ?: -1L) <= browser.revision) {
+            onChanged()
+            return BrowserControlOutcome.Conflict("The host did not advance the browser revision.")
+        }
         onChanged()
         return outcome
     }

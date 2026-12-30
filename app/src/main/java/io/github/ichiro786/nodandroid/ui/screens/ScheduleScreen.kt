@@ -373,12 +373,14 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
     var date by remember { mutableStateOf(default.date) }
     var day by remember { mutableStateOf(default.day) }
     var cron by remember { mutableStateOf(default.cron) }
-    var clearWatch by remember { mutableStateOf(false) }
+    var watched by remember { mutableStateOf(base?.watch.orEmpty()) }
+    val library = repository.library
+    val accounts = workRead(library, home.chromeRevision) { library?.apps().orEmpty() }
     var preview by remember { mutableStateOf<Pair<ScheduleTiming, String>?>(null) }
     val timing = ScheduleTiming(frequency, time, zone, date, day, cron)
     val action = rememberWorkAction()
     val now = Instant.now()
-    val body = scheduleBody(title, prompt, base, timing, now, home.botId, clearWatch = clearWatch)
+    val body = scheduleBody(title, prompt, base, timing, now, home.botId, watchIds = watched)
     val timingFields = timing.fields(now)
     val stale = base != null && base.revision != saved?.revision
     val safe = repository.safeInput(title) && repository.safeInput(prompt) &&
@@ -407,15 +409,19 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
                     Text("Switching to Once removes the connected-account trigger.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-            } else if (baseWatchCount > 0) {
-                SwitchRow(
-                    title = "Skip unchanged runs",
-                    detail = if (clearWatch) "Saving turns off watching for $baseWatchCount connected ${if (baseWatchCount == 1) "account" else "accounts"}."
-                    else "Watching $baseWatchCount connected ${if (baseWatchCount == 1) "account" else "accounts"} for changes.",
-                    checked = !clearWatch,
-                    onChange = { keep -> clearWatch = !keep },
-                    enabled = enabled,
-                )
+            } else {
+                val available = accounts.value.orEmpty().filter { it.connected && it.connectionId?.let(wireUuid::matches) == true }
+                    .associateBy { checkNotNull(it.connectionId) }
+                WorkError("Couldn’t refresh connected accounts.".takeIf { accounts.error }) { accounts.retry++ }
+                if (available.isNotEmpty() || watched.isNotEmpty()) {
+                    Caption("Skip unchanged runs · ${watched.size}/10 accounts. Nod checks for a change signal when you save.")
+                    (available.keys + base?.watch.orEmpty()).forEach { id ->
+                        val account = available[id]
+                        SwitchRow(title = account?.name ?: "Unavailable account", detail = account?.accountName ?: account?.accountEmail ?: id,
+                            checked = id in watched, enabled = enabled && (id in watched || (account != null && watched.size < 10)),
+                            onChange = { selected -> watched = if (selected) watched + id else watched - id })
+                    }
+                }
             }
             if (frequency == Frequency.Custom) WorkField(cron, { cron = it }, "Cron (five fields)", enabled)
             else WorkField(time, { time = it }, "Time (24-hour HH:MM)", enabled)

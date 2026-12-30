@@ -6,6 +6,15 @@ import org.junit.Test
 import java.time.Instant
 
 class WorkTest {
+    @Test fun recurringSchedulesSendOnlyValidDistinctAccountIds() {
+        val id = "00000000-0000-4000-8000-000000000001"
+        fun body(vararg ids: String) = scheduleBody("Inbox", "Summarize", null,
+            ScheduleTiming(Frequency.Weekdays, "09:00", "UTC"), Instant.EPOCH, watchIds = ids.toList())
+        assertEquals(JsonArray(listOf(JsonPrimitive(id))), body(id)?.get("watch"))
+        assertNull(body(id, id))
+        assertNull(body("invalid"))
+        assertNull(body()?.get("watch"))
+    }
     @Test fun weekdaysPreviewSkipsWeekendInScheduleTimeZone() {
         val timing = ScheduleTiming(Frequency.Weekdays, "09:00", "America/New_York")
         val now = Instant.parse("2026-12-18T15:00:00Z")

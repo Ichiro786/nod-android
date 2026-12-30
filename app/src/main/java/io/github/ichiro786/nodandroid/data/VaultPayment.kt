@@ -16,7 +16,7 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
 
 private val base32Alphabet = Regex("^[A-Z2-7]+$")
 private val base32ValidRemainders = setOf(0, 2, 4, 5, 7)
@@ -267,7 +267,11 @@ internal class PaymentClient(
             ensureActive()
             val request = Request.Builder()
                 .url("${pair.origin}/api/payment-requests/${confirmed.id}")
-                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .post(object : RequestBody() {
+                    override fun isOneShot() = true
+                    override fun contentType() = "application/json".toMediaType()
+                    override fun writeTo(sink: okio.BufferedSink) { sink.writeUtf8(payload.toString()) }
+                })
                 .build()
             try {
                 client.newCall(request).execute().use { response ->

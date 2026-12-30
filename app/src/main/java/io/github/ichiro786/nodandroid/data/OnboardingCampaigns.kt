@@ -133,10 +133,10 @@ internal data class CampaignAnalytics(
 )
 
 @Serializable
-internal data class CampaignOk(val ok: Boolean = true)
+internal data class CampaignOk(val ok: Boolean) { init { require(ok) } }
 
 @Serializable
-internal data class ProfileSaveResult(val ok: Boolean = true, val shared: Boolean = false)
+internal data class ProfileSaveResult(val ok: Boolean, val shared: Boolean) { init { require(ok) } }
 
 @Serializable
 internal data class FixedOnboardingProfile(
@@ -433,6 +433,8 @@ internal class OnboardingCampaignRepository(private val api: NodApi) {
         val payload = requireNotNull(campaignSurveySeenPayload(clean)) {
             "Enter a valid survey ID (UUID, optionally followed by _number)."
         }
+        val current = session()
+        check(current.settings?.usageData == true && current.analytics?.enabled == true && current.analytics.surveys)
         return wire.decodeFromString(api.request("account/survey-seen", payload))
     }
 }
