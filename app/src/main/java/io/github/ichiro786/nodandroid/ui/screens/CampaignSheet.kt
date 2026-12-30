@@ -250,7 +250,7 @@ internal fun CampaignSheet(api: NodApi, close: () -> Unit) {
                     onContinueWithoutRetry = {
                         profileNeedsRetry = false
                         profileAction.error = null
-                        profileStatus = "Profile saved on your server. Sharing wasn’t retried."
+                        profileStatus = "Sharing wasn’t retried. Check your saved profile in Memory."
                     },
                     onSave = { draft ->
                         profileStatus = null
@@ -264,13 +264,16 @@ internal fun CampaignSheet(api: NodApi, close: () -> Unit) {
                                 campaignErrorMessage(error)
                             },
                         ) {
+                            // Recheck before sending. The profile endpoint follows the host's current analytics consent.
+                            val fresh = repository.session()
+                            check(fresh.settings?.usageData == usageEnabled && (usageEnabled || fresh.analytics?.enabled != true))
                             val result = repository.saveProfile(draft)
                             sharedProfile = if (result.shared) draft.toFixedProfile() else null
                             if (!result.shared) includeProfile = false
                             profileStatus = if (result.shared) {
                                 "Profile saved and shared with the Nod team."
                             } else {
-                                "Profile saved to Nod’s memory on your server."
+                                "The server accepted the profile. It is saved only if memory is on."
                             }
                         }
                     },
@@ -582,7 +585,7 @@ private fun ProfileCampaignPanel(
             if (usageShared) {
                 "Optional answers help Nod tailor suggestions from day one and are also shared with the Nod team while Share usage data is on."
             } else {
-                "Optional answers are saved to Nod’s memory on your server so it can tailor suggestions."
+                "If memory is on, Nod saves these optional answers on your server to tailor suggestions."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -757,7 +760,7 @@ private fun ProfileCampaignPanel(
                 onClick = { onSave(draft) },
                 enabled = online && !busy && validationError == null,
             ) {
-                Text(if (needsRetry) "Retry sharing" else "Save profile")
+                Text(if (needsRetry) "Retry sharing" else if (usageShared) "Save and share profile" else "Save profile")
             }
             if (needsRetry) {
                 TextButton(onContinueWithoutRetry, enabled = !busy) {

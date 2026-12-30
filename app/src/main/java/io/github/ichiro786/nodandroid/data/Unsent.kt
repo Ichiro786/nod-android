@@ -30,7 +30,8 @@ internal fun Home.release(before: Home): Pair<Home, List<Message>> {
     if (same && waiting.any { it.afterTurn }) {
         // Don't turn a queued follow-up into an answer to a newly arrived question.
         if (turns.isNotEmpty() || streaming || delegated.isNotEmpty()) return this to emptyList()
-        if (verification.isNotEmpty() || messages.any { it.pending && it.id !in answered } || stopped) {
+        if (verification.isNotEmpty() || messages.any { it.pending && it.id !in answered } || stopped || failedTurn != null ||
+            latestTurn?.status in setOf("failed", "cancelled", "canceled", "waiting")) {
             return waiting.fold(copy(held = emptySet())) { home, it -> home.sendResult(it.id, "Review before sending. The run stopped or needs your answer.") } to emptyList()
         }
     }

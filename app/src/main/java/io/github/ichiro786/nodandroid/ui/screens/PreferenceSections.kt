@@ -162,7 +162,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
                 SettingsRow("Delete saved tool outputs", (outputRetention[days] ?: "After $days days").orOffline(online),
                     io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock, { retention = true }.takeIf { canEdit })
             }
-            Text("Local files and removing all data are managed on the computer that runs Nod.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Text("Manage local files under Computer use. Remove all account data on the computer that runs Nod.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }

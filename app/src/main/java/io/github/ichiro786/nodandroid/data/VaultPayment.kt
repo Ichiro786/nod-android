@@ -198,7 +198,7 @@ internal suspend fun fetchVaultIconBytes(
     runCatching {
         client.newCall(request).execute().use { response ->
             if (response.code != 200) return@use null
-            val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+            val mime = response.body?.contentType()?.let { "${it.type}/${it.subtype}".lowercase() }
                 ?: return@use null
             if (mime !in allowedVaultIconMimeTypes) return@use null
             val body = response.body ?: return@use null

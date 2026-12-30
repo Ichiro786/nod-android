@@ -5,6 +5,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import kotlin.coroutines.resume
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import com.google.firebase.FirebaseApp
@@ -66,4 +67,22 @@ internal suspend fun PhoneAlerts.revoke(client: HostExtensions) {
     if (generation != device) return
     prefs.edit().remove("remoteDevice").remove("refreshToken").apply()
     disableRemote()
+}
+
+/** Always invalidate the local receiver, even when the old host cannot confirm revocation. */
+internal suspend fun PhoneAlerts.stopDelivery(repository: NodRepository): Boolean {
+    val session = generation
+    return try {
+        if (remoteDevice == null) true else withTimeoutOrNull(5000L) {
+            val api = checkNotNull(repository.remote)
+            revoke(HostExtensions(api) { repository.home.value })
+            true
+        } == true
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    } finally {
+        if (session == generation) clear()
+    }
 }

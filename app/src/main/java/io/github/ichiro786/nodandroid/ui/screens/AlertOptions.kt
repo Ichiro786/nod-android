@@ -14,7 +14,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.PhoneAlerts
-import io.github.ichiro786.nodandroid.data.PushConfig
+import io.github.ichiro786.nodandroid.data.NodApplication
+import io.github.ichiro786.nodandroid.data.stopDelivery
+import io.github.ichiro786.nodandroid.data.remoteDevice
+import kotlinx.coroutines.launch
 import java.time.LocalTime
 import java.util.Locale
 
@@ -27,6 +30,9 @@ internal fun AlertOptions(prompt: Boolean = false) {
     var dismissed by remember { mutableStateOf(alerts.prefs.getBoolean("dismissed", false)) }
     var asked by remember { mutableStateOf(alerts.prefs.getBoolean("asked", false)) }
     var ongoing by remember { mutableStateOf(alerts.prefs.getBoolean("ongoing", false)) }
+    val scope = rememberCoroutineScope()
+    var stopping by remember { mutableStateOf(false) }
+    var remoteFailure by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         allowed = alerts.allowed
@@ -68,13 +74,26 @@ internal fun AlertOptions(prompt: Boolean = false) {
                 Text("Include work in progress")
             }
         }
+        if (remoteFailure) Text("Local alerts are off. The host did not confirm device removal. Revoke this phone on your computer.")
         if (enabled || prompt) FilledTonalButton({
-            if (enabled) alerts.clear()
-            enabled = false
+            if (enabled && alerts.remoteDevice != null) {
+                stopping = true
+                scope.launch {
+                    try {
+                        remoteFailure = !alerts.stopDelivery((context.applicationContext as NodApplication).repository)
+                    } finally {
+                        enabled = alerts.enabled
+                        stopping = false
+                    }
+                }
+            } else {
+                if (enabled) alerts.clear()
+                enabled = false
+            }
             ongoing = false
             dismissed = true
             alerts.prefs.edit().putBoolean("dismissed", true).apply()
-        }) { Text(if (prompt) "Not now" else "Turn off alerts") }
+        }, enabled = !stopping) { Text(if (prompt) "Not now" else "Turn off alerts") }
     }
 }
 

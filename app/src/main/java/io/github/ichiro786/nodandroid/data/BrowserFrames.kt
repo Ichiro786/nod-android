@@ -56,3 +56,11 @@ internal fun parseFrameAck(raw: String): BrowserFrameAck? {
     }
     return BrowserFrameAck(cleanOrigin, originMalformed, revision, privacy, cursor)
 }
+
+/** A successful transport status cannot confirm that host input reached the intended revision. */
+internal fun confirmedBrowserRevision(raw: String, previous: Long?): Long {
+    val obj = wire.parseToJsonElement(raw) as JsonObject
+    check(obj["ok"] == JsonPrimitive(true))
+    val revision = (obj["revision"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+    return checkNotNull(revision?.takeIf { previous != null && it > previous })
+}

@@ -76,7 +76,9 @@ internal class PairingStore(private val context: Context) {
     }
 
     suspend fun save(pair: Pairing?, newPairing: Boolean) = withContext(Dispatchers.IO) {
-        PhoneAlerts(context).clear()
+        val delivery = PhoneAlerts(context)
+        val app = context.applicationContext as? NodApplication
+        if (app != null && delivery.remoteDevice != null) delivery.stopDelivery(app.repository) else delivery.clear()
         if (pair == null) {
             store.edit { it.clear() }
         } else {

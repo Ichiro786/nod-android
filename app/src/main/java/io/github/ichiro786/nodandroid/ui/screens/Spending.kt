@@ -100,7 +100,6 @@ internal fun spendNotes(view: TrustView): List<String> {
         dayProgress,
         month.forecastUsd?.takeIf { it > month.spentUsd }?.let { "Heading for about ${dollars(it)} by the end of the month" },
         planEstimate,
-        preparationSummaryText(view.preparation),
         when {
             view.preparation?.exhausted == true -> "Proactive work is paused until next month."
             view.preparation?.reached == true -> "Some proactive work is paused because it doesn’t fit what’s left this month."
@@ -161,7 +160,8 @@ internal fun SpendCard(
         usage.lanes.values.any { it.total > 0.0 || it.hasTokens } ||
             usage.own.any { it.total > 0.0 || it.hasTokens }
         )
-    val hasBreakdown = spend.notes.isNotEmpty() || hasDaily || hasUsage || usageError
+    val budget = preparationSummaryText(view.preparation)
+    val hasBreakdown = budget != null || spend.notes.isNotEmpty() || hasDaily || hasUsage || usageError
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Model spend this month", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -191,6 +191,7 @@ internal fun SpendCard(
                     if (hasDaily) {
                         DailySpendChart(view.month?.daily.orEmpty(), view.month?.days, reached)
                     }
+                    budget?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     if (spend.notes.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             spend.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }

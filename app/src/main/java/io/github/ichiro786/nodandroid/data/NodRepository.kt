@@ -1036,10 +1036,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
                             finishSend("Conversation changed. Review before retrying.")
                             return@launch
                         }
-                        outgoing.replyToMessageId?.takeIf { target -> chat.messages.none { it.id == target } }?.let { target ->
+                        outgoing.replyToMessageId?.takeIf { target -> outgoing.quotedText != null || chat.messages.none { it.id == target } }?.let { target ->
                             require(target.matches(Regex("[a-zA-Z0-9_-]+")) && safeInput(target))
                             val page = client.around(target, botId, limit = 1)
-                            if (target in chat.hidden || page.none { it.id == target && it.botId == botId && !it.computerOnly }) {
+                            val quote = outgoing.quotedText
+                            if (target in chat.hidden || page.none { it.id == target && it.botId == botId && !it.computerOnly &&
+                                    (quote == null || (quote in it.quotable && it.turnId !in chat.verification)) }) {
                                 finishSend("Original message unavailable.")
                                 return@launch
                             }

@@ -38,6 +38,11 @@ class ConversationTest {
         assertTrue(held.release(home).second.isEmpty())
         assertEquals(next, wire.decodeFromString<Unsent>(wire.encodeToString(Unsent.serializer(), held.unsent().single())).message)
         assertEquals(listOf(next), held.copy(turns = emptySet()).release(home).second)
+        for (status in listOf("waiting", "cancelled", "failed")) {
+            val stopped = held.copy(turns = emptySet(), latestTurn = Turn(turn, status)).release(home)
+            assertTrue(stopped.second.isEmpty())
+            assertTrue("a" in stopped.first.failedSends)
+        }
         assertTrue("a" in held.copy(turns = emptySet(), verification = setOf(turn)).release(home).first.failedSends)
     }
 

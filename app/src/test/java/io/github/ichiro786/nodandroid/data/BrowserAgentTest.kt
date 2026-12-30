@@ -230,6 +230,14 @@ class BrowserAgentTest {
         assertNull(parseCursorHeaders("1.5", "0.5"))
     }
 
+    @Test fun inputRequiresNewRevisionAndAffirmativeReceipt() {
+        assertEquals(43L, confirmedBrowserRevision("""{"ok":true,"revision":43}""", 42L))
+        for (ack in listOf("{}", """{"ok":true,"revision":42}""", """{"ok":false,"revision":43}""",
+            """{"ok":true,"revision":"43"}""")) {
+            assertTrue(runCatching { confirmedBrowserRevision(ack, 42L) }.isFailure)
+        }
+    }
+
     @Test fun parsesTakeoverAndControlResponses() {
         val pending = parseTakeoverResponse(202, """{"state":"pending","requestId":"$reqId","revision":43}""", reqId)
         assertEquals(TakeoverOutcome.Pending(reqId, 43L), pending)

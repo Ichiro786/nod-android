@@ -25,7 +25,7 @@ internal fun List<TaskEvent>.grouped(): List<TaskEventRow> {
         val same = last != null && event.type != "message" && event.type != "step" &&
             last.event.type == event.type && last.event.summary == event.summary &&
             last.event.site == event.site && last.event.parentRunId == event.parentRunId
-        if (same) rows[rows.lastIndex] = TaskEventRow(last.event, last.count + 1)
+        if (same) rows[rows.lastIndex] = TaskEventRow(event, last.count + 1)
         else rows += TaskEventRow(event, 1)
     }
     return rows

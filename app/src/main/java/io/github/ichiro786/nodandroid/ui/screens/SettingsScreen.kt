@@ -266,7 +266,7 @@ internal fun SettingsScreen(
     if (disconnecting) {
         TrustConfirm(
             "Disconnect from ${serverName(home.origin) ?: "this server"}?",
-            "This phone forgets the server address and token. You’ll need to pair again to use Nod here.",
+            "This phone forgets the server address and token. You’ll need to pair again. If remote alerts are on, revoke them in Host controls first to confirm removal.",
             "Disconnect", { disconnecting = false },
         ) {
             disconnecting = false

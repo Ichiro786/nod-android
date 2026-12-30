@@ -74,7 +74,16 @@ private fun BrowserView(
         cursor = null
     }
 
+    var requiresV1 by remember(turn) { mutableStateOf(false) }
     fun applyBrowser(current: CurrentBrowser?) {
+        if (current?.hasControlV1Capability == true) requiresV1 = true
+        if (requiresV1 && current?.hasControlV1Capability != true) {
+            browserChecked = false
+            failed = true
+            frame = null
+            clearSensitiveState()
+            return
+        }
         browser = current
         val v1 = current?.validatedControlV1()
         if (v1 != null) {
@@ -99,7 +108,8 @@ private fun BrowserView(
     fun refreshBrowser() {
         val repo = work ?: return
         scope.launch {
-            runCatching { repo.browser() }.onSuccess(::applyBrowser)
+            browserChecked = false
+            runCatching { repo.browser() }.onSuccess(::applyBrowser).onFailure { failed = true }
         }
     }
 
@@ -116,7 +126,7 @@ private fun BrowserView(
         frame = null
     }
 
-    val hasV1 = browser?.hasControlV1Capability == true
+    val hasV1 = requiresV1 || browser?.hasControlV1Capability == true
     val v1 = browser?.validatedControlV1()
     val v1Invalid = hasV1 && (v1 == null || v1.origin == null || v1.turnId != turn || v1.control !in setOf(BrowserControl.Owner, BrowserControl.Offered))
     val v1Mode = hasV1 && v1 != null
@@ -262,9 +272,8 @@ private fun BrowserView(
                     val payload = browserInputRequest(turn, batch, useV1, expectedOrigin, currentRev, expectedHandoff)
                     val raw = api.request("browser-handoff", payload)
                     if (useV1) {
-                        val ackRev = runCatching { (wire.parseToJsonElement(raw) as? JsonObject)?.get("revision") as? JsonPrimitive }
-                            .getOrNull()?.longOrNull?.takeIf { it >= 0L }
-                        if (ackRev != null && (revision == null || ackRev >= revision!!)) revision = ackRev
+                        val ackRev = confirmedBrowserRevision(raw, currentRev)
+                        if (revision == null || ackRev > revision!!) revision = ackRev
                     }
                 }
             } catch (e: CancellationException) {
@@ -285,6 +294,8 @@ private fun BrowserView(
                 }
             } catch (_: Exception) {
                 clearSensitiveState()
+                frame = null
+                failed = true
                 inputError = "Input could not be confirmed. Check the page before retrying."
             } finally {
                 sending = false
@@ -315,14 +326,18 @@ private fun BrowserView(
                     try {
                         val raw = api.request("browser-handoff/navigate", payload)
                         if (useV1) {
-                            val ackRev = runCatching { (wire.parseToJsonElement(raw) as? JsonObject)?.get("revision") as? JsonPrimitive }
-                                .getOrNull()?.longOrNull?.takeIf { it >= 0L }
-                            if (ackRev != null && (revision == null || ackRev >= revision!!)) revision = ackRev
+                            val ackRev = confirmedBrowserRevision(raw, expectedRevision)
+                            if (revision == null || ackRev > revision!!) revision = ackRev
                         }
                     } catch (e: HttpFailure) {
                         clearSensitiveState()
                         if (e.code == 423) { privatePage = true; frame = null }
                         else if (e.code == 409) refreshBrowser()
+                        throw e
+                    } catch (e: Exception) {
+                        clearSensitiveState()
+                        frame = null
+                        failed = true
                         throw e
                     }
                 }

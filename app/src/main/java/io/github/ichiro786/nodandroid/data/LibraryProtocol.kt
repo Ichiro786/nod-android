@@ -367,7 +367,7 @@ internal fun whatsappChatUrl(accountHandle: String?): String? {
 }
 
 internal fun collapseNewlines(value: String): String =
-    value.replace(Regex("[\\r\\n]+"), " ")
+    value.replace(Regex("[\\r\\n]+"), " ").trim()
 
 internal fun telegramSetupPayload(botToken: String, webhookUrl: String = "") = buildJsonObject {
     put("botToken", collapseNewlines(botToken).trim())
