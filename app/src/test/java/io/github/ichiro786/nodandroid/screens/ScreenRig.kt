@@ -80,6 +80,16 @@ abstract class ScreenRig {
         captureScreenRoboImage("${System.getProperty("nod.screens")}/$name.png")
     }
 
+    /** Tool names are accessible while the visual reply pill remains dots only. */
+    internal fun assertDots(label: String) {
+        val dots = hasContentDescription(label, substring = true)
+        pump({ "Missing reply pill: $label" }) {
+            rule.onAllNodes(dots, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNode(dots, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText(label, substring = true).assertDoesNotExist()
+    }
+
     internal fun await(text: String) = pump({ "\"$text\" never appeared" }) {
         rule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }

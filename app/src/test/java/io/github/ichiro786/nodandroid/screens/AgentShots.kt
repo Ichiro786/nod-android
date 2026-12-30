@@ -16,11 +16,11 @@ class AgentShots : ScreenRig() {
 
     @Test fun replyDots() { working(null); launch(); await("On it."); shot("reply-dots") }
 
-    @Test fun replyDotsForATask() { working("Using Nod’s browser", task = true, site = "parkside.example"); launch(); await("Using Nod’s browser"); shot("reply-dots-task") }
+    @Test fun replyDotsForATask() { working("Using Nod’s browser", task = true, site = "parkside.example"); launch(); assertDots("Using Nod’s browser"); shot("reply-dots-task") }
 
     @Test fun activitySheet() {
         working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
-        launch(); await("Using Nod’s browser")
+        launch(); assertDots("Using Nod’s browser")
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
         await("Clicked"); shot("agent-activity")
     }
@@ -28,7 +28,7 @@ class AgentShots : ScreenRig() {
     @Test fun browserSheet() {
         working("Using Nod’s browser", task = true, site = "parkside.example", recent = steps)
         host.overrides["browser"] = Fixtures.browsing; host.pictures["browser/screen"] = clinicPage()
-        launch(); await("Using Nod’s browser")
+        launch(); assertDots("Using Nod’s browser")
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
         await("Clicked")
         rule.onNodeWithText("Browser").performClick()

@@ -10,7 +10,7 @@ class BaselineShots : ScreenRig() {
     @Test fun working() {
         host.turns = """[{"id":"${uuid(95)}","status":"running","source":"user"}]"""
         host.activity = """[{"turnId":"${uuid(95)}","since":"${Fixtures.ago(1)}","doing":"tool","tool":"Reading Pricing 2027"}]"""
-        launch(); await("Reading Pricing"); shot("chat-working")
+        launch(); assertDots("Reading Pricing"); shot("chat-working")
     }
 
     @Test fun drawer() { launch(); rule.onNodeWithContentDescription("Open menu").performClick(); shot("drawer") }
