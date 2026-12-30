@@ -1,13 +1,25 @@
 package io.github.ichiro786.nodandroid.screens
 
+import android.content.pm.ProviderInfo
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.ui.test.*
+import androidx.core.app.ActivityOptionsCompat
 import io.github.ichiro786.nodandroid.data.ProfilePreferences
 import io.github.ichiro786.nodandroid.data.cameraTarget
 import io.github.ichiro786.nodandroid.data.profileScope
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.robolectric.Robolectric
 
 class ProfileShots : ScreenRig() {
     @Test fun photoImportKeepsOnlyABoundedSquareOnThisMachine() = runBlocking {
@@ -28,6 +40,45 @@ class ProfileShots : ScreenRig() {
         assertEquals(null, ProfilePreferences(context, "https://other.example:443").records.first().photo)
         local.changePhoto(null)
         assertEquals(null, local.records.first().photo)
+    }
+
+    @Test fun closingTheSheetMidImportStillSavesThePhoto() {
+        val source = File(rule.activity.cacheDir, "slow-photo.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        source.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        SlowPhotos.file = source
+        SlowPhotos.opened = CountDownLatch(1)
+        SlowPhotos.release = CountDownLatch(1)
+        Robolectric.buildContentProvider(SlowPhotos::class.java)
+            .create(ProviderInfo().apply { authority = "slow.photos"; grantUriPermissions = true })
+        resultOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    @Suppress("UNCHECKED_CAST")
+                    dispatchResult(requestCode, Uri.parse("content://slow.photos/one") as O)
+                }
+            }
+        }
+        launch()
+        val store = ProfilePreferences(rule.activity, requireNotNull(profileScope(repository.home.value.origin)))
+        runBlocking { store.changePhoto(null) }
+        try {
+            rule.onNodeWithContentDescription("Open Settings").performClick()
+            await("Apps and channels")
+            rule.onNodeWithContentDescription("Edit profile").performClick()
+            await("Your profile")
+            rule.onNodeWithText("Add photo").performClick()
+            pump({ "Photo never opened" }) { SlowPhotos.opened.count == 0L }
+            // Back on the activity leaves Settings as well, so this covers both ways a sheet can go away.
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            pump({ "Sheet stayed open" }) { rule.onAllNodesWithText("Your profile").fetchSemanticsNodes().isEmpty() }
+            assertNull(runBlocking { store.records.first() }.photo)
+            SlowPhotos.release.countDown()
+            pump({ "Closing the sheet lost the photo" }) { runBlocking { store.records.first() }.photo != null }
+        } finally {
+            SlowPhotos.release.countDown()
+            runBlocking { store.changePhoto(null) }
+        }
     }
 
     @Test fun localProfileAndMachine() {
@@ -62,5 +113,25 @@ class ProfileShots : ScreenRig() {
                 store.rename(true, before.alias.orEmpty())
             }
         }
+    }
+}
+
+/** Holds a read open until the test lets it finish, like a photo still downloading from the cloud. */
+class SlowPhotos : android.content.ContentProvider() {
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = "image/png"
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?) = null
+    override fun insert(uri: Uri, values: android.content.ContentValues?) = null
+    override fun update(uri: Uri, values: android.content.ContentValues?, selection: String?, args: Array<String>?) = 0
+    override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        opened.countDown()
+        release.await(20, TimeUnit.SECONDS)
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+    companion object {
+        lateinit var file: File
+        @Volatile var opened = CountDownLatch(1)
+        @Volatile var release = CountDownLatch(1)
     }
 }

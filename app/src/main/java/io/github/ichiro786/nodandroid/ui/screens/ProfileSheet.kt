@@ -29,6 +29,10 @@ import io.github.ichiro786.nodandroid.ui.components.connectionMood
 import io.github.ichiro786.nodandroid.ui.components.serverName
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 @Composable
@@ -50,63 +54,88 @@ internal fun ProfileHeader(home: Home, profile: LocalProfile, owner: String?, ed
     }
 }
 
-@Composable
-private fun profileStore(origin: String?): ProfilePreferences? {
-    val app = LocalContext.current.applicationContext
-    return remember(app, origin) { profileScope(origin)?.let { ProfilePreferences(app, it) } }
-}
+// Short local writes. Closing the sheet or leaving Settings must not undo a save the owner asked for.
+private val profileWrites = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-@Composable
-internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, close: () -> Unit) {
-    val origin = home.origin
-    val store = profileStore(origin)
-    val scope = rememberCoroutineScope()
-    var editingMachine by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+/** Dismissing a sheet only cancels its wait for the result, never the write. */
+internal class ProfileEdits(private val store: ProfilePreferences) {
+    var savingPhoto by mutableStateOf(false)
+        private set
+    var photoError by mutableStateOf<String?>(null)
+        private set
+
     fun changePhoto(uri: Uri?) {
-        if (saving || store == null) return
-        saving = true
-        error = null
-        scope.launch {
+        if (savingPhoto) return
+        savingPhoto = true
+        photoError = null
+        profileWrites.launch {
             try {
                 store.changePhoto(uri)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "Couldn’t update the photo. Try again or choose a different image."
+                photoError = "Couldn’t update the photo. Try again or choose a different image."
             } finally {
-                saving = false
+                savingPhoto = false
             }
         }
     }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePhoto(uri) }
+
+    fun rename(machine: Boolean, value: String) = profileWrites.async {
+        try {
+            store.rename(machine, value)
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+}
+
+@Composable
+internal fun rememberProfileEdits(origin: String?): ProfileEdits? {
+    val app = LocalContext.current.applicationContext
+    return remember(app, origin) {
+        profileScope(origin)?.let { ProfileEdits(ProfilePreferences(app, it)) }
+    }
+}
+
+@Composable
+internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edits: ProfileEdits?, close: () -> Unit) {
+    val origin = home.origin
+    var editingMachine by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val saving = edits?.savingPhoto == true
+    var pickerError by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) edits?.changePhoto(uri) }
     val colors = MaterialTheme.colorScheme
     val machine = editingMachine
     WorkSheet(if (machine == null) "Your profile" else nameTitle(machine), close) {
         if (machine != null) {
-            ProfileNameEditor(origin, profile, machine) { editingMachine = null }
+            ProfileNameEditor(origin, profile, machine, edits) { editingMachine = null }
             return@WorkSheet
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ProfileAvatar(profile, Modifier.size(104.dp), owner ?: "You")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(enabled = store != null && !saving, onClick = {
+                FilledTonalButton(enabled = edits != null && !saving, onClick = {
+                    pickerError = null
                     try {
                         picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                     } catch (_: ActivityNotFoundException) {
-                        error = "No photo picker is available on this phone."
+                        pickerError = "No photo picker is available on this phone."
                     } catch (_: SecurityException) {
-                        error = "This phone blocked access to the photo picker."
+                        pickerError = "This phone blocked access to the photo picker."
                     }
                 }) { Text(if (saving) "Saving…" else if (profile.photo == null) "Add photo" else "Change photo") }
-                if (profile.photo != null) TextButton(enabled = !saving, onClick = { changePhoto(null) }) { Text("Remove") }
+                if (profile.photo != null && edits != null) TextButton(enabled = !saving, onClick = {
+                    pickerError = null
+                    edits.changePhoto(null)
+                }) { Text("Remove") }
             }
-            error?.let { Text(it, color = colors.error) }
+            (pickerError ?: edits?.photoError)?.let { Text(it, color = colors.error) }
             Text("Saved on this phone for ${serverName(origin) ?: "this machine"} only.",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            if (store != null) {
+            if (edits != null) {
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
                     Column {
                         SettingsRow("Display name", profile.name ?: owner ?: "You", Icons.Outlined.Create) { editingMachine = false }
@@ -137,13 +166,12 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, clo
 private fun nameTitle(machine: Boolean) = if (machine) "Machine name" else "Display name"
 
 @Composable
-internal fun ProfileNameDialog(origin: String?, profile: LocalProfile, machine: Boolean, close: () -> Unit) {
-    WorkSheet(nameTitle(machine), close) { ProfileNameEditor(origin, profile, machine, close) }
+internal fun ProfileNameDialog(origin: String?, profile: LocalProfile, machine: Boolean, edits: ProfileEdits?, close: () -> Unit) {
+    WorkSheet(nameTitle(machine), close) { ProfileNameEditor(origin, profile, machine, edits, close) }
 }
 
 @Composable
-private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: Boolean, close: () -> Unit) {
-    val store = profileStore(origin)
+private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: Boolean, edits: ProfileEdits?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var value by rememberSaveable { mutableStateOf((if (machine) profile.alias else profile.name).orEmpty()) }
     var failed by remember { mutableStateOf(false) }
@@ -151,9 +179,9 @@ private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: B
     val valid = value.isBlank() || profileLabel(value) != null
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
         OutlinedTextField(value, { value = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
-            isError = !valid || failed || store == null, label = { Text(nameTitle(machine)) }, supportingText = {
+            isError = !valid || failed || edits == null, label = { Text(nameTitle(machine)) }, supportingText = {
                 Text(when {
-                    store == null -> "Pair a machine first."
+                    edits == null -> "Pair a machine first."
                     failed -> "Couldn’t save. Try again."
                     !valid -> "Use a single line of up to $ProfileNameLimit characters."
                     machine -> "Only on this phone. Leave blank to use ${serverName(origin) ?: "the host name"}."
@@ -162,13 +190,11 @@ private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: B
             })
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = close, enabled = !saving) { Text("Cancel") }
-            Button(enabled = valid && !saving && store != null, onClick = {
+            Button(enabled = valid && !saving && edits != null, onClick = {
+                val result = edits?.rename(machine, value) ?: return@Button
                 saving = true
                 scope.launch {
-                    try {
-                        store?.rename(machine, value)
-                        close()
-                    } catch (_: IOException) {
+                    if (result.await()) close() else {
                         failed = true
                         saving = false
                     }

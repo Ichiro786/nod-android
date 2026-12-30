@@ -125,10 +125,11 @@ internal fun SettingsScreen(
     val owner = account.value?.user?.name?.trim()?.takeIf { it.isNotEmpty() }
 
     val profile = rememberLocalProfile(home.origin)
+    val edits = rememberProfileEdits(home.origin)
     var showProfile by rememberSaveable(home.origin) { mutableStateOf(false) }
     var renameMachine by rememberSaveable(home.origin) { mutableStateOf(false) }
-    if (showProfile) ProfileSheet(home, profile, owner) { showProfile = false }
-    if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true) { renameMachine = false }
+    if (showProfile) ProfileSheet(home, profile, owner, edits) { showProfile = false }
+    if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true, edits = edits) { renameMachine = false }
 
     LazyColumn(
         state = list,
