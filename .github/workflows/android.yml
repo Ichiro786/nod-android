@@ -49,11 +49,19 @@ jobs:
           printf '%s' "$NOD_KEYSTORE_BASE64" | base64 --decode > "$NOD_KEYSTORE_PATH"
           unset NOD_KEYSTORE_BASE64
           ./gradlew --no-daemon assembleRelease bundleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/nod-universal.apk"
+          ./gradlew --no-daemon -PnodArm64=true assembleRelease
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - if: steps.release.outputs.signed == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: nod-signed-apk
+          path: ${{ runner.temp }}/nod-universal.apk
+          if-no-files-found: error
+      - if: steps.release.outputs.signed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-signed-arm64-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - if: steps.release.outputs.signed == 'true'
