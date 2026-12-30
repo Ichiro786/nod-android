@@ -7,10 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ichiro786.nodandroid.data.NodState
 
 /** Which of the bot looks an id gets. Stable, so a bot keeps its shape and tone everywhere. */
@@ -33,7 +31,13 @@ internal fun BotAvatar(id: String?, initial: String, size: Dp, status: ChatStatu
                 colors.secondaryContainer to colors.onSecondaryContainer, colors.primaryContainer to colors.onPrimaryContainer)
             val (fill, ink) = tones[botLook(id, tones.size)]
             Box(Modifier.fillMaxSize().background(fill, shapes[botLook(id, shapes.size)].toShape()), contentAlignment = Alignment.Center) {
-                Text(initial, color = ink, style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontSize = (size.value * .38f).sp)))
+                val type = MaterialTheme.typography
+                val style = when {
+                    size <= 40.dp -> type.labelLarge
+                    size <= 48.dp -> type.titleMedium
+                    else -> type.headlineSmall
+                }
+                Text(initial, color = ink, style = style, maxLines = 1)
             }
         }
         if (status != ChatStatus.Idle) {

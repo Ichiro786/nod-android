@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import io.github.ichiro786.nodandroid.ui.GrowSpot
 import io.github.ichiro786.nodandroid.ui.morphThrough
 import androidx.lifecycle.Lifecycle
@@ -257,8 +259,6 @@ internal fun ChatComposer(
                 FilterChip(!defer, { defer = false }, { Text("Send now") })
                 FilterChip(defer, { defer = true }, { Text("Queue after reply") })
             }
-            Text(if (defer) "Wait on this phone until the turn ends." else "Send a follow-up to steer Nod. The host decides when it’s read.",
-                style = MaterialTheme.typography.bodySmall)
         }
         ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -279,22 +279,38 @@ internal fun ChatComposer(
         ComposerLine(files.takeIf { it.isNotEmpty() }, "Composer files") { list ->
             UploadRow(list, waiting, tray::retry, tray::remove) { tray.sendWhenReady(false) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (meter != null) {
                 RecordingPill(meter, haze, Modifier.weight(1f)) {
                     discard()
                     haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
                 }
             } else {
-                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton({ focusManager.clearFocus(); openPicker() }, Modifier.onPlaced(plus::place), enabled = progress == null, shape = CircleShape,
+                val motion = MaterialTheme.motionScheme
+                var multiline by remember { mutableStateOf(false) }
+                var contentWidth by remember { mutableIntStateOf(0) }
+                var proseWidth by remember { mutableFloatStateOf(0f) }
+                val button = 48.dp
+                val inset = 10.dp
+                // Test against the width WITH the mic. Using line count alone would oscillate
+                // when removing the mic lets a wrapped draft fit on a single line again.
+                val reserved = with(LocalDensity.current) { 2 * (button.roundToPx() + inset.roundToPx()) }
+                val fitsMic = !multiline && proseWidth <= contentWidth - reserved
+                val radius by animateDpAsState(if (multiline) 24.dp else 30.dp,
+                    motion.fastSpatialSpec(), label = "Draft corners")
+                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(radius))
+                    .padding(6.dp).onSizeChanged { contentWidth = it.width }, verticalAlignment = Alignment.Bottom) {
+                    FilledTonalIconButton({ focusManager.clearFocus(); openPicker() }, Modifier.size(button).onPlaced(plus::place), enabled = progress == null, shape = CircleShape,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
                         Icon(Icons.Default.Add, "Attachments and chat options")
                     }
                     BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).padding(horizontal = 8.dp, vertical = 12.dp),
-                        enabled = progress == null, maxLines = 6, cursorBrush = SolidColor(colors.primary),
+                        Modifier.weight(1f).heightIn(min = button).focusRequester(focus).padding(horizontal = inset, vertical = 8.dp),
+                        enabled = progress == null, maxLines = 5, cursorBrush = SolidColor(colors.primary),
+                        onTextLayout = {
+                            multiline = it.lineCount > 1
+                            proseWidth = it.multiParagraph.maxIntrinsicWidth
+                        },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         decorationBox = { field ->
                             Box(contentAlignment = Alignment.CenterStart) {
@@ -305,14 +321,17 @@ internal fun ChatComposer(
                             }
                         })
                     // The model choice steps aside once you start writing, so the draft gets the width.
-                    val motion = MaterialTheme.motionScheme
                     AnimatedVisibility(home.botId == null && draft.text.isEmpty(),
                         enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
                         exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
                         repository.models?.let { ChatModels(it, repository.health.collectAsState().value) }
                     }
-                    if (!showMic && files.isEmpty()) IconButton(::startRecording, enabled = available && files.isEmpty()) {
-                        ComposerIcon(ComposerAction.Record)
+                    AnimatedVisibility(!showMic && files.isEmpty() && fitsMic,
+                        enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                        IconButton(::startRecording, Modifier.size(button), enabled = available && files.isEmpty()) {
+                            ComposerIcon(ComposerAction.Record)
+                        }
                     }
                 }
             }

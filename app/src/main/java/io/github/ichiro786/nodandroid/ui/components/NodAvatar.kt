@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -33,6 +34,7 @@ import kotlin.math.sin
 
 private val Band = Stroke(53f)
 private val Orbit = Stroke(13f, cap = StrokeCap.Round)
+private val Comet = Stroke(22f, cap = StrokeCap.Round)
 private val DoneStart = Offset(130f, 200f)
 private val DoneMid = Offset(171f, 240f)
 private val DoneEnd = Offset(243f, 163f)
@@ -141,8 +143,8 @@ internal fun NodAvatar(
             weightBuffer[i] = weights[i].value
             fadeBuffer[i] = fades[i].value.coerceIn(0f, 1f)
         }
-        val t = seconds.floatValue
-        val beat = accent.value
+        val t = if (motion) seconds.floatValue else 0f
+        val beat = if (motion) accent.value else 0f
         val wave = sin(t * NodTau / 2.4f)
         val pulse = (1f - cos(t * NodTau / 1.6f)) / 2
         val ring = animatedRing?.value ?: targetRing
@@ -162,7 +164,20 @@ internal fun NodAvatar(
             if (abs(errorTurn) > .01f) rotate(errorTurn, Offset.Zero)
             translate(-200f, -200f)
         }) {
-            drawCircle(ring, 133f, NodHub, alpha, style = Band)
+            val needsYou = fadeBuffer[NeedsYou.ordinal]
+            drawCircle(ring, 133f + 4f * needsYou * pulse, NodHub, alpha, style = Band)
+
+            val thinking = fadeBuffer[Thinking.ordinal]
+            if (thinking > .005f) {
+                val breath = (1f + wave) / 2f
+                drawCircle(pink, 24f + 14f * breath, NodHub, (.28f + .27f * breath) * thinking * alpha)
+            }
+            val working = fadeBuffer[Working.ordinal]
+            if (working > .005f) {
+                val head = angle.floatValue * 360f / NodTau
+                drawArc(pink, head - 60f, 60f, false, NodHub - Offset(dotRadius, dotRadius),
+                    Size(2f * dotRadius, 2f * dotRadius), alpha = .55f * working * alpha, style = Comet)
+            }
 
             val listening = fadeBuffer[Listening.ordinal]
             if (listening > .005f) {
@@ -212,9 +227,12 @@ internal fun NodAvatar(
                 }
             }
 
-            val needsYou = fadeBuffer[NeedsYou.ordinal]
             if (needsYou > .005f) {
-                drawCircle(pink, 68f + 22f * pulse, dot, .25f * (1 - pulse) * needsYou * alpha)
+                for (i in 0..1) {
+                    val phase = (t / 1.6f + i * .5f) % 1f
+                    drawCircle(pink, radius + 56f * phase, dot,
+                        .45f * (1f - phase) * needsYou * alpha, style = Orbit)
+                }
             }
 
             drawCircle(pink, radius, dot, alpha)

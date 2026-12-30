@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.sin
 
 class NodLogoTest {
     @Test fun everyPoseHasADistinctAccessibleName() {
@@ -78,7 +79,8 @@ class NodLogoTest {
             this[NodState.NeedsYou.ordinal] = 0.5f
         }
         assertEquals(61f, blendDotSize(needsMid, pulse = 1f, wave = 0f, beat = 0f), 0.001f)
-        assertEquals(8f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
+        assertEquals(12f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
+        assertEquals(3f, blendRise(needsMid, t = 0f, pulse = .5f), 0.001f)
 
         // Zero weights fall back cleanly to target pose without NaN.
         val zero = FloatArray(NodState.entries.size)
@@ -104,6 +106,31 @@ class NodLogoTest {
     }
 
     private val frame = 1f / 60f
+
+    @Test fun thinkingSwingsAroundTheTopEvenAfterWorking() {
+        val motor = OrbitMotor().apply { rest(NodState.Working) }
+        repeat(180) { motor.step(NodState.Working, frame) }
+        val top = NodState.Thinking.dotAngle(0f)
+        val swings = (1..480).map { tick ->
+            motor.step(NodState.Thinking, frame, sin(tick * frame * NodTau / 2.4f))
+            shortestAngleDelta(top, motor.angle)
+        }.takeLast(240)
+        assertTrue(swings.all { it in -0.45f..0.45f })
+        assertTrue(swings.min() < -.2f && swings.max() > .2f)
+        motor.rest(NodState.Thinking)
+        assertEquals(top, motor.angle, .001f)
+        assertEquals(0f, motor.speed, .001f)
+    }
+
+    @Test fun interruptedThinkingCoastStillSettlesAtIdle() {
+        for (phase in 0..40) {
+            val motor = OrbitMotor().apply { rest(NodState.Working) }
+            repeat(120 + phase * 3) { motor.step(NodState.Working, frame) }
+            repeat(12) { motor.step(NodState.Thinking, frame) }
+            repeat(600) { motor.step(NodState.Idle, frame) }
+            assertTrue("stalled at phase $phase", motor.settled(NodState.Idle))
+        }
+    }
 
     @Test fun theDotNeverTeleportsHoweverPosesChange() {
         // The fastest the dot may go in one frame, a little over the working orbit.

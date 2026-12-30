@@ -57,7 +57,7 @@ internal fun NodState.dotRadius(wave: Float): Float = when (this) {
 
 /** Where the dot sits when nothing moves. Circling poses have a place too, so a still picture tells them apart. */
 internal fun NodState.dotAngle(wave: Float): Float = when (this) {
-    Thinking -> -1.57f
+    Thinking -> -NodTau / 4f + .42f * wave
     Working -> 2.36f
     Asleep -> atan2(322f - NodHub.y, (287f + 6f * wave) - NodHub.x)
     else -> SatelliteAngle
@@ -83,7 +83,6 @@ internal fun dotOffset(radius: Float, angle: Float): Offset =
 /** How fast the dot circles the ring in each pose, in radians a second. Zero is a pose with a resting place. */
 internal fun NodState.orbitSpeed(): Float = when (this) {
     Working -> NodTau / 1.9f
-    Thinking -> NodTau / 3.2f
     else -> 0f
 }
 
@@ -104,6 +103,7 @@ internal class OrbitMotor {
     fun rest(state: NodState, wave: Float = 0f) {
         angle = state.dotAngle(wave)
         speed = 0f
+        coasting = false
         goal = angle
         placed = true
     }
@@ -132,7 +132,9 @@ internal class OrbitMotor {
             return
         }
         val rest = state.dotAngle(wave)
-        val old = goal
+        // A new destination can be behind a coasting dot. Replan rather than braking to
+        // zero forever, while still tracking the small continuous shifts of a moving target.
+        val old = goal?.takeUnless { coasting && abs(shortestAngleDelta(it, rest)) > .3f }
         // Coasting stops at the next time round that leaves room to slow down; from a standstill the short way is best.
         val target = if (old != null) old + shortestAngleDelta(old, rest) else {
             val room = speed / Pull
@@ -141,6 +143,8 @@ internal class OrbitMotor {
             else angle + room + ((rest - angle - room) % NodTau + NodTau) % NodTau
         }
         goal = target
+        // Hand off to the spring near moving targets. A coast can only slow, never follow a reversal.
+        if ((state == Thinking || state == Asleep) && abs(target - angle) < .3f) coasting = false
         // Coasting keeps its pace until the last stretch, then fades out. Moving from rest is critically damped. Neither
         // swings past, and neither ever speeds up to get home.
         if (coasting) speed = minOf(speed, (Pull * (target - angle)).coerceAtLeast(0f))
@@ -220,13 +224,13 @@ internal fun blendDotSize(weights: FloatArray, pulse: Float, wave: Float, beat: 
 
 /** The mark rests off-centre to make room for its dot. While the dot circles, the ring moves to the middle. */
 internal fun blendCentring(weights: FloatArray): Float =
-    blendPoseScalar(weights) { if (it.orbitSpeed() > 0f) 1f else 0f }
+    blendPoseScalar(weights) { if (it == Thinking || it == Working) 1f else 0f }
 
 /** Smoothly interpolates vertical bob/bounce offset for the active blend of poses. */
 internal fun blendRise(weights: FloatArray, t: Float, pulse: Float): Float =
     blendPoseScalar(weights) { state ->
         when (state) {
-            NeedsYou -> 16f * pulse * pulse * pulse
+            NeedsYou -> 24f * pulse * pulse
             Asleep -> 9f * sin(t * NodTau / 5f)
             else -> 0f
         }
