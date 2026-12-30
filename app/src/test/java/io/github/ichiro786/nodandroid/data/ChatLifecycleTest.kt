@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatLifecycleTest {
+    @Test fun backgroundLinkOnlyFollowsLiveOwnerReplies() {
+        val chat = Home(connection = Connection.Connected)
+        assertFalse(chat.syncReply)
+        assertTrue(chat.copy(outgoing = listOf(Message("id", "user", "hello"))).syncReply)
+        assertTrue(chat.copy(turns = setOf("live")).syncReply)
+        assertTrue(chat.copy(connection = Connection.Offline, chatRun = ChatRun(RunPhase.Connecting)).syncReply)
+        for (phase in listOf(RunPhase.Waiting, RunPhase.Done, RunPhase.Cancelled, RunPhase.Failed, RunPhase.TimedOut))
+            assertFalse(chat.copy(chatRun = ChatRun(phase)).syncReply)
+        assertFalse(chat.copy(connection = Connection.Unauthorized, turns = setOf("old")).syncReply)
+    }
+
     @Test fun continueOnlyTargetsTheLatestAuthorizedFailureInAnIdleChat() {
         val failed = Message("failed", "assistant", retryable = true)
         val home = Home(connection = Connection.Connected, messages = listOf(failed))

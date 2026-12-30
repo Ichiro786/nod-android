@@ -51,7 +51,7 @@ private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
 
-internal class PairingStore(private val context: Context) {
+internal class PairingStore(internal val context: Context) {
     private val store = context.pairingStore
     val connectivity get() = context.getSystemService(android.net.ConnectivityManager::class.java)
 

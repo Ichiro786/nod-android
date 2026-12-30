@@ -154,8 +154,14 @@ internal class NodRepository(private val store: PairingStore, private val connec
         get() = mutable.value
         set(value) {
             val next = value.copy(chatRun = value.nextRun(now(), System.currentTimeMillis()))
+            val wasLive = mutable.value.syncReply
             mutable.value = next
-            if (foreground && (next.replying || next.phase == RunPhase.TimedOut)) watch()
+            if (foreground && !wasLive && next.syncReply) ReplyService.start(store.context)
+            if (!foreground && wasLive && !next.syncReply) {
+                // Snapshot reconciliation can release a queued follow-up in this same main-loop pass.
+                scope.launch { if (!linkNeeded) pauseLink() }
+            }
+            if (linkNeeded && (next.replying || next.phase == RunPhase.TimedOut)) watch()
         }
     private var watchJob: Job? = null
     private var heardAt = 0L
@@ -176,6 +182,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
     var library: LibraryRepository? = null
         private set
     private var foreground = false
+    private val linkNeeded get() = foreground || data.syncReply
     val isVisible get() = foreground
     private var stream: Job? = null
     private var refreshJob: Job? = null
@@ -217,7 +224,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             var gap = 6_000L
             while (true) {
                 delay(1_000)
-                if (!foreground || !(data.replying || data.phase == RunPhase.TimedOut)) break
+                if (!linkNeeded || !(data.replying || data.phase == RunPhase.TimedOut)) break
                 if (now() - heardAt >= gap && data.connection == Connection.Connected) {
                     heardAt = now()
                     gap = (gap * 3 / 2).coerceAtMost(30_000)
@@ -386,21 +393,24 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (foreground == value) return
         foreground = value
         if (value) {
-            watchNetwork()
+            if (data.syncReply) ReplyService.start(store.context)
+            if (networkWatch?.isActive != true) watchNetwork()
             // A delegated reply is no longer in turns. Switching to Checking here would
             // hide the reply until the resume snapshot arrives, even on a healthy host.
             reconnect(quiet = data.online && (data.replying || data.tasks.any { it.status == "working" } || liveness.fresh(now())))
-        } else {
-            networkWatch?.cancel()
-            recovery?.cancel()
-            stream?.cancel()
-            streamOpen = false
-            graceJob?.cancel()
-            liveness.paused()
-        }
+        } else if (!data.syncReply) pauseLink()
     }
 
-    // Register only while visible. A default-route change bypasses the outstanding backoff
+    private fun pauseLink() {
+        networkWatch?.cancel()
+        recovery?.cancel()
+        stream?.cancel()
+        streamOpen = false
+        graceJob?.cancel()
+        liveness.paused()
+    }
+
+    // Register while visible or receiving a reply. A default-route change bypasses the outstanding backoff
     // and any read still waiting for the previous Wi-Fi/mobile connection to time out.
     private fun watchNetwork() {
         networkWatch = scope.launch {
@@ -416,7 +426,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             }.distinctUntilChanged().drop(1).catch {
                 // Restricted devices can still recover via SSE timeouts and snapshot retries.
             }.collect { network ->
-                if (!foreground || api == null || data.connection == Connection.Unauthorized) return@collect
+                if (!linkNeeded || api == null || data.connection == Connection.Unauthorized) return@collect
                 if (network == null) lost(HttpFailure(0)) else reconnect(quiet = true)
             }
         }
@@ -436,7 +446,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             data = data.copy(connection = Connection.Checking)
         }
         refresh()
-        if (!foreground) return
+        if (!linkNeeded) return
         stream = session.launch {
             val frame = mutableListOf<Event>()
             val backoff = LinkBackoff()
@@ -507,11 +517,11 @@ internal class NodRepository(private val store: PairingStore, private val connec
     }
 
     private fun recover() {
-        if (!foreground || recovery?.isActive == true || data.connection == Connection.Unauthorized) return
+        if (!linkNeeded || recovery?.isActive == true || data.connection == Connection.Unauthorized) return
         recovery = session.launch {
             val backoff = LinkBackoff()
             delay(backoff.next())
-            while (isActive && foreground && data.connection != Connection.Unauthorized) {
+            while (isActive && linkNeeded && data.connection != Connection.Unauthorized) {
                 if (snapshotJob?.isActive != true) follow()
                 snapshotJob?.join()
                 val healthy = data.online && graceJob?.isActive != true
@@ -527,7 +537,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             stream?.cancel()
             snapshotJob?.cancel()
         } else recover()
-        val hold = liveness.hold(now(), data.online, foreground && error.isNetworkFailure())
+        val hold = liveness.hold(now(), data.online, linkNeeded && error.isNetworkFailure())
         if (hold == 0L) {
             graceJob?.cancel()
             offline(error)
@@ -784,6 +794,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
         keepUnsent()
         if (ended) {
+            if (!foreground && old.syncReply && !data.replying) ReplyService.completed(store.context)
             doneJob?.cancel()
             doneJob = session.launch {
                 delay(3000)

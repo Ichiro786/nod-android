@@ -163,7 +163,7 @@ internal class PhoneAlerts(private val context: Context) {
 
     private fun reconcile(items: List<Alert>, silent: Boolean, repository: NodRepository, canAct: Boolean) {
         val current = items.map { it.key }.toSet()
-        manager.activeNotifications.filter { it.tag !in current }.forEach { manager.cancel(it.tag, it.id) }
+manager.activeNotifications.filter { it.tag != null && it.tag !in current }.forEach { manager.cancel(it.tag, it.id) }
         val seen = prefs.getString("seen", "").orEmpty().lines().filter(String::isNotEmpty).toMutableList()
         for (item in items.take(200)) {
             if (item.key in seen) continue
