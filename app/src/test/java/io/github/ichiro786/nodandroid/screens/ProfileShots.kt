@@ -17,11 +17,26 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 
 class ProfileShots : ScreenRig() {
+    @Test fun photoPickerLaunchFailureFallsBackInsteadOfCrashing() {
+        var fallback = false
+        assertTrue(io.github.ichiro786.nodandroid.ui.screens.launchProfilePhotoPicker(
+            primary = { throw IllegalStateException("late registration") },
+            fallback = { fallback = true },
+        ))
+        assertTrue(fallback)
+        assertFalse(io.github.ichiro786.nodandroid.ui.screens.launchProfilePhotoPicker(
+            primary = { throw SecurityException("blocked") },
+            fallback = { throw android.content.ActivityNotFoundException() },
+        ))
+    }
+
     @Test fun photoImportKeepsOnlyABoundedSquareOnThisMachine() = runBlocking {
         val context = rule.activity
         val uri = cameraTarget(context, video = false)

@@ -1,6 +1,10 @@
 package io.github.ichiro786.nodandroid.ui
 
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -133,7 +137,18 @@ internal fun NodApp(
     onDynamicColorChange: (Boolean) -> Unit,
     onShowMessageInfoChange: (Boolean) -> Unit = {},
     onContentReady: () -> Unit = {},
+    pickProfilePhoto: (((Uri?) -> Unit) -> Boolean)? = null,
 ) {
+    // Root-level registration for tests/previews; MainActivity supplies its own
+    // pre-STARTED launcher in production.
+    var profilePhotoResult by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
+    val rootPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        profilePhotoResult?.invoke(uri); profilePhotoResult = null
+    }
+    val pickPhoto: ((Uri?) -> Unit) -> Boolean = pickProfilePhoto ?: { result ->
+        profilePhotoResult = result
+        launchProfilePhotoPicker(primary = { rootPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+    }
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
     val initial = remember(repository) { repository.home.value.withoutReplyText() }
@@ -453,6 +468,7 @@ internal fun NodApp(
                             onOpenSpending = openUsage,
                             onOpenTrust = { nav.navigate(NodRoute.TrustPage(it.name)) { launchSingleTop = true } },
                             onOpenSkills = openSkills,
+                            pickProfilePhoto = pickPhoto,
                         )
                     }
                     place<NodRoute.TrustPage>(gate) { page ->

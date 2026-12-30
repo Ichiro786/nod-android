@@ -1,10 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import android.content.ActivityNotFoundException
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -100,12 +96,11 @@ internal fun rememberProfileEdits(origin: String?): ProfileEdits? {
 }
 
 @Composable
-internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edits: ProfileEdits?, close: () -> Unit) {
+internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edits: ProfileEdits?, pickPhoto: ((Uri?) -> Unit) -> Boolean = { false }, close: () -> Unit) {
     val origin = home.origin
     var editingMachine by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val saving = edits?.savingPhoto == true
     var pickerError by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) edits?.changePhoto(uri) }
     val colors = MaterialTheme.colorScheme
     val machine = editingMachine
     WorkSheet(if (machine == null) "Your profile" else nameTitle(machine), close) {
@@ -119,13 +114,10 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, edi
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(enabled = edits != null && !saving, onClick = {
                     pickerError = null
-                    try {
-                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                    } catch (_: ActivityNotFoundException) {
+                    // The launcher is registered by MainActivity before STARTED. Registering
+                    // here, inside a sheet opened later, crashes on some OEM builds.
+                    if (!pickPhoto { uri -> if (uri != null) edits?.changePhoto(uri) })
                         pickerError = "No photo picker is available on this phone."
-                    } catch (_: SecurityException) {
-                        pickerError = "This phone blocked access to the photo picker."
-                    }
                 }) { Text(if (saving) "Saving…" else if (profile.photo == null) "Add photo" else "Change photo") }
                 if (profile.photo != null && edits != null) TextButton(enabled = !saving, onClick = {
                     pickerError = null
@@ -203,3 +195,9 @@ private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: B
         }
     }
 }
+
+/** OEM picker launches can fail with any RuntimeException; never crash the sheet. */
+internal fun launchProfilePhotoPicker(primary: () -> Unit, fallback: (() -> Unit)? = null): Boolean =
+    try { primary(); true } catch (_: RuntimeException) {
+        if (fallback == null) false else try { fallback(); true } catch (_: RuntimeException) { false }
+    }

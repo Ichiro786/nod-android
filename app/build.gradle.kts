@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.18.1"
+        versionCode = 27
+        versionName = "0.18.2"
         if (providers.gradleProperty("nodArm64").orNull == "true") ndk.abiFilters += "arm64-v8a"
     }
 
@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation(libs.browser)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation.compose)
