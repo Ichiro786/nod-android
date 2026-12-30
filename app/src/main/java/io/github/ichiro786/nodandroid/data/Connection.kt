@@ -301,7 +301,8 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
     private val sync = client.newBuilder()
         .retryOnConnectionFailure(true)
         .connectTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
+        // Large snapshots can take minutes. Bound idle reads, not the whole transfer.
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     // SSE comments every 15s count as socket reads, not EventSourceListener callbacks.
