@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation(libs.browser)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation.compose)
