@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.util.Xml
 import androidx.core.graphics.PathParser
 import java.io.IOException
@@ -70,13 +72,81 @@ internal fun rasterLogo(bytes: ByteArray, subtype: String): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
-/** Rasterize the provider's static path marks only. Never use WebView, resolve resources,
- * interpret styles/scripts or expand XML entities. Unsupported artwork falls through to the account icon. */
-internal fun staticLogo(text: String): Bitmap? {
-    if (text.length > 128 * 1024 || '&' in text || '[' in text || "<!ENTITY" in text) return null
-    val xml = Xml.newPullParser()
-    xml.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
-    xml.setInput(text.reader())
+// Only decode errors are authoritative misses. Network reads happen outside this boundary.
+internal fun staticLogo(text: String): Bitmap? = try {
+    if (text.length > 128 * 1024 || '&' in text || '[' in text || "<!ENTITY" in text) null
+    else drawStaticLogo(text)
+} catch (_: Exception) {
+    null
+}
+
+private fun parser(text: String) = Xml.newPullParser().apply {
+    setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+    setInput(text.reader())
+}
+
+private fun logoColor(value: String): Int = Color.parseColor(
+    if (value.length == 4 && value.startsWith('#')) "#" + value.drop(1).map { "$it$it" }.joinToString("")
+    else value
+)
+
+// Read local paint servers first: Composio often puts defs after the paths that use them.
+private fun gradients(text: String): Map<String, Shader> {
+    if ("linearGradient" !in text) return emptyMap()
+    val xml = parser(text)
+    fun attr(name: String) = xml.getAttributeValue(null, name)
+    fun coordinate(name: String) = attr(name)?.toFloat() ?: 0f
+    val result = mutableMapOf<String, Shader>()
+    var count = 0
+    while (xml.next() != XmlPullParser.END_DOCUMENT) {
+        if (xml.eventType != XmlPullParser.START_TAG) continue
+        require(++count <= 512 && xml.depth <= 24)
+        if (xml.name != "linearGradient" || attr("gradientUnits") != "userSpaceOnUse") continue
+        val id = attr("id") ?: continue
+        val x1 = coordinate("x1")
+        val y1 = coordinate("y1")
+        val x2 = coordinate("x2")
+        val y2 = coordinate("y2")
+        require(listOf(x1, y1, x2, y2).all { it.isFinite() })
+        val colors = mutableListOf<Int>()
+        val offsets = mutableListOf<Float>()
+        while (xml.nextTag() == XmlPullParser.START_TAG) {
+            require(xml.name == "stop" && colors.size < 32 && ++count <= 512)
+            colors += logoColor(attr("stop-color") ?: "black")
+            val offset = coordinate("offset")
+            require(offset in (offsets.lastOrNull() ?: 0f)..1f)
+            offsets += offset
+            require(xml.nextTag() == XmlPullParser.END_TAG)
+        }
+        require(colors.size >= 2)
+        result["url(#$id)"] = LinearGradient(x1, y1, x2, y2, colors.toIntArray(), offsets.toFloatArray(), Shader.TileMode.CLAMP)
+    }
+    return result
+}
+
+private val transformOp = Regex("""(translate|scale|rotate)\(([^()]*)\)""")
+private val separators = Regex("""[\s,]+""")
+
+private fun Canvas.applyTransforms(value: String) {
+    require(value.length <= 512)
+    var remaining = value.trim()
+    while (remaining.isNotEmpty()) {
+        val op = transformOp.matchAt(remaining, 0) ?: error("Unsupported transform")
+        val args = op.groupValues[2].trim().split(separators).map { it.toFloat() }
+        require(args.all { it in -10000f..10000f })
+        when (op.groupValues[1]) {
+            "translate" -> translate(args[0], args.getOrElse(1) { 0f })
+            "scale" -> scale(args[0], args.getOrElse(1) { args[0] })
+            "rotate" -> if (args.size == 1) rotate(args[0]) else rotate(args[0], args[1], args[2])
+        }
+        remaining = remaining.drop(op.value.length).trimStart(' ', ',')
+    }
+}
+
+/** Static geometry only. No WebView, resource resolution, scripts, CSS engine or entity expansion. */
+private fun drawStaticLogo(text: String): Bitmap? {
+    val gradients = gradients(text)
+    val xml = parser(text)
     val side = 160
     val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -90,15 +160,18 @@ internal fun staticLogo(text: String): Bitmap? {
     while (xml.next() != XmlPullParser.END_DOCUMENT) {
         if (xml.eventType == XmlPullParser.END_TAG) {
             if (xml.name == "defs") defs = false
+            canvas.restore()
             fills.removeAt(fills.lastIndex)
             continue
         }
         if (xml.eventType != XmlPullParser.START_TAG) continue
         if (++count > 512 || xml.depth > 24) return null
-        fills.add(attr("fill") ?: fills.last())
+        canvas.save()
+        val style = attr("style")?.split(';')?.associate { it.substringBefore(':').trim() to it.substringAfter(':').trim() }.orEmpty()
+        fills.add(style["fill"] ?: attr("fill") ?: fills.last())
         if (xml.name == "defs") defs = true
         if (defs) continue
-        if (attr("transform") != null || attr("style") != null) return null
+        attr("transform")?.let { canvas.applyTransforms(it) }
         if (xml.depth == 1) {
             if (xml.name != "svg") return null
             val box = attr("viewBox")?.trim()?.split(Regex("[ ,\\s]+"))?.map { it.toFloat() } ?: return null
@@ -112,11 +185,12 @@ internal fun staticLogo(text: String): Bitmap? {
         if (xml.name == "g" || xml.name == "title" || xml.name == "desc") continue
         val fill = fills.last()
         if (fill == "none") continue
-        paint.color = Color.parseColor(fill)
+        paint.shader = gradients[fill]
+        paint.color = if (paint.shader == null) logoColor(fill) else Color.BLACK
         when (xml.name) {
             "path" -> {
                 val path = PathParser.createPathFromPathData(attr("d") ?: return null)
-                if (attr("fill-rule") == "evenodd") path.fillType = Path.FillType.EVEN_ODD
+                if ((style["fill-rule"] ?: attr("fill-rule")) == "evenodd") path.fillType = Path.FillType.EVEN_ODD
                 canvas.drawPath(path, paint)
             }
             "rect" -> {

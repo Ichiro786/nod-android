@@ -1,6 +1,9 @@
 package io.github.ichiro786.nodandroid.data
 
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import io.github.ichiro786.nodandroid.ui.screens.bundledAppIcon
+import io.github.ichiro786.nodandroid.ui.screens.needsLightPlate
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,6 +14,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -19,6 +23,53 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = android.app.Application::class)
 class ProviderLogosTest {
     private val url = "https://logos.composio.dev/api/notes"
+
+    @Test fun complexProviderMarksAreAvailableOffline() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        for (slug in listOf("jira", "asana", "trello", "zoom", "clickup", "supabase", "github")) {
+            val id = checkNotNull(bundledAppIcon(slug))
+            assertEquals(id, bundledAppIcon("${slug}_mcp"))
+            val bitmap = checkNotNull(BitmapFactory.decodeResource(resources, id))
+            assertEquals(160, bitmap.width)
+            assertTrue(slug, (0 until 160 step 8).any { y ->
+                (0 until 160 step 8).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 128 }
+            })
+            if (slug == "github") assertTrue(needsLightPlate(bitmap))
+            if (slug == "asana") assertFalse(needsLightPlate(bitmap))
+        }
+    }
+
+    @Test fun forwardGradientStylesAndShortColorsRespectGroupTransforms() {
+        val mark = checkNotNull(staticLogo("""<svg viewBox="0 0 160 160">
+            <g transform="translate(40 40) scale(2)" style="fill: url(#paint)">
+              <rect width="40" height="40"/>
+            </g>
+            <circle cx="10" cy="10" r="6" fill="#fff"/>
+            <defs><linearGradient id="paint" gradientUnits="userSpaceOnUse" x2="40">
+              <stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/>
+            </linearGradient></defs></svg>"""))
+        assertEquals(Color.WHITE, mark.getPixel(10, 10))
+        assertEquals(Color.TRANSPARENT, mark.getPixel(30, 30))
+        assertTrue(Color.red(mark.getPixel(45, 70)) > 200)
+        assertTrue(Color.blue(mark.getPixel(115, 70)) > 200)
+    }
+
+    @Test fun malformedArtIsCachedUntilTheUiRetry() = runBlocking {
+        var now = 0L
+        var calls = 0
+        val cache = LibraryIconCache({ now }) {
+            calls++
+            staticLogo("""<svg viewBox="0 0 1 1"><path fill="bad-color" d="M0 0"/></svg>""")
+        }
+        assertNull(cache.load(listOf(url)))
+        assertEquals(ICON_MISS_TTL_MS, cache.retryDelayMs(listOf(url)))
+        now = ICON_MISS_TTL_MS - 1
+        assertNull(cache.load(listOf(url)))
+        assertEquals(1, calls)
+        now++
+        assertNull(cache.load(listOf(url)))
+        assertEquals(2, calls)
+    }
 
     @Test fun onlyTheExactProviderAndMatchingServiceAreAccepted() {
         val asset = "https://assets.composio.dev/logos/notes.svg"

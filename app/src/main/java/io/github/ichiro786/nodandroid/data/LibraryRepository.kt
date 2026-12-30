@@ -110,6 +110,7 @@ internal class LibraryRepository(
         if (isSafeAppIconPath(path)) api.appIcon(path) else publicLogos.fetch(path)
     }
     fun cachedIcon(paths: List<String>) = icons.peek(paths)
+    internal fun iconRetryDelayMs(paths: List<String>) = icons.retryDelayMs(paths)
     suspend fun icon(paths: List<String>) = icons.load(paths)
 
     suspend fun renameMcp(slug: String, name: String) {

@@ -64,6 +64,7 @@ class LibraryIconTest {
         val paths = listOf(catalog)
         assertTrue(runCatching { cache.load(paths) }.exceptionOrNull() is CancellationException)
         assertNull(cache.load(paths))
+        assertEquals(1_500L, cache.retryDelayMs(paths))
         assertEquals("recovered", cache.load(paths))
         assertNull(LibraryIconCache<String> { null }.peek(paths))
         repeat(64) { cache.load(listOf("apps/catalog/a$it/icon")) }
