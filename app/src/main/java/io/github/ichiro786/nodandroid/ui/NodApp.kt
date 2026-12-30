@@ -147,7 +147,7 @@ internal fun NodApp(
     }
     val pickPhoto: ((Uri?) -> Unit) -> Boolean = pickProfilePhoto ?: { result ->
         profilePhotoResult = result
-        launchProfilePhotoPicker { rootPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        launchProfilePhotoPicker(primary = { rootPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
     }
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
