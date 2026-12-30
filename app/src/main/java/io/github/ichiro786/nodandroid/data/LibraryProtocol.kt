@@ -90,6 +90,7 @@ private val safeAppIconApiPath = Regex("^apps/(?:catalog/[a-z0-9][a-z0-9_-]{0,79
 
 internal fun catalogIconPath(slug: String, logoUrl: String? = null): String? {
     val matched = logoUrl?.let { safeCatalogIconUrl.matchEntire(it)?.groupValues?.get(1) } ?: return null
+    if (matched != slug && matched != slug.removeSuffix("_mcp")) return null
     return "apps/catalog/$matched/icon"
 }
 

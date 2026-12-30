@@ -212,7 +212,7 @@ internal fun AppsScreen(
     if (selected != null && !revocationWarning && !mcp && rename == null && signIn == null && disconnect == null && proposal == null) {
         ConnectionForm(selected.service.name, { if (!action.busy) manage = null }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppMark(selected.service.slug, selected.service.name.take(1).uppercase(),
+                AppMark(selected.service.slug, selected.service.name,
                     iconPaths = selected.iconPaths(), library = library)
                 selected.service.description?.takeIf { it.isNotBlank() }?.let {
                     Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -336,7 +336,7 @@ private fun AppTile(
     Surface(onClick = open, enabled = enabled, modifier = modifier,
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.height(148.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server",
+            AppMark(group.service.slug, group.service.name, accent = label == "MCP server",
                 iconPaths = group.iconPaths(), library = library)
             Text(group.service.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
@@ -400,7 +400,7 @@ private fun DiscoveryForm(
                 if (discovery.catalogApp) listOfNotNull(catalogIconPath(slug, "/api/apps/catalog/$slug/icon")) else emptyList()
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppMark(slug, discovery.name.take(1).uppercase(), iconPaths = iconPaths, library = library)
+                AppMark(slug, discovery.name, iconPaths = iconPaths, library = library)
                 Text(
                     if (discovery.paths.firstOrNull()?.auth == "oauth") "Sign in to connect your account."
                     else if (discovery.paths.isNotEmpty() && discovery.paths.all { it.kind == "cli" && it.testArgv.isEmpty() })
@@ -551,6 +551,7 @@ private fun AppSignInForm(
     val opened = attempt.opened
     var browserError by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<SetupProgress?>(null) }
+    var setupApp by remember(hash) { mutableStateOf<AppSetupLink?>(null) }
     var desktop by remember { mutableStateOf(false) }
     var pollError by remember { mutableStateOf(false) }
     var missing by remember { mutableIntStateOf(0) }
@@ -561,7 +562,7 @@ private fun AppSignInForm(
             while (progress != SetupProgress.Complete && progress != SetupProgress.Unavailable) {
                 try {
                     val current = if (attempt.expiresAt <= System.currentTimeMillis()) SetupProgress.Unavailable
-                        else library.setupProgress(attempt.url, hash)
+                        else library.setupProgress(attempt.url, hash) { setupApp = it }
                     pollError = false
                     missing = if (current == SetupProgress.Unavailable) missing + 1 else 0
                     progress = if (current == SetupProgress.Unavailable && missing < 3) null else current
@@ -576,6 +577,11 @@ private fun AppSignInForm(
         }
     }
     ConnectionForm(attempt.name, { if (!action.busy) pause() }, secure = true) {
+        setupApp?.let { app ->
+            val slug = app.slug ?: return@let
+            AppMark(slug, app.name ?: attempt.name,
+                iconPaths = listOfNotNull(catalogIconPath(slug, app.logoUrl)), library = library)
+        }
         if (opened && !desktop && attempt.proposal == null && progress == SetupProgress.Waiting) FilledTonalButton({
             action.perform("Couldn’t return to desktop.") {
                 progress = library.returnToDesktop(attempt.url, hash)

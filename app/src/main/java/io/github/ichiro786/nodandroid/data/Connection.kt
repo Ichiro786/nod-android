@@ -524,10 +524,11 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         require(isSafeAppIconPath(path))
         val request = Request.Builder().url(pair.origin + "/api/" + path).build()
         client.newCall(request).execute().use { response ->
-            if (response.code == 404 || response.code == 204 || !response.isSuccessful) return@use null
+            if (response.code >= 500 || response.code == 408) throw IOException("Icon temporarily unavailable")
+            if (response.code != 200) return@use null
             val body = response.body ?: return@use null
             val mime = body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() } ?: return@use null
-            if (mime !in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp")) return@use null
+            if (mime !in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon")) return@use null
             val limit = 256L * 1024
             val source = body.source()
             if (source.request(limit + 1)) return@use null

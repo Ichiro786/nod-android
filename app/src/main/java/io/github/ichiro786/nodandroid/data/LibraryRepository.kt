@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -77,11 +75,11 @@ internal class LibraryRepository(
             if (additional) put("newAccount", true)
         })
 
-    suspend fun setupProgress(url: String, hash: String): SetupProgress = read<AppSetup>("apps/setup-status",
+    suspend fun setupProgress(url: String, hash: String, onApp: (AppSetupLink?) -> Unit = {}): SetupProgress = read<AppSetup>("apps/setup-status",
         buildJsonObject {
             putJsonArray("hashes") { add(hash) }
             put("pairingUrl", url)
-        }).progress(hash)
+        }).also { setup -> onApp(setup.apps.find { it.hash == hash }) }.progress(hash)
 
     suspend fun returnToDesktop(url: String, hash: String): SetupProgress {
         require(hash == setupHash(url))
@@ -107,27 +105,9 @@ internal class LibraryRepository(
                 cachedApps = cachedApps?.filterNot { it.connectionId == id }
             }
 
-    private data class CachedIcon(val bitmap: Bitmap?, val expiresAt: Long)
-    private val iconLock = Mutex()
-    private val iconCache = object : LinkedHashMap<String, CachedIcon>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedIcon>) = size > 64
-    }
-
-    suspend fun icon(paths: List<String>, now: Long = System.currentTimeMillis()): Bitmap? {
-        for (path in paths.distinct()) {
-            if (!isSafeAppIconPath(path)) continue
-            val key = "$origin/$path"
-            val cached = iconLock.withLock { iconCache[key]?.takeIf { it.expiresAt > now } }
-            if (cached != null) {
-                if (cached.bitmap != null) return cached.bitmap
-                continue
-            }
-            val loaded = runCatching { api.appIcon(path) }.getOrNull()
-            iconLock.withLock { iconCache[key] = CachedIcon(loaded, now + 300_000L) }
-            if (loaded != null) return loaded
-        }
-        return null
-    }
+    private val icons = LibraryIconCache<Bitmap>(fetch = api::appIcon)
+    fun cachedIcon(paths: List<String>) = icons.peek(paths)
+    suspend fun icon(paths: List<String>) = icons.load(paths)
 
     suspend fun renameMcp(slug: String, name: String) {
         read<JsonObject>("apps/mcp/${segment(slug)}", buildJsonObject { put("name", name) }, "PATCH")

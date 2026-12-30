@@ -15,7 +15,31 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.R
 import io.github.ichiro786.nodandroid.data.LibraryRepository
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+private fun appBrand(slug: String) = slug.trim().lowercase().removeSuffix("_mcp").removeSuffix("-mcp")
+    .replace("-", "").replace("_", "").replace(" ", "")
+
+// Trusted raster copies cover all v0.11.4 direct app SVGs without interpreting host XML.
+internal fun bundledAppIcon(slug: String): Int? = when (appBrand(slug)) {
+    "composio" -> R.drawable.app_composio
+    "discord" -> R.drawable.app_discord
+    "qontext" -> R.drawable.app_qontext
+    "server" -> R.drawable.app_server
+    "gmail" -> R.drawable.app_gmail
+    "googlecalendar" -> R.drawable.app_googlecalendar
+    "googledocs" -> R.drawable.app_googledocs
+    "googledrive" -> R.drawable.app_googledrive
+    "googlesheets" -> R.drawable.app_googlesheets
+    "linear" -> R.drawable.app_linear
+    "n8n" -> R.drawable.app_n8n
+    "notion" -> R.drawable.app_notion
+    "outlook" -> R.drawable.app_outlook
+    "slack" -> R.drawable.app_slack
+    "telegram" -> R.drawable.app_telegram
+    "whatsapp" -> R.drawable.app_whatsapp
+    else -> null
+}
 
 @Composable
 internal fun AppMark(
@@ -26,45 +50,26 @@ internal fun AppMark(
     iconPaths: List<String> = emptyList(),
     library: LibraryRepository? = null,
 ) {
-    val brand = slug.removeSuffix("_mcp")
-    val icon = when (brand) {
-        "gmail" -> R.drawable.app_gmail
-        "googlecalendar" -> R.drawable.app_googlecalendar
-        "googledocs" -> R.drawable.app_googledocs
-        "googledrive" -> R.drawable.app_googledrive
-        "googlesheets" -> R.drawable.app_googlesheets
-        "linear" -> R.drawable.app_linear
-        "n8n" -> R.drawable.app_n8n
-        "notion" -> R.drawable.app_notion
-        "outlook" -> R.drawable.app_outlook
-        "slack" -> R.drawable.app_slack
-        "telegram" -> R.drawable.app_telegram
-        "whatsapp" -> R.drawable.app_whatsapp
-        else -> null
-    }
-    if (slug == "phone") {
+    val brand = appBrand(slug)
+    val icon = bundledAppIcon(slug)
+    if (brand == "phone") {
         androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Phone, null, Modifier.size(40.dp).padding(4.dp),
             tint = MaterialTheme.colorScheme.onSurface)
         return
     }
-    if (channel && icon != null) {
+    if (icon != null) {
+        val monochrome = channel || brand == "composio" || brand == "server"
         Image(painterResource(icon), null, Modifier.size(40.dp),
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface))
+            colorFilter = if (monochrome) ColorFilter.tint(MaterialTheme.colorScheme.onSurface) else null)
         return
     }
-    val catalogPaths = remember(iconPaths) { iconPaths.filter { it.startsWith("apps/catalog/") } }
-    val remotePaths = remember(iconPaths, icon) {
-        if (icon != null) catalogPaths else iconPaths
-    }
-    var bitmap by remember(library, remotePaths) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(library, remotePaths) {
-        if (library == null || remotePaths.isEmpty()) return@LaunchedEffect
-        bitmap = try {
-            library.icon(remotePaths)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+    var bitmap by remember(library, iconPaths) { mutableStateOf<Bitmap?>(library?.cachedIcon(iconPaths)) }
+    LaunchedEffect(library, iconPaths) {
+        if (library == null || iconPaths.isEmpty()) return@LaunchedEffect
+        bitmap = library.icon(iconPaths)
+        if (bitmap == null) {
+            delay(1_500)
+            bitmap = library.icon(iconPaths)
         }
     }
     val loaded = bitmap
@@ -73,7 +78,12 @@ internal fun AppMark(
             loaded.asImageBitmap(), null,
             Modifier.size(40.dp).clip(MaterialTheme.shapes.small),
         )
-        icon != null -> Image(painterResource(icon), null, Modifier.size(40.dp))
-        else -> ConnectionMark(fallback, channel, accent)
+        accent || slug.endsWith("_mcp") -> Image(painterResource(R.drawable.app_server), null,
+            Modifier.size(40.dp), colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface))
+        else -> ConnectionMark(appInitial(fallback, slug), channel, accent)
     }
 }
+
+internal fun appInitial(label: String, slug: String): String =
+    (label.firstOrNull { it.isLetterOrDigit() } ?: slug.firstOrNull { it.isLetterOrDigit() } ?: '?')
+        .uppercaseChar().toString()
