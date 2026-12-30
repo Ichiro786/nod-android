@@ -2,7 +2,8 @@ package io.github.ichiro786.nodandroid.data
 
 import android.app.Application
 import java.util.UUID
-import kotlin.random.Random
+import android.net.ConnectivityManager
+import android.net.Network
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -179,6 +180,12 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private var stream: Job? = null
     private var refreshJob: Job? = null
     private var again = false
+    private var snapshotJob: Job? = null
+    private var snapshotQueued = false
+    private var recovery: Job? = null
+    private var networkWatch: Job? = null
+    private var streamOpen = false
+    private val drawerLock = Mutex()
     private var doneJob: Job? = null
     private val liveness = Liveness()
     private var savedChat: ChatCache? = null
@@ -273,10 +280,17 @@ internal class NodRepository(private val store: PairingStore, private val connec
     fun chatVisited(id: String?) = arrange(drawerState.value.visit(id))
     fun togglePin(id: String?) = arrange(drawerState.value.pin(id))
 
+    fun reorderBots(ids: List<String>) = arrange(drawerState.value.copy(botOrder = ids.toList()))
+
     private fun arrange(next: DrawerMemory) {
         if (next == drawerState.value) return
         drawerState.value = next
-        session.launch { runCatching { store.saveDrawer(next) }; ensureActive() }
+        session.launch {
+            drawerLock.withLock {
+                if (drawerState.value == next) runCatching { store.saveDrawer(next) }
+                ensureActive()
+            }
+        }
     }
 
     fun dismissPairLink() {
@@ -310,9 +324,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     private suspend fun save(next: NodApi?, newPairing: Boolean = false) {
         try {
+            snapshotJob?.cancelAndJoin()
             refreshJob?.cancelAndJoin()
             val unsent = if (next == null) emptyList() else (chats.values + data).flatMap { it.unsent() }
-            store.save(next?.pair, newPairing)
+            drawerLock.withLock { store.save(next?.pair, newPairing) }
             switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup, unsent = unsent)
         } catch (_: Exception) {
             data = data.copy(pairing = false, refreshing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
@@ -371,37 +386,69 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (foreground == value) return
         foreground = value
         if (value) {
-            reconnect(quiet = data.online && liveness.fresh(now()))
+            watchNetwork()
+            reconnect(quiet = data.online && (data.working || liveness.fresh(now())))
         } else {
+            networkWatch?.cancel()
+            recovery?.cancel()
             stream?.cancel()
+            streamOpen = false
             graceJob?.cancel()
             liveness.paused()
         }
     }
 
-    fun retry() = reconnect(quiet = false)
+    // Register only while visible. A default-route change bypasses the outstanding backoff
+    // and any read still waiting for the previous Wi-Fi/mobile connection to time out.
+    private fun watchNetwork() {
+        networkWatch = scope.launch {
+            val manager = store.connectivity ?: return@launch
+            callbackFlow<Network?> {
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) { trySend(network) }
+                    override fun onLost(network: Network) { trySend(null) }
+                }
+                trySend(manager.activeNetwork)
+                manager.registerDefaultNetworkCallback(callback)
+                awaitClose { manager.unregisterNetworkCallback(callback) }
+            }.distinctUntilChanged().drop(1).catch {
+                // Restricted devices can still recover via SSE timeouts and snapshot retries.
+            }.collect { network ->
+                if (!foreground || api == null || data.connection == Connection.Unauthorized) return@collect
+                if (network == null) lost(HttpFailure(0)) else reconnect(quiet = true)
+            }
+        }
+    }
+
+    fun retry() = reconnect(quiet = data.online)
 
     private fun reconnect(quiet: Boolean) {
         val client = api ?: return
         stream?.cancel()
+        streamOpen = false
+        recovery?.cancel()
+        snapshotJob?.cancel()
+        refreshJob?.cancel()
         if (!quiet) {
             graceJob?.cancel()
             data = data.copy(connection = Connection.Checking)
         }
         refresh()
+        if (!foreground) return
         stream = session.launch {
             val frame = mutableListOf<Event>()
-            var wait = 1000L
-            var dropped = false
+            val backoff = LinkBackoff()
             while (isActive) {
+                var openedAt: Long? = null
                 try {
                     events(client).collect { event ->
                         if (event.type != "trace") heardAt = now()
                         when (event.type) {
                             "connected" -> {
-                                linked()
-                                if (dropped || !data.online) refresh()
-                                dropped = false
+                                openedAt = now()
+                                streamOpen = true
+                                // v0.11.4 immediately emits refresh with its current revision.
+                                // Opening headers alone cannot validate a failed snapshot.
                             }
                             "refresh" -> {
                                 data = data.copy(context = data.context.copy(revision = event.eventRevision))
@@ -423,15 +470,19 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                 }
                             }
                         }
-                        wait = 1000L
                     }
                 } catch (e: Exception) {
                     ensureActive()
-                    dropped = true
-                    lost(e)
+                    streamOpen = false
+                    if (e is HttpFailure && e.code == 401) {
+                        lost(e)
+                        return@launch
+                    }
+                    // A proxy may reject only SSE. Confirm reachability with /state before
+                    // clearing a live reply, then keep polling until events resume.
+                    recover()
                 }
-                delay((wait + Random.nextLong(500)).coerceAtMost(30000))
-                wait = (wait * 2).coerceAtMost(30000)
+                delay(backoff.next(openedAt?.let { now() - it } ?: 0L))
             }
         }
     }
@@ -453,12 +504,27 @@ internal class NodRepository(private val store: PairingStore, private val connec
         awaitClose { source.cancel() }
     }
 
-    private fun linked() {
-        liveness.reached()
-        graceJob?.cancel()
+    private fun recover() {
+        if (!foreground || recovery?.isActive == true || data.connection == Connection.Unauthorized) return
+        recovery = session.launch {
+            val backoff = LinkBackoff()
+            delay(backoff.next())
+            while (isActive && foreground && data.connection != Connection.Unauthorized) {
+                if (snapshotJob?.isActive != true) follow()
+                snapshotJob?.join()
+                val healthy = data.online && graceJob?.isActive != true
+                if (streamOpen && healthy) break
+                delay(if (healthy) 6_000L else backoff.next())
+            }
+        }
     }
 
     private fun lost(error: Exception) {
+        if (error is HttpFailure && error.code == 401) {
+            recovery?.cancel()
+            stream?.cancel()
+            snapshotJob?.cancel()
+        } else recover()
         val hold = liveness.hold(now(), data.online, foreground && error.isNetworkFailure())
         if (hold == 0L) {
             graceJob?.cancel()
@@ -482,6 +548,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun selectChat(id: String?) {
         if (id == data.botId || (id != null && data.bots.none { it.id == id })) return
+        snapshotJob?.cancel()
         refreshJob?.cancel()
         doneJob?.cancel()
         uploads.clear()
@@ -514,8 +581,54 @@ internal class NodRepository(private val store: PairingStore, private val connec
         refreshLists(queue = false)
     }
 
+    // Tasks and schedule history may be slow. Never put a terminal chat refresh behind
+    // those calls. Coalesce bursts but retain one trailing read for hints received in flight.
+    private fun refreshSnapshot(client: NodApi, queue: Boolean) {
+        if (snapshotJob?.isActive == true) {
+            if (queue) snapshotQueued = true
+            return
+        }
+        snapshotJob = session.launch {
+            do {
+                snapshotQueued = false
+                val botId = data.botId
+                val known = data.accepted
+                try {
+                    // Fetch the selected chat alongside state. A deleted bot still falls
+                    // back to the main chat even if its messages endpoint returns 404.
+                    val (snapshot, page) = coroutineScope {
+                        val messages = botId?.let {
+                            async { runCatching { client.get<Page>("bots/$it/messages") } }
+                        }
+                        val state = client.get<Snapshot>("state")
+                        state to messages?.await()
+                    }
+                    if (botId != null && snapshot.bots.none { it.id == botId }) {
+                        selectChat(null)
+                        return@launch
+                    }
+                    val chatPage = page?.getOrThrow()
+                    applySnapshot(if (chatPage == null) snapshot else snapshot.copy(
+                        messages = chatPage.messages, hasEarlierMessages = chatPage.hasMore, chatClearedAt = null,
+                        hiddenMessageIds = emptyList(),
+                    ), known)
+                } catch (e: Exception) {
+                    ensureActive()
+                    lost(e)
+                    ensureActive()
+                }
+                learnHealth()
+                data.chatCache()?.takeIf { it != savedChat && !data.pairing }?.let { chat ->
+                    if (runCatching { store.saveChat(chat) }.isSuccess) savedChat = chat
+                    ensureActive()
+                }
+            } while (snapshotQueued)
+        }
+    }
+
     private fun refreshLists(queue: Boolean) {
         val client = api ?: return
+        refreshSnapshot(client, queue)
         if (refreshJob?.isActive == true) {
             if (queue) again = true
             return
@@ -525,25 +638,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 again = false
                 data = data.copy(refreshing = true)
                 val botId = data.botId
-                val known = data.accepted
                 coroutineScope {
-                    val state = launch state@{
-                        try {
-                            val snapshot = client.get<Snapshot>("state")
-                            if (botId != null && snapshot.bots.none { it.id == botId }) {
-                                selectChat(null)
-                                return@state
-                            }
-                            val page = botId?.let { client.get<Page>("bots/$it/messages") }
-                            applySnapshot(if (page == null) snapshot else snapshot.copy(
-                                messages = page.messages, hasEarlierMessages = page.hasMore, chatClearedAt = null,
-                                hiddenMessageIds = emptyList(),
-                            ), known)
-                        } catch (e: Exception) {
-                            ensureActive()
-                            lost(e)
-                        }
-                    }
+                    val state = snapshotJob
                     if (data.listUpdated.isEmpty()) {
                         val saved = runCatching { store.summary() }.getOrNull()
                         ensureActive()
@@ -559,7 +655,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                         data = data.copy(schedules = items, startingSchedules = data.startingSchedules - observedStarts)
                         val ids = items.map { it.id }.toSet()
                         // The snapshot says whether a schedule ran, so it decides whether the long history is needed.
-                        state.join()
+                        state?.join()
                         val turns = scheduleTurns
                         if (!lists.planRuns(items, turns)) return@loadList
                         val runs = try { client.get<Runs>("schedule-runs?limit=100").runs.also { lists.runsFetched(items, turns) } }
@@ -571,13 +667,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
                                 .mapNotNull { it.messageId }.toSet())
                     } }
                 }
+                snapshotJob?.join()
                 if (data.listUpdated.isNotEmpty() && !data.pairing) {
                     runCatching { store.saveSummary(data.summary()) }
-                    ensureActive()
-                }
-                learnHealth()
-                data.chatCache()?.takeIf { it != savedChat && !data.pairing }?.let { chat ->
-                    if (runCatching { store.saveChat(chat) }.isSuccess) savedChat = chat
                     ensureActive()
                 }
                 data = data.copy(refreshing = false, refreshCount = data.refreshCount + 1)
