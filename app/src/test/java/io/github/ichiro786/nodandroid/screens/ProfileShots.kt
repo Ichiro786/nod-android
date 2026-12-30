@@ -45,7 +45,7 @@ class ProfileShots : ScreenRig() {
             fun rename(field: String, value: String) {
                 rule.onNodeWithText(field).performClick()
                 await("Leave blank")
-                rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(value)
+                rule.onNode(hasSetTextAction() and hasText(field)).performTextReplacement(value)
                 rule.onNodeWithText("Save").performClick()
                 pump { rule.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
                 await(value)

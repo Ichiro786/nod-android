@@ -82,7 +82,12 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, clo
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePhoto(uri) }
     val colors = MaterialTheme.colorScheme
-    WorkSheet("Your profile", close) {
+    val machine = editingMachine
+    WorkSheet(if (machine == null) "Your profile" else nameTitle(machine), close) {
+        if (machine != null) {
+            ProfileNameEditor(origin, profile, machine) { editingMachine = null }
+            return@WorkSheet
+        }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ProfileAvatar(profile, Modifier.size(104.dp), owner ?: "You")
@@ -127,21 +132,26 @@ internal fun ProfileSheet(home: Home, profile: LocalProfile, owner: String?, clo
             }
         }
     }
-    editingMachine?.let { ProfileNameDialog(origin, profile, it) { editingMachine = null } }
 }
+
+private fun nameTitle(machine: Boolean) = if (machine) "Machine name" else "Display name"
 
 @Composable
 internal fun ProfileNameDialog(origin: String?, profile: LocalProfile, machine: Boolean, close: () -> Unit) {
+    WorkSheet(nameTitle(machine), close) { ProfileNameEditor(origin, profile, machine, close) }
+}
+
+@Composable
+private fun ProfileNameEditor(origin: String?, profile: LocalProfile, machine: Boolean, close: () -> Unit) {
     val store = profileStore(origin)
     val scope = rememberCoroutineScope()
     var value by rememberSaveable { mutableStateOf((if (machine) profile.alias else profile.name).orEmpty()) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val valid = value.isBlank() || profileLabel(value) != null
-    val title = if (machine) "Machine name" else "Display name"
-    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
         OutlinedTextField(value, { value = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
-            isError = !valid || failed || store == null, label = { Text(title) }, supportingText = {
+            isError = !valid || failed || store == null, label = { Text(nameTitle(machine)) }, supportingText = {
                 Text(when {
                     store == null -> "Pair a machine first."
                     failed -> "Couldn’t save. Try again."
@@ -150,18 +160,20 @@ internal fun ProfileNameDialog(origin: String?, profile: LocalProfile, machine: 
                     else -> "Leave blank to use the default name."
                 })
             })
-    }, confirmButton = {
-        Button(enabled = valid && !saving && store != null, onClick = {
-            saving = true
-            scope.launch {
-                try {
-                    store?.rename(machine, value)
-                    close()
-                } catch (_: IOException) {
-                    failed = true
-                    saving = false
+        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = close, enabled = !saving) { Text("Cancel") }
+            Button(enabled = valid && !saving && store != null, onClick = {
+                saving = true
+                scope.launch {
+                    try {
+                        store?.rename(machine, value)
+                        close()
+                    } catch (_: IOException) {
+                        failed = true
+                        saving = false
+                    }
                 }
-            }
-        }) { Text("Save") }
-    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+            }) { Text("Save") }
+        }
+    }
 }
