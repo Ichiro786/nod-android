@@ -56,7 +56,7 @@ private fun BrowserView(
     var revision by remember { mutableStateOf<Long?>(null) }
     var cursor by remember { mutableStateOf<BrowserCursor?>(null) }
     var browser by remember { mutableStateOf<CurrentBrowser?>(null) }
-    var browserChecked by remember(work, turn) { mutableStateOf(work == null) }
+    var browserChecked by remember(work, turn) { mutableStateOf(false) }
     var privatePage by remember { mutableStateOf(false) }
     var originInvalid by remember { mutableStateOf(false) }
     var login by remember { mutableStateOf<String?>(null) }
@@ -90,7 +90,7 @@ private fun BrowserView(
                     originInvalid = false
                 }
                 if (revision == null || v1.revision >= revision!!) revision = v1.revision
-                cursor = v1.cursor
+                cursor = null
             }
         }
         browserChecked = true
@@ -105,9 +105,10 @@ private fun BrowserView(
 
     LaunchedEffect(work, turn, attempt) {
         val repo = work ?: return@LaunchedEffect
+        browserChecked = false
         runCatching { repo.browser() }
             .onSuccess(::applyBrowser)
-            .onFailure { browserChecked = true }
+            .onFailure { failed = true }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
@@ -117,7 +118,7 @@ private fun BrowserView(
 
     val hasV1 = browser?.hasControlV1Capability == true
     val v1 = browser?.validatedControlV1()
-    val v1Invalid = hasV1 && v1 == null
+    val v1Invalid = hasV1 && (v1 == null || v1.origin == null || v1.turnId != turn || v1.control !in setOf(BrowserControl.Owner, BrowserControl.Offered))
     val v1Mode = hasV1 && v1 != null
     val matchingOffer = home.handoffOffer?.takeIf { it.turnId == turn }
     val handoffMessageId = if (v1Mode) {
@@ -140,7 +141,13 @@ private fun BrowserView(
         }
         return
     }
-    DisposableEffect(attempt) {
+    DisposableEffect(attempt, browserChecked, hasV1, v1Invalid, handoffMessageId, matchingOffer, home.online) {
+        if (!browserChecked || v1Invalid || !home.online || matchingOffer == null || (hasV1 &&
+                (handoffMessageId == null || v1?.privacy != BrowserPrivacy.Visible))) {
+            frame = null
+            clearSensitiveState()
+            return@DisposableEffect onDispose { }
+        }
         val view = UUID.randomUUID().toString()
         val call = api.handoffCall("turnId=$turn&view=$view")
         val job = scope.launch(Dispatchers.IO) {
@@ -174,9 +181,10 @@ private fun BrowserView(
                                     frame = null
                                     clearSensitiveState()
                                 }
-                                ack?.originMalformed == true -> {
+                                ack?.originMalformed == true || (hasV1 && (ack?.privacy != BrowserPrivacy.Visible ||
+                                    ack.origin == null || ack.revision == null || ack.revision < (revision ?: 0L))) -> {
                                     originInvalid = true
-                                    frame = bitmap
+                                    frame = null
                                     clearSensitiveState()
                                 }
                                 else -> {
@@ -218,8 +226,8 @@ private fun BrowserView(
     val image = frame.takeUnless { privatePage }
     val preconditionsValid = !v1Invalid && !privatePage && !originInvalid &&
         (!v1Mode || (strictOrigin(site) != null && revision != null && revision!! >= 0L && handoffMessageId != null))
-    val ready = browserChecked && image != null && !action.busy && preconditionsValid
-    val effectiveCursor = if (image != null && !privatePage) {
+    val ready = home.online && matchingOffer != null && !failed && browserChecked && image != null && !action.busy && preconditionsValid
+    val effectiveCursor = if (hasV1 && image != null && !privatePage) {
         validCursor(cursor, BrowserPrivacy.Visible, frameVisible = true)
     } else null
 

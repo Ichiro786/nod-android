@@ -477,7 +477,7 @@ internal fun NodApp(
                         scrollBlur = headerScrollBlur, agent = agent)
                 }
             }
-            if (feedback) FeedbackSheet(currentCompanion) { feedback = false }
+            if (feedback) FeedbackSheet(currentCompanion, repository.remote) { feedback = false }
             chatPanel?.let { action ->
                 ChatPanel(action, home, repository, modelState.snapshot, searchTerm) { chatPanel = null }
             }

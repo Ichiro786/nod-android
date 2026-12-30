@@ -471,7 +471,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 pin = { pinned = if (pinned == message.id) null else message.id },
                                 unread = { unread = message.id },
                                 read = { read(entry) },
-                                recent = recent, react = react, failed = failed, content = content)
+                                recent = recent, react = react, failed = failed, repository = repository, content = content)
                             ReactionPills(message, groups, react)
                             home.failures["react:${message.id}"]?.let {
                                 Row(Modifier.padding(start = ReplyGutter), verticalAlignment = Alignment.CenterVertically) {
@@ -546,6 +546,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         }
                                     }
                                     if (card != null) Presentation(card, repository, links)
+                                    message.bugReportDraft()?.let { id ->
+                                        var reviewing by remember(id) { mutableStateOf(false) }
+                                        FilledTonalButton({ reviewing = true }, enabled = home.online) { Text("Review bug report") }
+                                        if (reviewing) repository.remote?.let { DraftReview(it, id) { reviewing = false } }
+                                    }
                                     home.handoffs[message.id]?.takeIf { it == message.turnId && wireUuid.matches(it) }?.let { turn ->
                                         Button({ handoff = turn }, enabled = home.online) { Text("Take control") }
                                     }

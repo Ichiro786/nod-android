@@ -231,8 +231,11 @@ class BrowserAgentTest {
     }
 
     @Test fun parsesTakeoverAndControlResponses() {
-        val pending = parseTakeoverResponse(202, """{"state":"pending","requestId":"$reqId","revision":43}""", msgId)
+        val pending = parseTakeoverResponse(202, """{"state":"pending","requestId":"$reqId","revision":43}""", reqId)
         assertEquals(TakeoverOutcome.Pending(reqId, 43L), pending)
+        assertTrue(parseTakeoverResponse(202, "{}", reqId) is TakeoverOutcome.Conflict)
+        assertTrue(parseControlResponse(200, "{}", BrowserControlAction.Pause) is BrowserControlOutcome.Conflict)
+        assertTrue(parseControlResponse(200, """{"paused":false,"revision":43}""", BrowserControlAction.Pause) is BrowserControlOutcome.Conflict)
         val offered = parseTakeoverResponse(200, """{"state":"offered","requestId":"$reqId","handoffMessageId":"$msgId","revision":44}""", reqId)
         assertEquals(TakeoverOutcome.Offered(reqId, msgId, 44L), offered)
         assertTrue(parseTakeoverResponse(200, """{"state":"offered","requestId":"$reqId"}""", reqId) is TakeoverOutcome.Conflict)

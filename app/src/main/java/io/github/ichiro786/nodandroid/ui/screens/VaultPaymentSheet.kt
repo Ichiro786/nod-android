@@ -113,11 +113,17 @@ internal fun PaymentApprovalDialog(
     var outcome by remember(id) { mutableStateOf<PaymentSubmitResult?>(null) }
     var reloadKey by remember(id) { mutableIntStateOf(0) }
 
+    var submission by remember(id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun wipeCode() {
         codeState.edit { delete(0, length) }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (submitting) {
+            submission?.cancel()
+            lockedOut = true
+            outcome = PaymentSubmitResult.Uncertain("Review the shop before trying again. The request was interrupted.")
+        }
         session++
         wipeCode()
         confirmed = false
@@ -190,7 +196,7 @@ internal fun PaymentApprovalDialog(
         submitting = true
         confirmed = false
         outcome = null
-        scope.launch {
+        submission = scope.launch {
             try {
                 val result = client.verifyAndSubmit(confirmedSnapshot, secret)
                 if (session == authorizedSession || result is PaymentSubmitResult.Submitted || result is PaymentSubmitResult.Uncertain) {

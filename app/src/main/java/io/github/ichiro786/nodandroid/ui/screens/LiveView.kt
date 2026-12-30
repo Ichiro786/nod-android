@@ -45,7 +45,17 @@ internal fun liveView(task: Task?, home: Home, work: WorkRepository): Bitmap? {
             while (true) {
                 try {
                     val request = current.messages.firstOrNull { it.id == task.messageId }?.text
-                    frame = if (work.browser()?.shows(task, current.tasks, request) == true) work.browserScreen() else null
+                    val browser = work.browser()
+                    frame = when {
+                        browser == null -> null
+                        browser.hasControlV1Capability -> {
+                            val control = browser.validatedControlV1()
+                            if (control?.taskId != task.id || control.privacy != BrowserPrivacy.Visible || control.origin == null) null
+                            else (work.browserLook() as? BrowserLook.Page)?.takeIf { it.live && browser.acceptsPage(it) }?.image
+                        }
+                        browser.shows(task, current.tasks, request) -> work.browserScreen()
+                        else -> null
+                    }
                 } catch (_: Exception) {
                     ensureActive()
                     frame = null

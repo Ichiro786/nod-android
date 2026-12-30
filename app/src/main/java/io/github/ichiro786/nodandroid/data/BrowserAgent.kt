@@ -134,6 +134,13 @@ internal fun validCursor(cursor: BrowserCursor?, privacy: BrowserPrivacy, frameV
     return ValidCursor(x.toFloat(), y.toFloat())
 }
 
+internal fun CurrentBrowser.acceptsPage(page: BrowserLook.Page): Boolean {
+    if (!hasControlV1Capability) return true
+    val control = validatedControlV1() ?: return false
+    return control.privacy == BrowserPrivacy.Visible && control.origin != null &&
+        page.origin == control.origin && page.revision == control.revision
+}
+
 internal fun parseCursorHeaders(rawX: String?, rawY: String?, visible: String? = null): BrowserCursor? {
     if (visible?.equals("false", ignoreCase = true) == true) return BrowserCursor(visible = false)
     val x = rawX?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..1.0 } ?: return null
@@ -274,10 +281,11 @@ internal fun buildTakeoverRequest(requestId: String, browserId: String, expected
 internal fun parseTakeoverResponse(code: Int, raw: String, fallbackRequestId: String): TakeoverOutcome {
     val obj = runCatching { wire.parseToJsonElement(raw) as? JsonObject }.getOrNull()
     val revision = (obj?.get("revision") as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L }
-    val requestId = obj?.text("requestId")?.takeIf(wireUuid::matches) ?: fallbackRequestId
+    val requestId = obj?.text("requestId") ?: fallbackRequestId
+    if (requestId != fallbackRequestId || !wireUuid.matches(requestId)) return TakeoverOutcome.Conflict("invalid")
     val message = obj?.text("error") ?: obj?.text("message")
     return when (code) {
-        202 -> TakeoverOutcome.Pending(requestId, revision)
+        202 -> if (obj?.text("state") == "pending") TakeoverOutcome.Pending(requestId, revision) else TakeoverOutcome.Conflict("invalid")
         200 -> {
             val handoffMessageId = obj?.text("handoffMessageId")?.takeIf(wireUuid::matches)
             if (obj?.text("state") == "offered" && handoffMessageId != null) {
@@ -308,7 +316,8 @@ internal fun parseControlResponse(code: Int, raw: String, action: BrowserControl
     val message = obj?.text("error") ?: obj?.text("message")
     return when (code) {
         in 200..299 -> {
-            val paused = (obj?.get("paused") as? JsonPrimitive)?.booleanOrNull ?: (action == BrowserControlAction.Pause)
+            val paused = action == BrowserControlAction.Pause
+            if (obj?.get("paused") != JsonPrimitive(paused) || revision == null) return BrowserControlOutcome.Conflict("Control change not confirmed")
             BrowserControlOutcome.Updated(paused, obj?.text("control"), revision)
         }
         423 -> BrowserControlOutcome.Private(message)

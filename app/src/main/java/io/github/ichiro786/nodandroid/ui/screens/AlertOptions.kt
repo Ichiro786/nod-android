@@ -43,7 +43,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
     if (prompt && (dismissed || enabled || asked)) return
     Panel {
         Text(if (prompt) "Get notified when Nod needs you" else "Alerts on this phone", style = MaterialTheme.typography.titleMedium)
-        Text("This phone looks for anything waiting on you about every 15 minutes. Android may stretch that to save battery, and quiet hours apply. Nod can’t push to phones yet, so for the moment something happens, connect Telegram.",
+        Text("This phone looks for anything waiting on you about every 15 minutes. Android may stretch that to save battery, and quiet hours apply. For data-only remote wake-ups, check Host controls in Settings.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (failed) Text("Couldn’t schedule alerts. Try again.")
         if (!allowed && (asked || Build.VERSION.SDK_INT < 33)) {

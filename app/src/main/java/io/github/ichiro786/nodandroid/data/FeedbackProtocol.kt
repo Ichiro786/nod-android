@@ -516,8 +516,6 @@ private fun JsonObject.long(key: String): Long? =
 
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 
-private fun JsonObject.objects(key: String): List<JsonObject> =
-    (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
 internal class FeedbackDraftRepository(private val api: NodApi) {
     fun safeInput(value: String) = api.pair.safeInput(value)
@@ -548,3 +546,7 @@ internal class FeedbackDraftRepository(private val api: NodApi) {
         return wire.decodeFromString(api.request("feedback/$normalized/retry", buildJsonObject {}))
     }
 }
+
+internal fun Message.bugReportDraft(): String? = (presentation as? JsonObject)?.takeIf {
+    role == "assistant" && !computerOnly && !unsupported && it["version"] == JsonPrimitive(1) && it.text("type") == "bug-report"
+}?.text("draftId")?.takeIf(wireUuid::matches)

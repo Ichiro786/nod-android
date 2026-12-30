@@ -97,6 +97,10 @@ internal fun SettingsScreen(
     }
     var choosingTheme by remember { mutableStateOf(false) }
     val api = repository.remote
+    var tools by remember(api) { mutableStateOf(false) }
+    var campaigns by remember(api) { mutableStateOf(false) }
+    if (api != null && tools) HostTools(home, repository, api) { tools = false }
+    if (api != null && campaigns) CampaignSheet(api) { campaigns = false }
     var conversation by remember(api) { mutableStateOf(false) }
     if (conversation) ConversationSheet(home, repository) { conversation = false }
     var computer by remember(api) { mutableStateOf(false) }
@@ -218,6 +222,8 @@ internal fun SettingsScreen(
                     SettingsBlock.Server -> SettingsGroup("Server") {
                         SettingsRow("Conversation", "Stop work, restart context or reset", NodIcons.Document, { conversation = true })
                         SettingsDivider()
+                        SettingsRow("Host controls", "Check available features and permissions", Icons.Outlined.Lock, { tools = true })
+                        SettingsDivider()
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()
                             onReconnect()
@@ -227,6 +233,8 @@ internal fun SettingsScreen(
                             { disconnecting = true }.takeIf { !home.pairing }, danger = true)
                     }
                     SettingsBlock.Feedback -> SettingsGroup(null) {
+                        SettingsRow("Welcome and surveys", "Optional profile, suggestions and updates", Icons.Outlined.Info, { campaigns = true })
+                        SettingsDivider()
                         SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
                     }
                 }

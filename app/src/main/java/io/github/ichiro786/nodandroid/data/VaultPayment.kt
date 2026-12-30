@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit
 import java.text.NumberFormat
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -263,6 +264,7 @@ internal class PaymentClient(
             if (!confirmed.matches(freshDetails)) {
                 return@withContext PaymentSubmitResult.Changed("Payment details changed before submission. Nothing was sent. Review the updated request.")
             }
+            ensureActive()
             val request = Request.Builder()
                 .url("${pair.origin}/api/payment-requests/${confirmed.id}")
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
@@ -271,7 +273,9 @@ internal class PaymentClient(
                 client.newCall(request).execute().use { response ->
                     val code = response.code
                     if (response.isSuccessful) {
-                        return@withContext PaymentSubmitResult.Submitted
+                        val confirmedEntry = response.peekBody(1024).string().let { wire.decodeFromString<JsonObject>(it) }
+                        if (confirmedEntry["ok"] == JsonPrimitive(true)) return@withContext PaymentSubmitResult.Submitted
+                        return@withContext PaymentSubmitResult.Uncertain("No confirmation. Check the shop before trying again.")
                     }
                     val errorText = readErrorMessage(response, secret.value)
                     if (code == 400 || code == 409) {

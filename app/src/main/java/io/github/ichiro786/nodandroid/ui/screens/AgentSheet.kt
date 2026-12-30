@@ -322,7 +322,7 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
                     val v1 = current?.validatedControlV1()
                     val frame = when {
                         current == null -> BrowserLook.Empty
-                        v1?.privacy == BrowserPrivacy.Private -> BrowserLook.Private
+                        current.hasControlV1Capability && (v1?.privacy != BrowserPrivacy.Visible || v1.origin == null) -> BrowserLook.Private
                         else -> work.browserLook()
                     }
                     ensureActive()
@@ -350,8 +350,8 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
     val handoff = home.handoffTurn
     val canTakeControl = canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
     val control = browserControl(browser, handoff, driving = false)
-    val page = (look as? BrowserLook.Page)?.takeIf { privacy == BrowserPrivacy.Visible }
-    val cursor = if (page != null && privacy == BrowserPrivacy.Visible) validCursor(v1?.cursor ?: page.cursor, privacy, frameVisible = true) else null
+    val page = (look as? BrowserLook.Page)?.takeIf { privacy == BrowserPrivacy.Visible && browser?.acceptsPage(it) == true }
+    val cursor = if (hasV1 && page?.live == true && privacy == BrowserPrivacy.Visible) validCursor(page.cursor, privacy, frameVisible = true) ?: v1?.cursor else null
     val siteText = when {
         privacy == BrowserPrivacy.Private -> "Private page"
         v1 != null -> v1.origin.orEmpty()
@@ -412,9 +412,9 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
                 val isPaused = v1?.paused == true || control == BrowserControl.Paused
                 val takeoverPending = v1?.takeoverRequest?.state == "pending"
                 val pauseAction = if (isPaused) BrowserControlAction.Resume else BrowserControlAction.Pause
-                val canPauseResume = v1 != null && home.online && !action.busy && v1.control == BrowserControl.Nod &&
+                val canPauseResume = v1?.origin != null && privacy == BrowserPrivacy.Visible && home.online && !action.busy && v1.control == BrowserControl.Nod &&
                     (pauseAction == BrowserControlAction.Pause || privacy == BrowserPrivacy.Visible)
-                val canRequestTakeover = v1 != null && home.online && !action.busy && v1.control == BrowserControl.Nod &&
+                val canRequestTakeover = v1?.origin != null && home.online && !action.busy && v1.control == BrowserControl.Nod &&
                     privacy == BrowserPrivacy.Visible && !takeoverPending && v1.takeoverRequest.state != "offered"
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({

@@ -67,7 +67,7 @@ internal fun TaskDetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusPill(task.status)
                             Text((timing + listOfNotNull(task.delegation?.let { "with ${it.name}" },
-                                "step ${(completed + 1).coerceAtMost(task.steps.size)} of ${task.steps.size}".takeIf { task.steps.isNotEmpty() && task.status != "done" }).joinToString(" · "),
+                                "step ${(completed + 1).coerceAtMost(task.steps.size)} of ${task.steps.size}".takeIf { task.steps.isNotEmpty() && task.status != "done" })).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                     }

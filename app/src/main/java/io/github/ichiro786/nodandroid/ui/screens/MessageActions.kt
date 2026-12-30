@@ -55,7 +55,7 @@ internal class FailedSend(val retry: (() -> Unit)?, val edit: () -> Unit, val di
 internal fun MessageActions(
     message: Message, groups: List<ReactionGroup>, own: String?, reply: (() -> Unit)?,
     pinned: Boolean, pin: () -> Unit, unread: () -> Unit, read: (String) -> Unit,
-    recent: List<String>, react: ((String) -> Unit)?, failed: FailedSend? = null, content: @Composable () -> Unit,
+    recent: List<String>, react: ((String) -> Unit)?, failed: FailedSend? = null, repository: NodRepository? = null, content: @Composable () -> Unit,
 ) {
     val mine = message.role == "user"
     val text = if (mine) message.displayText ?: message.text else message.replyText
@@ -120,11 +120,11 @@ internal fun MessageActions(
         title = { Text("Select text") },
         text = { SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState())) } },
         confirmButton = { TextButton({ selecting = false }) { Text("Done") } })
-    if (details) MessageDetails(message, groups) { details = false }
+    if (details) MessageDetails(message, groups, repository) { details = false }
 }
 
 @Composable
-private fun MessageDetails(message: Message, groups: List<ReactionGroup>, close: () -> Unit) {
+private fun MessageDetails(message: Message, groups: List<ReactionGroup>, repository: NodRepository?, close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     WorkSheet("Message details", close) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -142,10 +142,11 @@ private fun MessageDetails(message: Message, groups: List<ReactionGroup>, close:
             message.attachments.forEach { file ->
                 file.size?.let { line(file.name, "$it bytes") }
                 file.source?.let { line("Source", it) }
-                file.version?.text("version")?.let { line("Version", it) }
+                file.version?.get("version")?.toString()?.let { line("Version", it) }
             }
             groups.forEach { line("Reaction", "${it.emoji} ${it.who}") }
             if (message.attachments.isNotEmpty()) line("Attached", message.attachments.joinToString { it.name })
+            if (repository != null) RevisionControls(message, repository, close)
             val raw = message.text.ifBlank { message.replyText }
             if (raw.isNotBlank()) {
                 Text("Original text", style = MaterialTheme.typography.titleSmall)
