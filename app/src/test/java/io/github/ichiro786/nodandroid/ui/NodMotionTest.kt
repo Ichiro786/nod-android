@@ -58,7 +58,7 @@ class NodMotionTest {
     @Test fun headerClearanceIsFixed() {
         assertEquals(86.dp, headerClearance(settingsChrome = false))
         assertEquals(68.dp, headerClearance(settingsChrome = true))
-        assertEquals(84.dp, navClearance(pillNav = true))
+        assertEquals(96.dp, navClearance(pillNav = true))
         assertEquals(16.dp, navClearance(pillNav = false))
     }
 

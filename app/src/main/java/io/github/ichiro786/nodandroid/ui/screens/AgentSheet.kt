@@ -110,10 +110,10 @@ internal fun AgentSheet(
             MorphShape({ morphRect(from, panel, progress.value).translate(-panel.left, -panel.top) },
                 { from.width / 2 + (with(density) { 32.dp.toPx() } - from.width / 2) * progress.value })
         }
-        Box(Modifier.offset(with(density) { panel.left.toDp() }, top).size(width, height)
+        Surface(Modifier.offset(with(density) { panel.left.toDp() }, top).size(width, height)
             .graphicsLayer { progress.value; this.shape = shape; clip = true }
-            .background(colors.surfaceContainerLow)
-            .pointerInput(Unit) { detectTapGestures { } }) {
+            .pointerInput(Unit) { detectTapGestures { } },
+            color = colors.surfaceContainerLow, contentColor = colors.onSurface) {
             // Words wait until the panel is wide enough to hold them.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - .45f) / .4f).coerceIn(0f, 1f) }) {
                 SheetBody(state, home, work, takeOver, ask, stop, openTask, openTasks, openArtifacts)
@@ -142,7 +142,8 @@ private fun SheetBody(
     val running = home.tasks.count { it.status == "working" }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(SheetAvatar + 8.dp)) {
-            if (home.stoppable) TextButton(stop, Modifier.align(Alignment.CenterStart), enabled = "stop" !in home.submitting) {
+            if (home.stoppable) FilledTonalButton(stop, Modifier.align(Alignment.CenterStart), enabled = "stop" !in home.submitting,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)) {
                 Text(if ("stop" in home.submitting) "Stopping…" else "Stop")
             }
             IconButton({ state.close() }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Default.Close, "Close") }
@@ -154,7 +155,7 @@ private fun SheetBody(
             running > 0 -> if (running == 1) "Working on a task" else "Working on $running tasks"
             else -> "Nothing running right now"
         }, Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = colors.onSurface, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         val pager = rememberPagerState(state.tab.ordinal) { AgentTab.entries.size }
         val scope = rememberCoroutineScope()

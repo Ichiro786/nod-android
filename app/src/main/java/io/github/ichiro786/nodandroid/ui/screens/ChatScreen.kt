@@ -12,9 +12,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.ichiro786.nodandroid.ui.dockShade
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.ui.DockPadding
 import io.github.ichiro786.nodandroid.ui.bottomPadding
@@ -69,10 +66,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {}, showMessageInfo: Boolean = false,
     openPrepared: (String) -> Unit = {},
     openPage: (String) -> Unit = {},
+    handoff: String? = null,
     drafts: MutableMap<Pair<String?, String>, TextFieldValue>? = null,
 ) {
-    var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
-    handoff?.let { HandoffViewer(it, repository) { handoff = null } }
     val list = rememberLazyListState()
     val haze = rememberHazeState()
     val audio = rememberNodAudio()
@@ -183,14 +179,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         home.replying && entries.firstOrNull()?.streaming != true -> "working"
         else -> null
     }
-    val offset = (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
+    val browserRow = home.handoffTurn != null || home.browsing != null
+    val offset = (if (browserRow) 1 else 0) + (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     // At the bottom, stay there as rows arrive. Reading history, the list keeps its place: rows are keyed.
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress to atBottom }.collect { (moving, bottom) -> if (moving || bottom) follow = bottom }
     }
-    val newestRow = runRow.orEmpty() + entries.firstOrNull()?.key
+    val newestRow = browserRow.toString() + runRow.orEmpty() + entries.firstOrNull()?.key
     val lastRow = remember { arrayOf(newestRow) }
     SideEffect {
         if (lastRow[0] != newestRow) {
@@ -385,6 +382,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, 12.dp) },
                 verticalArrangement = Arrangement.Bottom,
             ) {
+                if (browserRow) item(key = "browser-activity") {
+                    BrowserRow(home, Modifier.animateItem().padding(start = ReplyGutter, top = 12.dp))
+                }
                 // One key for every state of the run, so it changes in place instead of blinking out and in.
                 if (runRow != null) item(key = "working") {
                     val placed = Modifier.animateItem().padding(top = 20.dp)
@@ -593,9 +593,6 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         var reviewing by remember(id) { mutableStateOf(false) }
                                         FilledTonalButton({ reviewing = true }, enabled = home.online) { Text("Review bug report") }
                                         if (reviewing) repository.remote?.let { DraftReview(it, id) { reviewing = false } }
-                                    }
-                                    home.handoffs[message.id]?.takeIf { it == message.turnId && wireUuid.matches(it) }?.let { turn ->
-                                        Button({ handoff = turn }, enabled = home.online) { Text("Take control") }
                                     }
                                     ChatAttachments(message.attachments, repository, audio, openFile)
                                     if (text.isBlank() && card == null && message.id !in home.handoffs && message.answerChoices == null &&

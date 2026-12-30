@@ -39,7 +39,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
     val surface = if (oled) colors.surfaceContainerHigh else if (dark) colors.surfaceContainer else colors.surfaceContainerLow
-    val tint = (if (dark) .62f else .56f) + if (sheet) .22f else 0f
+    val tint = (if (dark) .52f else .48f) + if (sheet) .22f else 0f
     val fallback = .92f
     val hairline = if (dark) colors.onSurface.copy(alpha = .10f) else colors.surfaceContainerLowest.copy(alpha = .80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31 && blur) {
@@ -47,7 +47,7 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
             backgroundColor = surface
             tints = listOf(HazeTint(surface.copy(alpha = tint)))
             fallbackTint = HazeTint(surface.copy(alpha = fallback))
-            blurRadius = 22.dp
+            blurRadius = 15.dp
             noiseFactor = 0f
         }
     } else {

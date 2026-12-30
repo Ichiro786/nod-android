@@ -102,6 +102,7 @@ internal fun FloatingHeader(
     scrollBlur: HeaderScrollBlur? = null,
     /** Opens what Nod is doing. The sheet grows out of the avatar, which steps aside while the sheet's own is on screen. */
     agent: AgentSheetState? = null,
+    browserActive: Boolean = false,
     profile: LocalProfile? = null,
     next: DrawerChat? = null,
     switchChat: (String?) -> Unit = {},
@@ -201,7 +202,7 @@ internal fun FloatingHeader(
             Box(
                 Modifier.size(HeaderAvatar).clip(CircleShape).then(if (agent == null) Modifier else Modifier
                     .onGloballyPositioned { agent.origin = it.boundsInRoot() }
-                    .clickable(role = Role.Button, onClickLabel = "See what Nod is doing") { agent.show() }),
+                    .clickable(role = Role.Button, onClickLabel = "See what Nod is doing") { agent.show(if (browserActive) AgentTab.Browser else AgentTab.Activity) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f }) {
@@ -267,12 +268,12 @@ internal fun FloatingHeader(
 
 internal val HeaderFadePadding = 18.dp
 internal val HeaderShadeInset = 32.dp
-internal val HeaderShadeTail = 44.dp
+internal val HeaderShadeTail = 56.dp
 internal val HeaderShadeSpan = HeaderShadeInset + HeaderShadeTail
 
-internal const val HeaderBlurMaxRadiusDp = 10f
+internal const val HeaderBlurMaxRadiusDp = 5f
 internal const val HeaderBlurInputScale = 0.33f
-internal const val HeaderBlurTintAlpha = 0.18f
+internal const val HeaderBlurTintAlpha = 0.12f
 internal const val HeaderBlurMinAlpha = 0.01f
 internal const val HeaderBlurHoldMs = 48f
 internal const val HeaderBlurDecayHalfLifeMs = 65f

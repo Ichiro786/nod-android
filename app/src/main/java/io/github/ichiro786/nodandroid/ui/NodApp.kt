@@ -68,6 +68,8 @@ import io.github.ichiro786.nodandroid.ui.components.navBadges
 import io.github.ichiro786.nodandroid.ui.components.NodDrawer
 import io.github.ichiro786.nodandroid.ui.picker.*
 import io.github.ichiro786.nodandroid.data.AskForPage
+import io.github.ichiro786.nodandroid.data.browsing
+import io.github.ichiro786.nodandroid.data.handoffTurn
 import io.github.ichiro786.nodandroid.ui.components.PopoutLayer
 import io.github.ichiro786.nodandroid.ui.components.behindPopout
 import io.github.ichiro786.nodandroid.ui.components.rememberPopoutState
@@ -380,7 +382,7 @@ internal fun NodApp(
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
                                 { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } },
-                                drafts = drafts, showMessageInfo = appearance.showMessageInfo,
+                                handoff = handoff, drafts = drafts, showMessageInfo = appearance.showMessageInfo,
                                 openPage = { page ->
                                     when (page) {
                                         "/" -> switchTab(NodTab.Chat)
@@ -538,7 +540,7 @@ internal fun NodApp(
                     Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, null, ::openDrawer, openSettings,
                         onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice || inPrepared) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
-                        profile = profile, scrollBlur = headerScrollBlur, agent = agent,
+                        profile = profile, scrollBlur = headerScrollBlur, agent = agent, browserActive = home.handoffTurn != null || home.browsing != null,
                         next = cycle.nextChat()?.takeIf {
                             selected == NodTab.Chat && !hasAttachments && !voice.mediaBusy && !agent.visible
                         },
@@ -572,18 +574,22 @@ internal fun NodApp(
             AnimatedVisibility(pillNav, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + fadeOut(pillOutSpec()),
-            ) { FloatingPillNav(
-                hazeState = haze,
-                selectedTab = selected,
-                badges = navBadges(home, selected),
-                onSelectTab = ::switchTab,
-                modifier = Modifier
-                    .windowInsetsPadding(
-                        // Not the keyboard: it slides over the pill while the composer rises above both.
-                        WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+            ) {
+                Box(Modifier.fillMaxWidth().dockShade(MaterialTheme.colorScheme.background, nav = true), contentAlignment = Alignment.BottomCenter) {
+                    FloatingPillNav(
+                        hazeState = haze,
+                        selectedTab = selected,
+                        badges = navBadges(home, selected),
+                        onSelectTab = ::switchTab,
+                        modifier = Modifier
+                            .windowInsetsPadding(
+                                // Not the keyboard: it slides over the pill while the composer rises above both.
+                                WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                            )
+                            .padding(bottom = 12.dp),
                     )
-                    .padding(bottom = 12.dp),
-            ) }
+                }
+            }
         }
     }
     }
