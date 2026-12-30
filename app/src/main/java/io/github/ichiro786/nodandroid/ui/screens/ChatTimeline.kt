@@ -78,7 +78,6 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
 @Composable
 internal fun BrowserRow(home: Home, modifier: Modifier = Modifier) {
     val sheet = LocalAgentSheet.current ?: return
-    val motion = MaterialTheme.motionScheme
     val open = { sheet.show(AgentTab.Browser) }
     Column(modifier) {
         if (home.handoffTurn != null) {
@@ -90,8 +89,7 @@ internal fun BrowserRow(home: Home, modifier: Modifier = Modifier) {
                     Text("Review handoff", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        } else AnimatedVisibility(home.browsing != null, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+        } else {
             BrowserCard(home, open)
         }
     }

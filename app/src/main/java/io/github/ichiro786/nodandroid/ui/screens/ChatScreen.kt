@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.ichiro786.nodandroid.ui.dockShade
 import androidx.compose.ui.graphics.Color
@@ -179,7 +180,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         home.replying && entries.firstOrNull()?.streaming != true -> "working"
         else -> null
     }
-    val browserRow = home.handoffTurn != null || home.browsing != null
+    val browserVisible = home.handoffTurn != null || home.browsing != null
+    val browserMotion = updateTransition(browserVisible, label = "Browser activity")
+    val browserRow = browserMotion.currentState || browserVisible
+    var lastBrowser by remember(home.origin, home.thread, home.botId) { mutableStateOf<Home?>(null) }
+    SideEffect { if (browserVisible) lastBrowser = home else if (!browserRow) lastBrowser = null }
     val offset = (if (browserRow) 1 else 0) + (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
     // At the bottom, stay there as rows arrive. Reading history, the list keeps its place: rows are keyed.
@@ -386,7 +391,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 if (browserRow) item(key = "browser-activity") {
-                    BrowserRow(home, Modifier.animateItem().padding(start = ReplyGutter, top = 12.dp))
+                    val motion = MaterialTheme.motionScheme
+                    browserMotion.AnimatedVisibility(visible = { it }, modifier = Modifier.animateItem(),
+                        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                        BrowserRow(if (browserVisible) home else lastBrowser ?: home, Modifier.padding(start = ReplyGutter, top = 12.dp))
+                    }
                 }
                 // One key for every state of the run, so it changes in place instead of blinking out and in.
                 if (runRow != null) item(key = "working") {
