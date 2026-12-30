@@ -31,7 +31,7 @@ internal fun waveHeader(bytes: Int): ByteArray {
 @SuppressLint("MissingPermission") // Created only from the granted branch of the composer permission check.
 internal class VoiceClip(private val file: File, private val failure: (String) -> Unit) {
     private val peak = AtomicInteger()
-    val maxAmplitude get() = peak.getAndSet(0)
+    fun drainPeak(): Int = peak.getAndSet(0)
     private val input = AudioRecord(MediaRecorder.AudioSource.MIC, Rate, AudioFormat.CHANNEL_IN_MONO,
         AudioFormat.ENCODING_PCM_16BIT, maxOf(8192, AudioRecord.getMinBufferSize(Rate,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)))
@@ -65,7 +65,9 @@ internal class VoiceClip(private val file: File, private val failure: (String) -
                             buffer.putShort(samples[index])
                             high = maxOf(high, abs(samples[index].toInt()))
                         }
-                        peak.updateAndGet { maxOf(high, it) }
+                        // Retry if the UI drained the peak between the read and publication.
+                        var previous = peak.get()
+                        while (high > previous && !peak.compareAndSet(previous, high)) previous = peak.get()
                         out.write(buffer.array(), 0, count * 2)
                         // A buffered or virtual microphone can return data faster than real time.
                         // Bound read-ahead to one block without delaying a normally clocked device.

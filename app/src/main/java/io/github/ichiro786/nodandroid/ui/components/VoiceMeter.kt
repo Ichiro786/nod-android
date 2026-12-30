@@ -13,18 +13,24 @@ import kotlin.math.sqrt
 /** One peak reader per clip. The strip, morph and avatar all read the same envelope at draw time.
  * Only the last few seconds of normalized levels live here, never the audio itself. */
 internal class VoiceMeter(val motion: Boolean) {
-    private val levels = FloatArray(64)
+    private val levels = FloatArray(MaxBars + 1)
+    private var head = 0
     private var lastSample = -1L
     private var time by mutableLongStateOf(0L)
 
     fun frame(millis: Long, readPeak: () -> Int) {
         if (!motion) return
-        if (lastSample < 0 || millis - lastSample >= SampleMs) {
-            // The microphone returns 40 ms blocks. Read slightly less often so we never drain a block twice.
-            val level = sqrt(readPeak().coerceIn(0, 32767) / 32767f)
-            levels.copyInto(levels, destinationOffset = 1, endIndex = levels.lastIndex)
-            levels[0] = level
-            lastSample = millis
+        if (lastSample < 0) lastSample = millis - SampleMs
+        val steps = (millis - lastSample) / SampleMs
+        if (steps > 0) {
+            // Anchor to the audio timeline, not the display refresh rate. A stalled UI has
+            // just one accumulated peak, not a separate reading for every missed interval.
+            repeat(steps.coerceAtMost(levels.size.toLong()).toInt()) {
+                head = (head + MaxBars) % levels.size
+                levels[head] = 0f
+            }
+            levels[head] = sqrt(readPeak().coerceIn(0, 32767) / 32767f)
+            lastSample += steps * SampleMs
         }
         time = millis
     }
@@ -32,7 +38,8 @@ internal class VoiceMeter(val motion: Boolean) {
     /** Interpolating adjacent samples carries each syllable down the strip without jumping a bar. */
     fun level(age: Int = 0): Float {
         val mix = (time - lastSample).toFloat() / SampleMs
-        return levels[age + 1] * (1f - mix) + levels[age] * mix
+        val index = (head + age) % levels.size
+        return levels[(index + 1) % levels.size] * (1f - mix) + levels[index] * mix
     }
 
     // A soft highlight passes over the baseline even in silence. Only sound changes the bar heights.
@@ -57,7 +64,8 @@ internal fun VoiceWaveform(meter: VoiceMeter, modifier: Modifier) {
             val h = (size.height - stroke) * .5f * meter.level(count - 1 - i)
             val glow = (1f - abs(position - sweep) * 4f).coerceAtLeast(0f)
             val opacity = .3f + .5f * position + .2f * glow
-            drawLine(ink, Offset(x, center.y - h), Offset(x, center.y + h), stroke, StrokeCap.Round, alpha = opacity)
+            if (h == 0f) drawCircle(ink, stroke / 2, Offset(x, center.y), alpha = opacity)
+            else drawLine(ink, Offset(x, center.y - h), Offset(x, center.y + h), stroke, StrokeCap.Round, alpha = opacity)
         }
     }
 }

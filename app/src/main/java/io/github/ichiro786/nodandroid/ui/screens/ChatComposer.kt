@@ -105,7 +105,7 @@ internal fun ChatComposer(
     val mic = recorder
     val meter = remember(mic, motionEnabled) { mic?.let { VoiceMeter(motionEnabled) } }
     if (mic != null && meter != null && meter.motion) LaunchedEffect(meter) {
-        val readPeak = { mic.maxAmplitude }
+        val readPeak = mic::drainPeak
         while (true) withInfiniteAnimationFrameMillis { meter.frame(it, readPeak) }
     }
     SideEffect {
@@ -273,10 +273,9 @@ internal fun ChatComposer(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (meter != null) {
-                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp))
-                    .padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RecordingLabel(meter, Modifier.weight(1f))
-                    TextButton({ discard(); haptics.performHapticFeedback(HapticFeedbackType.ToggleOff) }) { Text("Cancel") }
+                RecordingPill(meter, haze, Modifier.weight(1f)) {
+                    discard()
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
                 }
             } else {
                 Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
@@ -339,7 +338,16 @@ internal fun <T : Any> ComposerLine(value: T?, label: String, content: @Composab
     }
 }
 
-private enum class ComposerAction(val label: String) { Record("Record voice message"), Send("Send message"), Stop("Stop reply") }
+internal enum class ComposerAction(val label: String) { Record("Record voice message"), Send("Send message"), Stop("Stop reply") }
+
+@Composable
+internal fun RecordingPill(meter: VoiceMeter, haze: HazeState, modifier: Modifier, cancel: () -> Unit) {
+    Row(modifier.heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp))
+        .padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RecordingLabel(meter, Modifier.weight(1f))
+        TextButton(cancel) { Text("Cancel") }
+    }
+}
 
 @Composable
 private fun RecordingLabel(meter: VoiceMeter, modifier: Modifier) {
@@ -362,12 +370,12 @@ private const val VoiceHint = "Send to transcribe and post"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pressed: Boolean = false) {
+internal fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pressed: Boolean = false) {
     val color = LocalContentColor.current
     val mic = action == ComposerAction.Record
     val listening = mic && meter != null
     val motion = MaterialTheme.motionScheme
-    val morph by animateFloatAsState(if (listening) 1f else if (mic && pressed) .22f else 0f,
+    val morph by animateFloatAsState(if (listening) 1f else if (mic && pressed) .14f else 0f,
         motion.defaultSpatialSpec(), label = "Microphone to levels")
     val sizeFactor by animateFloatAsState(if (pressed) .85f else 1f, motion.fastSpatialSpec(), label = "Voice press")
     Canvas(Modifier.size(32.dp, 24.dp).semantics {
@@ -385,17 +393,18 @@ private fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pres
             line(5f, 11f, 12f, 4f)
             line(19f, 11f, 12f, 4f)
         } else {
-            val p = morph.coerceIn(0f, 1f)
+            val p = if (meter?.motion == false) 1f else morph.coerceIn(0f, 1f)
             val rest = 1 - p
             scale(sizeFactor) {
                 // The capsule contracts to the middle bar. The two sides of its cradle unfold into levels.
                 val cx = 16f - 7f * p
+                val cy = 8f + 4f * p
                 val height = 6f + p
                 val half = 3f - 1.75f * p
-                drawRoundRect(color, Offset((cx - half)*u, (8f + 4f*p - height)*u), Size(2*half*u, 2*height*u),
-                    CornerRadius(half*u), style = Stroke(1.8f*u), alpha = rest)
                 if (rest > 0f) {
-                    drawArc(color, 0f, 180f * rest, false, Offset((cx - 7)*u, 4*u), Size(14*u, 14*u),
+                    drawRoundRect(color, Offset((cx - half)*u, (cy - height)*u), Size(2*half*u, 2*height*u),
+                        CornerRadius(half*u), style = Stroke(1.8f*u), alpha = rest)
+                    drawArc(color, 90f * p, 180f * rest, false, Offset((cx - 7)*u, 4*u), Size(14*u, 14*u),
                         style = Stroke(1.8f*u, cap = StrokeCap.Round), alpha = rest)
                     drawLine(color, Offset(cx*u, 18*u), Offset(cx*u, (18 + 3*rest)*u), 2*u, StrokeCap.Round, alpha = rest)
                 }
@@ -404,12 +413,12 @@ private fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pres
                         val x = (cx + i * 3.6f * p) * u
                         val response = meter?.level(kotlin.math.abs(i)) ?: 0f
                         val h = (height * (1 - .31f * kotlin.math.abs(i)) + 4f * response) * u
-                        drawLine(color, Offset(x, 12*u - h), Offset(x, 12*u + h), 2*u, StrokeCap.Round, alpha = p)
+                        drawLine(color, Offset(x, cy*u - h), Offset(x, cy*u + h), 2*u, StrokeCap.Round, alpha = p)
                     }
                     // The post action remains explicit in the listening state.
-                    val x = (25f + 5 * rest) * u
+                    val x = (25f - 5 * rest) * u
                     drawLine(color, Offset(x, 18*u), Offset(x, 6*u), 2*u, StrokeCap.Round, alpha = p)
-                    for (sign in -1..1 step 2) drawLine(color, Offset(x, 6*u), Offset(x + sign*4*u, 10*u), 2*u, StrokeCap.Round, alpha = p)
+                    for (side in 0..1) drawLine(color, Offset(x, 6*u), Offset(x + (side * 2 - 1)*4*u, 10*u), 2*u, StrokeCap.Round, alpha = p)
                 }
             }
         }
