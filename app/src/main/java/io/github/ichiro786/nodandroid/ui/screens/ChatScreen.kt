@@ -165,9 +165,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = remember(home.messages, home.outgoing, home.failedSends) { timeline(home.messages, home.outgoing, home.failedSends) }
+    val messages = remember(home.messages, home.outgoing, home.failedSends, home.retryRoots) { timeline(home.messages, home.outgoing, home.failedSends, home.retryRoots) }
     val structure = home.streams
-    val entries = remember(messages, structure) { chatEntries(messages, structure) }
+    val entries = remember(messages, structure, home.retryRoots) { chatEntries(messages, structure, home.retryRoots) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
     // What the host's ledger says each finished reply took. It arrives after the chat does, and only ever adds a line.
     val ledger = repository.work?.let { work -> workRead(work, home.refreshCount, keep = "trust") { work.trust() }.value }
@@ -258,9 +258,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         focus.requestFocus()
         keyboard?.show()
     }
+    fun checkRetry(sent: Boolean) {
+        if (!sent) Toast.makeText(context, "Couldn’t resend. Review the message and connection.", Toast.LENGTH_LONG).show()
+    }
     fun resend(message: Message) {
         if (message.text.clearsChat()) confirmClear = true
-        else repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty(), quote = message.quotedText)
+        else checkRetry(repository.send(message.text, message.replyToMessageId, message.id, message.attachments, message.mentions.orEmpty(), quote = message.quotedText))
     }
     fun suggest(value: String) {
         if (!repository.safeInput(value)) return
@@ -413,7 +416,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         val failure = remember(turn.error) { parseFailure(turn.error.orEmpty()) }
                         Column(Modifier.animateItem().padding(top = 20.dp)) {
                             FailureCard(failure, failure.modelName(snapshot), latest = true, canSwitch = snapshot != null,
-                                retry = retry?.takeIf { home.canSend && !home.refusesCode(it.text) }?.let { message -> { repository.tryAgain(message); Unit } },
+                                retry = retry?.takeIf { home.canSend && !home.refusesCode(it.text) }?.let { message -> { checkRetry(repository.tryAgain(message)) } },
                                 switchModel = { switching = ModelSwitch(snapshot?.alternative(chosen, failure.suggestion, health), retry, null) },
                                 openModels = openModels, openUsage = openUsage)
                         }
@@ -567,7 +570,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                             retry = when {
                                                 mediaBusy || !home.canSend -> null
                                                 home.canContinue(message) -> ({ repository.continueReply(message); Unit })
-                                                request != null -> ({ repository.sendAgain(request); Unit })
+                                                request != null -> ({ checkRetry(repository.sendAgain(request)) })
                                                 else -> null
                                             },
                                             switchModel = {

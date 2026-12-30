@@ -1,25 +1,35 @@
 package io.github.ichiro786.nodandroid.data
 
+import io.github.ichiro786.nodandroid.ui.screens.chatEntries
+import io.github.ichiro786.nodandroid.ui.screens.timeline
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatLifecycleTest {
-    @Test fun savedRequestRetryKeepsTheHostKeyAndCannotFabricateANewTurn() {
+    @Test fun savedRetryUsesFreshHostKeyButOneStableOwnerBubble() {
         val original = Message("same", "user", "hello")
         val home = Home(connection = Connection.Connected, messages = listOf(original))
         val target = checkNotNull(home.retryTarget(original))
-        assertEquals("\"same\"", home.payload(target.text, target.id, null)["clientMessageId"].toString())
-        val pending = home.copy(outgoing = listOf(target), submitting = setOf(target.id))
-        assertTrue(pending.retryInFlight(target.id))
+        val id = checkNotNull(home.deliveryId(null))
+        assertNotEquals(target.id, id)
+        assertNull(home.deliveryId(original.id))
+        assertEquals("\"$id\"", home.payload(target.text, id, null)["clientMessageId"].toString())
+        val attempt = original.copy(id = id)
+        val pending = home.copy(outgoing = listOf(attempt), retryRoots = home.rootsAfterSend(id, target.id))
         assertNull(pending.retryTarget(original))
         assertNull(home.retryTarget(original.copy(id = "other")))
-        for (error in listOf(null, "offline")) {
-            val settled = pending.finishReplay(target.id, error)
-            assertEquals(listOf(original), settled.messages)
-            assertTrue(settled.outgoing.isEmpty())
-            assertFalse(settled.replying)
-            assertNotNull(settled.failures[target.id])
-        }
+        fun Home.row() = chatEntries(timeline(messages, outgoing, failedSends, retryRoots), streams, retryRoots).single()
+        val failed = pending.sendResult(id, "offline")
+        assertEquals(id, failed.deliveryId(id))
+        assertEquals(attempt, failed.row().message)
+        assertEquals(original, failed.copy(outgoing = emptyList()).row().message)
+        val saved = pending.sendResult(id, null)
+        assertEquals(listOf(original, attempt), saved.messages)
+        assertEquals(home.row().key, saved.row().key)
+        assertEquals(attempt, saved.row().message)
+        val again = saved.copy(messages = saved.messages + attempt.copy(id = "third"), retryRoots = saved.rootsAfterSend("third", id))
+        assertEquals(home.row().key, again.row().key)
+        assertEquals("third", again.row().message.id)
     }
 
     @Test fun backgroundLinkOnlyFollowsLiveOwnerReplies() {

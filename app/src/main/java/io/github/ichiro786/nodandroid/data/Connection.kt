@@ -44,6 +44,7 @@ internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
 private val chatKey = stringPreferencesKey("chatCache")
+private val retriesKey = stringPreferencesKey("retryRoots")
 private val unsentKey = stringPreferencesKey("unsent")
 private val drawerKey = stringPreferencesKey("drawer")
 private val healthKey = stringPreferencesKey("modelHealth")
@@ -91,6 +92,7 @@ internal class PairingStore(internal val context: Context) {
                 it.remove(summaryKey)
                 it.remove(chatKey)
                 it.remove(unsentKey)
+                it.remove(retriesKey)
                 it.remove(drawerKey)
                 it.remove(healthKey)
                 it.remove(signInKey)
@@ -126,6 +128,11 @@ internal class PairingStore(internal val context: Context) {
     suspend fun chat(): ChatCache? = signIn(chatKey)?.let { wire.decodeFromString<ChatCache>(it) }
 
     suspend fun saveChat(chat: ChatCache) = saveSignIn(wire.encodeToString(ChatCache.serializer(), chat), chatKey)
+
+    suspend fun retryRoots() = signIn(retriesKey)?.let { wire.decodeFromString<Map<String, String>>(it) }.orEmpty()
+
+    suspend fun saveRetryRoots(roots: Map<String, String>) =
+        saveSignIn(JsonObject(roots.mapValues { JsonPrimitive(it.value) }).toString(), retriesKey)
 
     suspend fun unsent(): List<Unsent> = signIn(unsentKey)?.let { wire.decodeFromString<List<Unsent>>(it) }.orEmpty()
 

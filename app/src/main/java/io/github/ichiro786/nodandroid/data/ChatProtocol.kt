@@ -113,16 +113,16 @@ internal fun Home.sendResult(id: String, failure: String?): Home {
         failedSends = failedSends - id, failures = failures - id)
 }
 
-/** A saved row can be in the outbox again. An old snapshot is not an ACK of that retry. */
-internal fun Home.retryInFlight(id: String) = id in submitting && messages.any { it.id == id }
+/** The original lazy-list key survives multiple retries, even across snapshots and app restarts. */
+internal fun Home.rootsAfterSend(id: String, replaces: String?) = if (replaces == null) retryRoots
+    else retryRoots + (id to (retryRoots[replaces] ?: replaces))
 
 internal fun Home.retryTarget(message: Message) = messages.singleOrNull {
     online && it.id == message.id && it.botId == botId && it.role == "user" && it.id !in hidden &&
-        it.id !in submitting && it.text == message.text && it.attachments == message.attachments
+        it.id !in submitting && it.text == message.text && it.attachments == message.attachments &&
+        outgoing.none { pending -> retryRoots[pending.id] == (retryRoots[it.id] ?: it.id) }
 }
 
-// A successful idempotent POST may just acknowledge the old message. Only host activity proves a rerun.
-internal fun Home.finishReplay(id: String, reason: String?): Home = copy(
-    outgoing = outgoing.filterNot { it.id == id }, submitting = submitting - id,
-    failures = failures + (id to (reason ?: "Retry requested. Your computer may skip a message it already received.")),
-)
+internal fun Home.deliveryId(unconfirmed: String?): String? =
+    if (unconfirmed == null) java.util.UUID.randomUUID().toString()
+    else unconfirmed.takeUnless { id -> messages.any { it.id == id } }
