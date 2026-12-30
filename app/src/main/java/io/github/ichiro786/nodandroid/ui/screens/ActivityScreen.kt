@@ -585,9 +585,9 @@ private fun ExportActivitySheet(
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             WorkError(error)
-            Button({ request?.let(onShare) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            Button({ request?.let(onShare) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 enabled = canShare && request != null, shapes = pressMorph()) { Text("Share CSV") }
-            OutlinedButton({ request?.let(onSave) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            OutlinedButton({ request?.let(onSave) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 enabled = canShare && request != null, shapes = pressMorph()) { Text("Save CSV to device") }
         }
     }

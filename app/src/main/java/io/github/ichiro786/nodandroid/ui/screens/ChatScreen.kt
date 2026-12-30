@@ -96,7 +96,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val showModels by rememberUpdatedState(openModels)
     val showUsage by rememberUpdatedState(openUsage)
     val showPrepared by rememberUpdatedState(openPrepared)
-    val links = remember(systemLinks, origin) {
+    val linkApi = repository.remote
+    var openedSite by remember(linkApi) { mutableStateOf<String?>(null) }
+    if (linkApi != null) openedSite?.let { LinkConsent(linkApi, it) { openedSite = null } }
+    val links = remember(systemLinks, origin, linkApi) {
         object : UriHandler {
             override fun openUri(uri: String) {
                 origin?.let { artifactLinkId(uri, it) }?.let { openFile(Attachment(it, "Artifact")); return }
@@ -113,7 +116,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 val target = if (origin == null) uri
                     else runCatching { java.net.URI(origin).resolve(uri).toString() }.getOrNull()
                 if (target != null && runCatching { java.net.URI(target).scheme?.lowercase() }.getOrNull() in
-                    setOf("http", "https", "mailto", "tel")) runCatching { systemLinks.openUri(target) }
+                    setOf("http", "https", "mailto", "tel")) runCatching { systemLinks.openUri(target) }.onSuccess {
+                        openedSite = linkApi?.pair?.linkOrigin(target)
+                    }
             }
         }
     }

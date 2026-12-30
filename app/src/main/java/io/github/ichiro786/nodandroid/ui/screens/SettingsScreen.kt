@@ -97,6 +97,8 @@ internal fun SettingsScreen(
     }
     var choosingTheme by remember { mutableStateOf(false) }
     val api = repository.remote
+    var diagnostics by remember(api) { mutableStateOf(false) }
+    if (api != null && diagnostics) HostDiagnosticsSheet(api, home.traceRevision) { diagnostics = false }
     var tools by remember(api) { mutableStateOf(false) }
     var campaigns by remember(api) { mutableStateOf(false) }
     if (api != null && tools) HostTools(home, repository, api) { tools = false }
@@ -233,6 +235,8 @@ internal fun SettingsScreen(
                             { disconnecting = true }.takeIf { !home.pairing }, danger = true)
                     }
                     SettingsBlock.Feedback -> SettingsGroup(null) {
+                        SettingsRow("Host diagnostics", "Health, configuration and turn traces", Icons.Outlined.Build, { diagnostics = true })
+                        SettingsDivider()
                         SettingsRow("Welcome and surveys", "Optional profile, suggestions and updates", Icons.Outlined.Info, { campaigns = true })
                         SettingsDivider()
                         SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)

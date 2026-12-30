@@ -13,6 +13,21 @@ class SecondaryShots : ScreenRig() {
     private fun down(text: String) = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollToNodeAction())
         .onFirst().performScrollToNode(hasText(text, substring = true))
 
+    @Test fun hostControlsWithoutCapabilities() {
+        launch(); settings(); down("Host controls"); tap("Host controls"); await("MCP access by bot")
+        shot("host-controls-disabled")
+    }
+
+    @Test fun conversationOptions() {
+        launch(); settings(); down("Conversation"); tap("Conversation"); await("Reset conversation")
+        shot("conversation-options")
+    }
+
+    @Test fun optionalCampaigns() {
+        launch(); settings(); down("Welcome and surveys"); tap("Welcome and surveys")
+        shot("campaign-options")
+    }
+
     @Test fun settingsMore() { launch(); settings(); down("Feedback"); shot("settings-more") }
 
     @Test fun models() {

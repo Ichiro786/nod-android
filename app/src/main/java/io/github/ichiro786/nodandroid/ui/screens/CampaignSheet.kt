@@ -948,7 +948,7 @@ private fun SurveysCampaignPanel(
         status?.let { CampaignStatusText(it) }
         FilledTonalButton(
             onClick = onMarkSeen,
-            enabled = online && !busy && keyValid,
+            enabled = online && !busy && keyValid && analytics?.enabled == true && analytics.surveys && session.settings?.usageData == true,
         ) {
             Text(if (busy) "Saving…" else "Mark survey as seen")
         }

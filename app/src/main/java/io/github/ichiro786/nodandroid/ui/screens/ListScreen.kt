@@ -57,6 +57,7 @@ internal fun TasksScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var scheduleId by rememberSaveable(home.botId) { mutableStateOf<String?>(null) }
     var editor by rememberSaveable(home.botId) { mutableStateOf<String?>(null) }
+    var ideaDraft by remember(home.botId) { mutableStateOf<ScheduleDraft?>(null) }
     var ideas by rememberSaveable { mutableStateOf(false) }
     var fab by rememberSaveable { mutableStateOf(false) }
     val scheduled = segment == TaskSegment.Scheduled
@@ -218,13 +219,13 @@ internal fun TasksScreen(
     editor?.let { id ->
         val saved = home.schedules.find { it.id == id }
         if (id.isEmpty() || saved != null) key(id) {
-            ScheduleEditor(saved, home, repository, work) { editor = null }
+            ScheduleEditor(saved, home, repository, work, ideaDraft) { editor = null; ideaDraft = null }
         }
     }
-    if (ideas) ScheduleIdeasSheet(home, work, { ideas = false }) {
+    if (ideas) ScheduleIdeasSheet(home, work, { ideas = false }, choose = {
         ideas = false
         prefill("Schedule ${it.title} ${it.timingLabel} ")
-    }
+    }, onCreate = { ideaDraft = it; ideas = false; editor = "" }, safeInput = repository::safeInput)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
