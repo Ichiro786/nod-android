@@ -17,10 +17,10 @@ class NodLogoTest {
         val voice = VoicePose()
         voice.speaking = true
         assertEquals(NodState.Speaking, voice.over(NodState.Working))
-        voice.recording = true
+        voice.recording = VoiceMeter(motion = false)
         assertEquals(NodState.Listening, voice.over(NodState.Working))
         voice.speaking = false
-        voice.recording = false
+        voice.recording = null
         assertEquals(NodState.Error, voice.over(NodState.Error))
     }
 

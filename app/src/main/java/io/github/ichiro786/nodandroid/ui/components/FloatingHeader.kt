@@ -202,7 +202,7 @@ internal fun FloatingHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 NodAvatar(state, Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f },
-                    clock = agent?.clock ?: remember { NodAvatarClock() })
+                    clock = agent?.clock ?: remember { NodAvatarClock() }, meter = LocalVoicePose.current.recording)
             }
             Box(
                 Modifier.align(Alignment.CenterEnd).size(HeaderButton).clip(CircleShape)

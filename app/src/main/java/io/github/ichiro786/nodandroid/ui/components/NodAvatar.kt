@@ -47,6 +47,7 @@ internal fun NodAvatar(
     clock: NodAvatarClock = remember { NodAvatarClock() },
     /** False follows a [clock] another avatar already runs, so the two are one mark in two places. */
     drives: Boolean = true,
+    meter: VoiceMeter? = null,
 ) {
     val lightInk = colorResource(R.color.nod_ink)
     val pink = colorResource(R.color.nod_pink)
@@ -165,9 +166,14 @@ internal fun NodAvatar(
 
             val listening = fadeBuffer[Listening.ordinal]
             if (listening > .005f) {
+                val level = if (motion) meter?.level() ?: 0f else 0f
+                val core = 15f + 6f * pulse + 26f * level
+                drawCircle(pink, core * listening, NodHub, listening * alpha)
                 for (i in 0..1) {
-                    val p = (t / 1.45f + i * .5f) % 1f
-                    drawCircle(pink, 19f + p * 85f * listening, NodHub, (1f - p) * listening * alpha, style = Orbit)
+                    val p = (t / 1.35f + i * .5f) % 1f
+                    val start = core + 9f
+                    drawCircle(pink, (start + p * (100f - start)) * listening, NodHub,
+                        (1f - p) * listening * alpha, style = Orbit)
                 }
             }
 

@@ -128,7 +128,7 @@ internal fun AgentSheet(
             val start = from.width / avatarPx
             scaleX = start + (1f - start) * progress.value
             scaleY = scaleX
-        }.clearAndSetSemantics { }, clock = state.clock, drives = false)
+        }.clearAndSetSemantics { }, clock = state.clock, drives = false, meter = LocalVoicePose.current.recording)
     }
 }
 

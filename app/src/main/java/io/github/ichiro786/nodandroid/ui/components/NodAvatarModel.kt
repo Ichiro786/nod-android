@@ -235,10 +235,10 @@ internal fun blendRise(weights: FloatArray, t: Float, pulse: Float): Float =
 /** Local audio takes precedence over the run while it owns the microphone or speaker. */
 @Stable
 internal class VoicePose {
-    var recording by mutableStateOf(false)
+    var recording by mutableStateOf<VoiceMeter?>(null)
     var speaking by mutableStateOf(false)
     fun over(run: NodState) = when {
-        recording -> Listening
+        recording != null -> Listening
         speaking -> Speaking
         else -> run
     }

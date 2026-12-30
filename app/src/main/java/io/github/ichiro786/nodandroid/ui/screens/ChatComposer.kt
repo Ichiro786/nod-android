@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.MotionDurationScale
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.*
 import dev.chrisbanes.haze.HazeState
 import io.github.ichiro786.nodandroid.ui.components.frosted
+import io.github.ichiro786.nodandroid.ui.components.VoiceMeter
+import io.github.ichiro786.nodandroid.ui.components.VoiceWaveform
 import java.io.File
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -97,8 +101,15 @@ internal fun ChatComposer(
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val voice = io.github.ichiro786.nodandroid.ui.components.LocalVoicePose.current
+    val motionEnabled = scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+    val mic = recorder
+    val meter = remember(mic, motionEnabled) { mic?.let { VoiceMeter(motionEnabled) } }
+    if (mic != null && meter != null && meter.motion) LaunchedEffect(meter) {
+        val readPeak = { mic.maxAmplitude }
+        while (true) withInfiniteAnimationFrameMillis { meter.frame(it, readPeak) }
+    }
     SideEffect {
-        voice.recording = recorder != null
+        voice.recording = meter
         busy(recorder != null || progress != null)
     }
     fun discard() {
@@ -108,7 +119,7 @@ internal fun ChatComposer(
         clip = null
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { discard() }
-    DisposableEffect(Unit) { onDispose { voice.recording = false; discard() } }
+    DisposableEffect(Unit) { onDispose { voice.recording = null; discard() } }
     fun record() {
         if (recorder != null) return
         if (!available) {
@@ -261,9 +272,12 @@ internal fun ChatComposer(
             UploadRow(list, waiting, tray::retry, tray::remove) { tray.sendWhenReady(false) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (recorder != null) {
-                RecordingLabel(Modifier.weight(1f))
-                TextButton({ discard(); haptics.performHapticFeedback(HapticFeedbackType.ToggleOff) }) { Text("Cancel") }
+            if (meter != null) {
+                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp))
+                    .padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RecordingLabel(meter, Modifier.weight(1f))
+                    TextButton({ discard(); haptics.performHapticFeedback(HapticFeedbackType.ToggleOff) }) { Text("Cancel") }
+                }
             } else {
                 Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -303,7 +317,7 @@ internal fun ChatComposer(
             }, Modifier.size(60.dp), interactionSource = press, shape = RoundedCornerShape(corner),
                 enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available || !home.online && home.awake else queue && ((draft.text.isNotBlank() || files.isNotEmpty()) && !waiting)) {
                 AnimatedContent(action, label = "Record, send or stop") {
-                    ComposerIcon(it, recorder, pressed)
+                    ComposerIcon(it, meter, pressed)
                 }
             }
         }
@@ -328,7 +342,7 @@ internal fun <T : Any> ComposerLine(value: T?, label: String, content: @Composab
 private enum class ComposerAction(val label: String) { Record("Record voice message"), Send("Send message"), Stop("Stop reply") }
 
 @Composable
-private fun RecordingLabel(modifier: Modifier) {
+private fun RecordingLabel(meter: VoiceMeter, modifier: Modifier) {
     var seconds by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         val start = android.os.SystemClock.elapsedRealtime()
@@ -337,33 +351,29 @@ private fun RecordingLabel(modifier: Modifier) {
             seconds = (android.os.SystemClock.elapsedRealtime() - start) / 1000L
         }
     }
-    Column(modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+    Column(modifier.padding(vertical = 8.dp)) {
         Text("Listening · %d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.titleSmall)
-        Text("Send to transcribe and post", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (meter.motion) VoiceWaveform(meter, Modifier.fillMaxWidth().height(22.dp))
+        else Text(VoiceHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+private const val VoiceHint = "Send to transcribe and post"
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ComposerIcon(action: ComposerAction, recorder: VoiceClip? = null, pressed: Boolean = false) {
+private fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pressed: Boolean = false) {
     val color = LocalContentColor.current
     val mic = action == ComposerAction.Record
-    val listening = mic && recorder != null
+    val listening = mic && meter != null
     val motion = MaterialTheme.motionScheme
     val morph by animateFloatAsState(if (listening) 1f else if (mic && pressed) .22f else 0f,
         motion.defaultSpatialSpec(), label = "Microphone to levels")
     val sizeFactor by animateFloatAsState(if (pressed) .85f else 1f, motion.fastSpatialSpec(), label = "Voice press")
-    val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val level = remember(recorder) { androidx.compose.animation.core.Animatable(0f) }
-    if (mic && recorder != null && !reduced) LaunchedEffect(recorder) {
-        // Use actual input, not a pretend waveform. The recorder owns the samples and is released on stop.
-        while (true) {
-            delay(16)
-            val peak = try { recorder.maxAmplitude } catch (_: RuntimeException) { break }
-            level.animateTo(kotlin.math.sqrt(peak.coerceIn(0, 32767) / 32767f), androidx.compose.animation.core.tween(90))
-        }
-    }
-    Canvas(Modifier.size(32.dp, 24.dp).semantics { contentDescription = if (listening) "Send voice message" else action.label }) {
+    Canvas(Modifier.size(32.dp, 24.dp).semantics {
+        contentDescription = if (listening) "Send voice message" else action.label
+        if (listening) stateDescription = VoiceHint
+    }) {
         val u = size.height / 24f
         val inset = (size.width - size.height) / 2
         fun line(x: Float, y: Float, a: Float, b: Float) =
@@ -380,7 +390,7 @@ private fun ComposerIcon(action: ComposerAction, recorder: VoiceClip? = null, pr
             scale(sizeFactor) {
                 // The capsule contracts to the middle bar. The two sides of its cradle unfold into levels.
                 val cx = 16f - 7f * p
-                val height = 6f + p * (1f + level.value * 4f)
+                val height = 6f + p
                 val half = 3f - 1.75f * p
                 drawRoundRect(color, Offset((cx - half)*u, (8f + 4f*p - height)*u), Size(2*half*u, 2*height*u),
                     CornerRadius(half*u), style = Stroke(1.8f*u), alpha = rest)
@@ -392,7 +402,8 @@ private fun ComposerIcon(action: ComposerAction, recorder: VoiceClip? = null, pr
                 if (p > 0f) {
                     for (i in -2..2) {
                         val x = (cx + i * 3.6f * p) * u
-                        val h = height * (1 - .31f * kotlin.math.abs(i)) * u
+                        val response = meter?.level(kotlin.math.abs(i)) ?: 0f
+                        val h = (height * (1 - .31f * kotlin.math.abs(i)) + 4f * response) * u
                         drawLine(color, Offset(x, 12*u - h), Offset(x, 12*u + h), 2*u, StrokeCap.Round, alpha = p)
                     }
                     // The post action remains explicit in the listening state.
