@@ -13,6 +13,33 @@ class BotSwitchShots : ScreenRig() {
         it.config.getOrNull(SemanticsActions.OnClick)?.label == "See what Nod is doing"
     }
 
+    @Test fun avatarCannotDisposeAnInFlightVoiceSend() {
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        host.audioResponseGate = gate
+        host.failing["messages/audio"] = 503
+        launch()
+        fun lift() = rule.onNode(avatar).performTouchInput {
+            swipe(center, center - Offset(0f, height * .4f), durationMillis = 320)
+        }
+        try {
+            rule.onNodeWithContentDescription("Record voice message").performClick()
+            await("Listening ·")
+            lift()
+            rule.onNodeWithContentDescription("Send voice message").performClick()
+            pump { host.requests.any { it.first == "POST messages/audio" } }
+            await("Transcribing and sending")
+            lift()
+            settle()
+            assertNull(repository.home.value.botId)
+        } finally {
+            gate.countDown()
+        }
+        await("Voice message unconfirmed")
+        lift()
+        pump { repository.home.value.botId == uuid(51) }
+    }
+
     @Test fun dragOrderDrivesGentleSwipeAndWrap() {
         launch()
         rule.onNodeWithContentDescription("Open menu").performClick()

@@ -524,11 +524,11 @@ internal fun NodApp(
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
                         profile = profile, scrollBlur = headerScrollBlur, agent = agent,
                         next = cycle.nextChat()?.takeIf {
-                            selected == NodTab.Chat && !hasAttachments && voice.recording == null && !agent.visible
+                            selected == NodTab.Chat && !hasAttachments && !voice.mediaBusy && !agent.visible
                         },
                         switchChat = { id ->
-                            // A lift must never discard a recording or the upload tray.
-                            if (repository.uploads.files.value.isEmpty() && voice.recording == null) {
+                            // Recheck live state at release, including a send started mid-gesture.
+                            if (repository.uploads.files.value.isEmpty() && !voice.mediaBusy) {
                                 focus.clearFocus()
                                 repository.selectChat(id)
                             }

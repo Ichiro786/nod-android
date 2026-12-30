@@ -66,7 +66,7 @@ private const val codeRefusal = "A payment is waiting for its card security code
 @Composable
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
-    change: (TextFieldValue) -> Unit, reply: String?, busy: (Boolean) -> Unit,
+    change: (TextFieldValue) -> Unit, reply: String?,
     openArtifacts: () -> Unit, confirmClear: () -> Unit, quote: String? = null, clear: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -110,7 +110,7 @@ internal fun ChatComposer(
     }
     SideEffect {
         voice.recording = meter
-        busy(recorder != null || progress != null)
+        voice.mediaBusy = recorder != null || progress != null
     }
     fun discard() {
         recorder?.release()
@@ -119,7 +119,13 @@ internal fun ChatComposer(
         clip = null
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { discard() }
-    DisposableEffect(Unit) { onDispose { voice.recording = null; discard() } }
+    DisposableEffect(voice) {
+        onDispose {
+            voice.recording = null
+            voice.mediaBusy = false
+            discard()
+        }
+    }
     fun record() {
         if (recorder != null) return
         if (!available) {
@@ -143,6 +149,8 @@ internal fun ChatComposer(
             }
             recorder = mic
             mic.start()
+            // Block an already-started avatar gesture before the next composition.
+            voice.mediaBusy = true
             haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
         } catch (_: Exception) {
             discard()

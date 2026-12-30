@@ -236,6 +236,8 @@ internal fun blendRise(weights: FloatArray, t: Float, pulse: Float): Float =
 @Stable
 internal class VoicePose {
     var recording by mutableStateOf<VoiceMeter?>(null)
+    // The meter stops at Send, but the composer still owns the upload and transcription.
+    var mediaBusy by mutableStateOf(false)
     var speaking by mutableStateOf(false)
     fun over(run: NodState) = when {
         recording != null -> Listening

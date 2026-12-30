@@ -156,7 +156,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         if (home.success > lastSuccess) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         lastSuccess = home.success
     }
-    var mediaBusy by remember { mutableStateOf(false) }
+    val mediaBusy = io.github.ichiro786.nodandroid.ui.components.LocalVoicePose.current.mediaBusy
     LaunchedEffect(prefill, home.canSend, mediaBusy) {
         if (prefill != null && home.canSend && !mediaBusy) {
             val value = prefill + draft.text
@@ -374,7 +374,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 ModelWarningRow(it, modelState?.busy == true, use = { choice -> repository.switchModel(choice, null) {} },
                     choose = { switching = ModelSwitch(null, null, null) })
             }
-            ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply, { mediaBusy = it },
+            ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply,
                 quote = quote, openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
                 draft = TextFieldValue()
                 reply = null
