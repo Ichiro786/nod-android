@@ -9,6 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HostRecoveryTest : ScreenRig() {
+    @Test fun resumingAfterAMinuteKeepsDelegatedReplyUntilTheNewSnapshot() {
+        host.activity = """[{"turnId":"${uuid(95)}","since":"${Fixtures.ago(1)}","taskId":"${uuid(96)}","doing":"model"}]"""
+        launch()
+        assertFalse(repository.home.value.working)
+        assertTrue(repository.home.value.replying)
+        rule.runOnUiThread {
+            repository.visible(false)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(FreshSnapshotMs + 1))
+            host.activity = "[]"
+            repository.visible(true)
+            assertTrue(repository.home.value.online)
+            assertTrue(repository.home.value.replying)
+        }
+        pump { repository.home.value.online && !repository.home.value.replying }
+    }
+
     @Test fun failedSnapshotRetriesEvenWhenTheStreamNeverClosesOrEmits() {
         launch()
         val streams = host.requests.count { it.first == "GET events" }

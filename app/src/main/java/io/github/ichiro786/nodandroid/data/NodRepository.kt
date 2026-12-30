@@ -155,7 +155,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         set(value) {
             val next = value.copy(chatRun = value.nextRun(now(), System.currentTimeMillis()))
             mutable.value = next
-            if (foreground && (next.phase.live || next.phase == RunPhase.TimedOut)) watch()
+            if (foreground && (next.replying || next.phase == RunPhase.TimedOut)) watch()
         }
     private var watchJob: Job? = null
     private var heardAt = 0L
@@ -206,7 +206,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     /**
-     * Runs only while a run is live. The host has no "finished" event, just a hint to read again, and a hint can be
+     * Covers both a live turn and its handoff to a task. The host has no "finished" event, just a hint to read again, and a hint can be
      * lost on the way. So a quiet run is checked against the host, less often as it goes on, and its clock keeps
      * moving so it can time out.
      */
@@ -217,7 +217,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             var gap = 6_000L
             while (true) {
                 delay(1_000)
-                if (!foreground || !(data.phase.live || data.phase == RunPhase.TimedOut)) break
+                if (!foreground || !(data.replying || data.phase == RunPhase.TimedOut)) break
                 if (now() - heardAt >= gap && data.connection == Connection.Connected) {
                     heardAt = now()
                     gap = (gap * 3 / 2).coerceAtMost(30_000)
@@ -387,7 +387,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
         foreground = value
         if (value) {
             watchNetwork()
-            reconnect(quiet = data.online && (data.working || liveness.fresh(now())))
+            // A delegated reply is no longer in turns. Switching to Checking here would
+            // hide the reply until the resume snapshot arrives, even on a healthy host.
+            reconnect(quiet = data.online && (data.replying || data.tasks.any { it.status == "working" } || liveness.fresh(now())))
         } else {
             networkWatch?.cancel()
             recovery?.cancel()
