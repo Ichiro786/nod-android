@@ -1,5 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ internal fun BotOrderPane(
     val colors = MaterialTheme.colorScheme
     val row = with(LocalDensity.current) { 72.dp * fontScale.coerceAtLeast(1f) }
     val stride = with(LocalDensity.current) { row.roundToPx().toFloat() }
+    val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     var source by remember(ids) { mutableIntStateOf(-1) }
     var startScroll by remember { mutableIntStateOf(0) }
     var dy by remember { mutableFloatStateOf(0f) }
@@ -83,12 +86,31 @@ internal fun BotOrderPane(
                 index < source && index >= target -> stride
                 else -> 0f
             }
-            // A changed layout index already includes the swap. Don't apply the old slot offset twice.
-            val slide by key(index) {
-                animateFloatAsState(shift, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Make space")
+            // Keep the release point in content coordinates while the keyed row changes slots.
+            var landing by remember(stride) { mutableStateOf<Animatable<Float, AnimationVector1D>?>(null) }
+            val drop = landing
+            LaunchedEffect(drop, index) {
+                if (drop != null) {
+                    drop.animateTo(index * stride, spring)
+                    landing = null
+                }
             }
-            Row(Modifier.fillMaxWidth().height(row).zIndex(if (dragging) 1f else 0f).graphicsLayer {
-                translationY = if (dragging) offset() else slide
+            fun release(commit: Boolean) {
+                if (source != index) return
+                val result = if (commit) ids.moved(index, target) else ids
+                landing = Animatable(index * stride + offset())
+                source = -1
+                if (result != ids) reorder(result)
+            }
+            val slide by key(index) {
+                animateFloatAsState(shift, spring, label = "Make space")
+            }
+            Row(Modifier.fillMaxWidth().height(row).zIndex(if (dragging) 2f else if (drop != null) 1f else 0f).graphicsLayer {
+                translationY = when {
+                    dragging -> offset()
+                    drop != null -> drop.value - index * stride
+                    else -> slide
+                }
             }.padding(vertical = 2.dp).clip(MaterialTheme.shapes.large)
                 .background(if (dragging) colors.secondaryContainer else colors.surfaceContainerHigh)
                 .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -109,13 +131,14 @@ internal fun BotOrderPane(
                     }
                 }.pointerInput(ids, stride) {
                     detectVerticalDragGestures(
-                        onDragStart = { startScroll = scroll.value; dy = 0f; source = index },
-                        onDragCancel = { source = -1 },
-                        onDragEnd = {
-                            val result = ids.moved(source, target)
-                            source = -1
-                            if (result != ids) reorder(result)
+                        onDragStart = {
+                            startScroll = scroll.value
+                            dy = landing?.let { it.value - index * stride } ?: 0f
+                            landing = null
+                            source = index
                         },
+                        onDragCancel = { release(commit = false) },
+                        onDragEnd = { release(commit = true) },
                     ) { change, delta -> change.consume(); dy += delta }
                 }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Menu, null, tint = colors.onSurfaceVariant) }
             }

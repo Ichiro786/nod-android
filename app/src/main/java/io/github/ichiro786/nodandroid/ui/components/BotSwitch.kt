@@ -28,6 +28,7 @@ import kotlin.math.abs
 
 /** A short, deliberate lift. A tap still grows the agent sheet. Horizontal gestures belong to the drawer. */
 internal fun startsBotLift(dx: Float, dy: Float) = -dy > abs(dx) * 1.2f
+private const val CommitLift = .28f
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -55,6 +56,14 @@ internal fun BotSwitch(
             val down = awaitFirstDown(requireUnconsumed = false)
             val height = size.height.toFloat().coerceAtLeast(1f)
             var claimed = false
+            var signalled = false
+            fun moveTo(fraction: Float) {
+                lift = fraction.coerceIn(0f, 1f)
+                if (!signalled && lift >= CommitLift) {
+                    signalled = true
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            }
             try {
                 val start = awaitTouchSlopOrCancellation(down.id) { change, over ->
                     if (startsBotLift(over.x, over.y)) {
@@ -63,19 +72,16 @@ internal fun BotSwitch(
                         reset()
                         claimed = true
                         preview = next
-                        lift = ((down.position.y - change.position.y) / height).coerceIn(0f, 1f)
+                        moveTo((down.position.y - change.position.y) / height)
                     }
                 } ?: return@awaitEachGesture
                 val released = verticalDrag(start.id) { change ->
-                    lift = (lift - change.positionChange().y / height).coerceIn(0f, 1f)
+                    moveTo(lift - change.positionChange().y / height)
                     change.consume()
                 }
-                val commit = released && lift >= .28f
+                val commit = released && lift >= CommitLift
                 claimed = false
-                if (commit) {
-                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                    latest(next.id)
-                }
+                if (commit) latest(next.id)
                 if (!motion) reset() else settling = scope.launch {
                     animate(lift, if (commit) 1f else 0f, animationSpec = spring) { v, _ -> lift = v.coerceIn(0f, 1f) }
                     // Land the bot's own mark, then hand back to the one continuously running pose clock.

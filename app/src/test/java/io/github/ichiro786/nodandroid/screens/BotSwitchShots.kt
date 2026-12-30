@@ -1,9 +1,21 @@
 package io.github.ichiro786.nodandroid.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.ui.components.BotSwitch
+import io.github.ichiro786.nodandroid.ui.components.ChatStatus
+import io.github.ichiro786.nodandroid.ui.components.DrawerChat
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,7 +39,10 @@ class BotSwitchShots : ScreenRig() {
             await("Listening ·")
             lift()
             rule.onNodeWithContentDescription("Send voice message").performClick()
-            pump { host.requests.any { it.first == "POST messages/audio" } }
+            pump({ "Voice never posted: " + rule.onAllNodes(hasText("", substring = true)).fetchSemanticsNodes()
+                .flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty() } }) {
+                host.requests.any { it.first == "POST messages/audio" }
+            }
             await("Transcribing and sending")
             lift()
             settle()
@@ -40,6 +55,33 @@ class BotSwitchShots : ScreenRig() {
         pump { repository.home.value.botId == uuid(51) }
     }
 
+    @Test fun thresholdFeedbackPrecedesReleaseAndDoesNotCommitTheSwitch() {
+        var signals = 0
+        var selections = 0
+        val feedback = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                if (hapticFeedbackType == HapticFeedbackType.GestureThresholdActivate) signals++
+            }
+        }
+        val next = DrawerChat("a", "Scout", "S", "", ChatStatus.Idle, false, null)
+        rule.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides feedback) {
+                Box(Modifier.size(80.dp).testTag("switch")) {
+                    BotSwitch(next, motion = false, select = { selections++ }) { }
+                }
+            }
+        }
+        val node = rule.onNodeWithTag("switch")
+        node.performTouchInput { down(center); moveBy(Offset(0f, -height * .18f)) }
+        assertEquals(0, signals)
+        node.performTouchInput { moveBy(Offset(0f, -height * .2f)) }
+        assertEquals(1, signals)
+        assertEquals(0, selections)
+        node.performTouchInput { moveBy(Offset(0f, -height * .05f)); up() }
+        assertEquals(1, signals)
+        assertEquals(1, selections)
+    }
+
     @Test fun dragOrderDrivesGentleSwipeAndWrap() {
         launch()
         rule.onNodeWithContentDescription("Open menu").performClick()
@@ -48,11 +90,18 @@ class BotSwitchShots : ScreenRig() {
         rule.onNodeWithText("View all").performClick()
         settle()
         shot("drawer-order")
-        rule.onNodeWithContentDescription("Reorder Scout").performTouchInput {
-            swipe(center, center + Offset(0f, height * 1.35f), durationMillis = 420)
+        val handle = rule.onNodeWithContentDescription("Reorder Scout")
+        fun centerY() = handle.fetchSemanticsNode().boundsInRoot.center.y
+        val original = centerY()
+        step(1)
+        handle.performTouchInput {
+            swipe(center, center + Offset(0f, height * 1.05f), durationMillis = 420)
         }
+        step(2)
+        val landing = centerY()
         val ordered = listOf(uuid(52), uuid(51), uuid(53))
         pump { repository.drawer.value.botOrder == ordered }
+        assertTrue("Card should spring from the drop point into the new slot", original < landing && landing < centerY())
         pump { runBlocking { store.drawer() }?.botOrder == ordered }
         rule.onNodeWithText("Done").performClick()
         settle()
