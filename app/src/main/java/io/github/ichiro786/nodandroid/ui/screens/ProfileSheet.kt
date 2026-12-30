@@ -1,0 +1,160 @@
+package io.github.ichiro786.nodandroid.ui.screens
+
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Create
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.components.LocalProfile
+import io.github.ichiro786.nodandroid.ui.components.ProfileAvatar
+import io.github.ichiro786.nodandroid.ui.components.connectionMood
+import io.github.ichiro786.nodandroid.ui.components.serverName
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ProfileHeader(home: Home, profile: LocalProfile, owner: String?, edit: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = edit, shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            ProfileAvatar(profile, Modifier.size(64.dp), owner ?: "You")
+            Column(Modifier.weight(1f)) {
+                Text(profile.name ?: owner ?: "You", Modifier.semantics { heading() }, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
+                Text("${profile.machine} · ${connectionMood(home.connection)}", maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                    color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
+            }
+            Icon(Icons.Outlined.Create, "Edit profile", tint = colors.primary)
+        }
+    }
+}
+
+@Composable
+private fun profileStore(origin: String?): ProfilePreferences? {
+    val app = LocalContext.current.applicationContext
+    return remember(app, origin) { profileScope(origin)?.let { ProfilePreferences(app, it) } }
+}
+
+@Composable
+internal fun ProfileSheet(origin: String?, profile: LocalProfile, owner: String?, close: () -> Unit) {
+    val store = profileStore(origin)
+    val scope = rememberCoroutineScope()
+    var editingMachine by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun changePhoto(uri: Uri?) {
+        if (saving || store == null) return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                store.changePhoto(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Couldn’t update the photo. Try again or choose a different image."
+            } finally {
+                saving = false
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePhoto(uri) }
+    val colors = MaterialTheme.colorScheme
+    WorkSheet("Your profile", close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ProfileAvatar(profile, Modifier.size(104.dp), owner ?: "You")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = store != null && !saving, onClick = {
+                    try {
+                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                    } catch (_: ActivityNotFoundException) {
+                        error = "No photo picker is available on this phone."
+                    }
+                }) { Text(if (saving) "Saving…" else if (profile.photo == null) "Add photo" else "Change photo") }
+                if (profile.photo != null) TextButton(enabled = !saving, onClick = { changePhoto(null) }) { Text("Remove") }
+            }
+            error?.let { Text(it, color = colors.error) }
+            Text("Saved on this phone for ${serverName(origin) ?: "this machine"} only.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (store != null) {
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
+                    Column {
+                        SettingsRow("Display name", profile.name ?: owner ?: "You", Icons.Outlined.Create) { editingMachine = false }
+                        SettingsDivider()
+                        SettingsRow("Machine name", profile.machine, Icons.Outlined.Home) { editingMachine = true }
+                    }
+                }
+            } else Text("Pair a machine to edit your profile.")
+            // No owner OAuth exchange in the supported host contract. Never start integration OAuth here.
+            Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Lock, null, tint = colors.onSurfaceVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
+                        Text("Unavailable for this connection. Nod uses your machine’s pairing key instead.",
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+    editingMachine?.let { ProfileNameDialog(origin, profile, it) { editingMachine = null } }
+}
+
+@Composable
+internal fun ProfileNameDialog(origin: String?, profile: LocalProfile, machine: Boolean, close: () -> Unit) {
+    val store = profileStore(origin)
+    val scope = rememberCoroutineScope()
+    var value by rememberSaveable { mutableStateOf((if (machine) profile.alias else profile.name).orEmpty()) }
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val valid = value.isBlank() || profileLabel(value) != null
+    val title = if (machine) "Machine name" else "Display name"
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+        OutlinedTextField(value, { value = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true,
+            isError = !valid || failed || store == null, label = { Text(title) }, supportingText = {
+                Text(when {
+                    store == null -> "Pair a machine first."
+                    failed -> "Couldn’t save. Try again."
+                    !valid -> "Use a single line of up to $ProfileNameLimit characters."
+                    machine -> "Only on this phone. Leave blank to use ${serverName(origin) ?: "the host name"}."
+                    else -> "Leave blank to use the default name."
+                })
+            })
+    }, confirmButton = {
+        Button(enabled = valid && !saving && store != null, onClick = {
+            saving = true
+            scope.launch {
+                try {
+                    store?.rename(machine, value)
+                    close()
+                } catch (_: IOException) {
+                    failed = true
+                    saving = false
+                }
+            }
+        }) { Text("Save") }
+    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+}

@@ -1,6 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import io.github.ichiro786.nodandroid.ui.components.nodShape
+import io.github.ichiro786.nodandroid.ui.components.rememberLocalProfile
 import io.github.ichiro786.nodandroid.ui.components.NodIcons
 import io.github.ichiro786.nodandroid.ui.components.NodAvatar
 import io.github.ichiro786.nodandroid.ui.components.description
@@ -8,7 +8,6 @@ import io.github.ichiro786.nodandroid.data.NodState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.os.Build
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,8 +52,6 @@ import io.github.ichiro786.nodandroid.data.TrustRepository
 import io.github.ichiro786.nodandroid.data.WorkRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
-import io.github.ichiro786.nodandroid.ui.components.pairedLine
-import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.components.serverName
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
@@ -127,6 +124,12 @@ internal fun SettingsScreen(
     val account = workRead(companion, home.online, keep = "account") { companion.account() }
     val owner = account.value?.user?.name?.trim()?.takeIf { it.isNotEmpty() }
 
+    val profile = rememberLocalProfile(home.origin)
+    var showProfile by rememberSaveable(home.origin) { mutableStateOf(false) }
+    var renameMachine by rememberSaveable(home.origin) { mutableStateOf(false) }
+    if (showProfile) ProfileSheet(home.origin, profile, owner) { showProfile = false }
+    if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true) { renameMachine = false }
+
     LazyColumn(
         state = list,
         modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
@@ -137,25 +140,7 @@ internal fun SettingsScreen(
         SettingsBlock.entries.forEach { block ->
             item(key = block.name) {
                 when (block) {
-                    SettingsBlock.Header -> Row(
-                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.size(62.dp).background(colors.secondaryContainer, nodShape()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(owner?.take(1)?.uppercase() ?: serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
-                                color = colors.onSecondaryContainer)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(owner ?: "Nod", Modifier.semantics { heading() }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.headlineSmall)
-                            Text(pairedLine(home.origin, home.connection),
-                                color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
-                        }
-                    }
+                    SettingsBlock.Header -> ProfileHeader(home, profile, owner) { showProfile = true }
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
                         SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", NodIcons.Spark, onOpenModels)
                         SettingsDivider()
@@ -225,6 +210,8 @@ internal fun SettingsScreen(
                     }
                     SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online, account)
                     SettingsBlock.Server -> SettingsGroup("Server") {
+                        SettingsRow("Machine name", profile.machine, Icons.Outlined.Create) { renameMachine = true }
+                        SettingsDivider()
                         SettingsRow("Conversation", "Stop work, restart context or reset", NodIcons.Document, { conversation = true })
                         SettingsDivider()
                         SettingsRow("Host controls", "Check available features and permissions", Icons.Outlined.Lock, { tools = true })
