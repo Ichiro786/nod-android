@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -254,12 +255,14 @@ internal fun ControlCue(control: BrowserControl, modifier: Modifier = Modifier) 
     val fill by animateColorAsState(when (control) {
         BrowserControl.Idle -> colors.surfaceContainerHighest
         BrowserControl.Nod -> colors.secondaryContainer
+        BrowserControl.Paused -> colors.surfaceContainerHigh
         BrowserControl.Offered -> colors.tertiaryContainer
         BrowserControl.Owner -> colors.primary
     }, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "Control")
     val ink = when (control) {
         BrowserControl.Idle -> colors.onSurfaceVariant
         BrowserControl.Nod -> colors.onSecondaryContainer
+        BrowserControl.Paused -> colors.onSurface
         BrowserControl.Offered -> colors.onTertiaryContainer
         BrowserControl.Owner -> colors.onPrimary
     }
@@ -271,13 +274,44 @@ internal fun ControlCue(control: BrowserControl, modifier: Modifier = Modifier) 
 }
 
 @Composable
+internal fun RemoteCursorOverlay(cursor: ValidCursor, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val pctX = (cursor.x * 100).toInt().coerceIn(0, 100)
+    val pctY = (cursor.y * 100).toInt().coerceIn(0, 100)
+    Canvas(modifier.semantics { contentDescription = "Remote cursor at $pctX percent across, $pctY percent down" }) {
+        val at = Offset(size.width * cursor.x, size.height * cursor.y)
+        drawCircle(colors.surface, radius = 9.dp.toPx(), center = at)
+        drawCircle(colors.onSurface, radius = 9.dp.toPx(), center = at, style = Stroke(width = 2.dp.toPx()))
+        drawCircle(colors.primary, radius = 4.dp.toPx(), center = at)
+    }
+}
+
+@Composable
 private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, takeOver: (String) -> Unit, ask: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val action = rememberWorkAction()
     if (watching) ProtectConnectionForm()
     var look by remember(work, watching) { mutableStateOf<BrowserLook?>(null) }
     var browser by remember(work, watching) { mutableStateOf<CurrentBrowser?>(null) }
     var lost by remember(work, watching) { mutableStateOf(false) }
+    var controlNotice by remember(work, watching) { mutableStateOf<String?>(null) }
+    var controlError by remember(work, watching) { mutableStateOf<String?>(null) }
+    suspend fun refreshBrowserNow() {
+        runCatching {
+            val current = work.browser()
+            val currentV1 = current?.validatedControlV1()
+            val frame = when {
+                current == null -> BrowserLook.Empty
+                currentV1?.privacy == BrowserPrivacy.Private -> BrowserLook.Private
+                else -> work.browserLook()
+            }
+            browser = current
+            look = frame
+            lost = false
+        }
+    }
     LaunchedEffect(work, home.online, watching) {
         if (!home.online) { look = null; browser = null }
         if (!home.online || !watching) return@LaunchedEffect
@@ -285,7 +319,12 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
             while (true) {
                 try {
                     val current = work.browser()
-                    val frame = if (current == null) BrowserLook.Empty else work.browserLook()
+                    val v1 = current?.validatedControlV1()
+                    val frame = when {
+                        current == null -> BrowserLook.Empty
+                        v1?.privacy == BrowserPrivacy.Private -> BrowserLook.Private
+                        else -> work.browserLook()
+                    }
                     ensureActive()
                     browser = current
                     look = frame
@@ -300,32 +339,138 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
             }
         }
     }
+    val hasV1 = browser?.hasControlV1Capability == true
+    val v1 = browser?.validatedControlV1()
+    val privacy = when {
+        look is BrowserLook.Private -> BrowserPrivacy.Private
+        v1 != null -> v1.privacy
+        else -> BrowserPrivacy.Visible
+    }
+    val handoffOffer = home.handoffOffer
     val handoff = home.handoffTurn
+    val canTakeControl = canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
     val control = browserControl(browser, handoff, driving = false)
-    val page = look as? BrowserLook.Page
+    val page = (look as? BrowserLook.Page)?.takeIf { privacy == BrowserPrivacy.Visible }
+    val cursor = if (page != null && privacy == BrowserPrivacy.Visible) validCursor(v1?.cursor ?: page.cursor, privacy, frameVisible = true) else null
+    val siteText = when {
+        privacy == BrowserPrivacy.Private -> "Private page"
+        v1 != null -> v1.origin.orEmpty()
+        else -> home.browsing?.site ?: browser?.title.orEmpty()
+    }
     Column(Modifier.fillMaxSize().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlCue(control)
-            Text(home.browsing?.site ?: browser?.title.orEmpty(), Modifier.weight(1f), color = colors.onSurfaceVariant,
+            Text(siteText, Modifier.weight(1f), color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            if (page != null) Image(page.image.asImageBitmap(), "What Nod’s browser shows", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            else Text(when (val seen = look) {
+            if (page != null) {
+                Box(Modifier.aspectRatio(page.image.width.toFloat() / page.image.height)) {
+                    Image(page.image.asImageBitmap(), "What Nod’s browser shows", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    if (cursor != null) RemoteCursorOverlay(cursor, Modifier.fillMaxSize())
+                }
+            } else Text(when (val seen = look) {
                 BrowserLook.Empty -> "The page appears here when Nod opens one."
                 BrowserLook.Private -> "Hidden while something private is on the page."
                 is BrowserLook.Unavailable -> seen.reason ?: "The page can’t be shown right now."
-                else -> if (!home.online || lost) "Can’t reach Nod’s browser. Trying again." else "Opening the page…"
+                else -> when {
+                    privacy == BrowserPrivacy.Private -> "Hidden while something private is on the page."
+                    !home.online || lost -> "Can’t reach Nod’s browser. Trying again."
+                    else -> "Opening the page…"
+                }
             }, Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (page != null && !page.live) Text("Earlier picture", Modifier.align(Alignment.TopEnd).padding(12.dp)
                 .background(colors.surface, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
         }
-        when {
-            handoff != null -> Button({ takeOver(handoff) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = home.online) { Text("Take control") }
-            control == BrowserControl.Nod && home.replying -> {
-                FilledTonalButton(ask, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = home.canQueue) { Text("Ask for the page") }
-                Text("Sends Nod a message. You can take control once it hands the page over.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (v1 != null && v1.recentActions.isNotEmpty() && privacy == BrowserPrivacy.Visible) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                v1.recentActions.take(3).forEach { act ->
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(colors.surfaceContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp).semantics(mergeDescendants = true) { },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(act.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        act.site?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
             }
+        }
+        WorkError(controlError ?: action.error)
+        controlNotice?.let {
+            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        when {
+            handoff != null -> {
+                Button({ takeOver(handoff) }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = canTakeControl) { Text("Take control") }
+                if (hasV1 && !canTakeControl) Text(when {
+                    v1 == null -> "Browser control details couldn’t be verified. Refresh before taking control."
+                    privacy == BrowserPrivacy.Private -> "Takeover is blocked on private or payment pages."
+                    v1.origin == null -> "Waiting for a verified origin before enabling control."
+                    else -> "Waiting for your computer to confirm the handoff message."
+                }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            control == BrowserControl.Nod || control == BrowserControl.Paused -> {
+                val isPaused = v1?.paused == true || control == BrowserControl.Paused
+                val takeoverPending = v1?.takeoverRequest?.state == "pending"
+                val pauseAction = if (isPaused) BrowserControlAction.Resume else BrowserControlAction.Pause
+                val canPauseResume = v1 != null && home.online && !action.busy && v1.control == BrowserControl.Nod &&
+                    (pauseAction == BrowserControlAction.Pause || privacy == BrowserPrivacy.Visible)
+                val canRequestTakeover = v1 != null && home.online && !action.busy && v1.control == BrowserControl.Nod &&
+                    privacy == BrowserPrivacy.Visible && !takeoverPending && v1.takeoverRequest.state != "offered"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({
+                        val currentV1 = v1 ?: return@FilledTonalButton
+                        controlNotice = null
+                        controlError = null
+                        action.perform("Couldn’t change browser control.") {
+                            when (val outcome = work.controlBrowser(currentV1, pauseAction)) {
+                                is BrowserControlOutcome.Updated -> controlNotice = if (outcome.paused) "Browser paused." else "Browser resumed."
+                                is BrowserControlOutcome.Private -> {
+                                    look = BrowserLook.Private
+                                    controlError = outcome.message ?: "Blocked while something private is on the page."
+                                }
+                                is BrowserControlOutcome.Conflict -> controlError = outcome.message ?: "The page changed before that request ran."
+                            }
+                            refreshBrowserNow()
+                        }
+                    }, Modifier.weight(1f).heightIn(min = 52.dp).semantics {
+                        if (v1 == null) stateDescription = "Unavailable until your computer supports $BrowserControlCapability"
+                    }, enabled = canPauseResume) { Text(if (isPaused) "Resume" else "Pause") }
+                    Button({
+                        val currentV1 = v1 ?: return@Button
+                        controlNotice = null
+                        controlError = null
+                        action.perform("Couldn’t request takeover.") {
+                            when (val outcome = work.requestBrowserTakeover(currentV1)) {
+                                is TakeoverOutcome.Pending -> controlNotice = "Waiting for Nod to pause the page…"
+                                is TakeoverOutcome.Offered -> controlNotice = "Nod offered the page. Waiting to confirm handoff…"
+                                is TakeoverOutcome.Private -> {
+                                    look = BrowserLook.Private
+                                    controlError = outcome.message ?: "Takeover is blocked on private or payment pages."
+                                }
+                                is TakeoverOutcome.Conflict -> controlError = outcome.message ?: when (outcome.state) {
+                                    "denied" -> "Takeover request was declined."
+                                    else -> "The page changed before Nod could hand it over."
+                                }
+                            }
+                            refreshBrowserNow()
+                        }
+                    }, Modifier.weight(1f).heightIn(min = 52.dp).semantics {
+                        if (v1 == null) stateDescription = "Unavailable until your computer supports $BrowserControlCapability"
+                    }, enabled = canRequestTakeover) { Text(if (takeoverPending) "Requested…" else "Request takeover") }
+                }
+                if (home.replying && control == BrowserControl.Nod) {
+                    FilledTonalButton(ask, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = home.canQueue) { Text("Ask for the page") }
+                }
+                Text(when {
+                    !hasV1 -> "Pause, resume and forced takeover need $BrowserControlCapability on your computer. Asking sends Nod a message instead."
+                    v1 == null -> "Browser control details couldn’t be verified. Refresh before using these controls."
+                    privacy == BrowserPrivacy.Private -> "Takeover is blocked on private or payment pages."
+                    takeoverPending -> "Waiting for Nod to pause before handing the page over."
+                    else -> "Pause freezes Nod’s actions. Takeover unlocks only once your computer confirms the handoff."
+                }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            hasV1 && v1 == null -> Text("Browser control details couldn’t be verified. Refresh before taking control.",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

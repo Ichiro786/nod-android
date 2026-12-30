@@ -25,3 +25,34 @@ internal fun browserTap(x: Float, y: Float) = buildJsonArray {
         put("y", y)
     }
 }
+
+internal data class BrowserFrameAck(
+    val origin: String?,
+    val originMalformed: Boolean,
+    val revision: Long?,
+    val privacy: BrowserPrivacy?,
+    val cursor: BrowserCursor?,
+)
+
+internal fun parseFrameAck(raw: String): BrowserFrameAck? {
+    val obj = runCatching { wire.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+    val rawOrigin = obj.text("origin")
+    val cleanOrigin = rawOrigin?.let(::strictOrigin)
+    val originMalformed = rawOrigin != null && cleanOrigin == null
+    val revision = (obj["revision"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L }
+    val privacy = when (obj.text("privacy")) {
+        "private" -> BrowserPrivacy.Private
+        "visible" -> BrowserPrivacy.Visible
+        else -> null
+    }
+    val cursor = if (privacy == BrowserPrivacy.Private) null else (obj["cursor"] as? JsonObject)?.let { cur ->
+        val x = (cur["x"] as? JsonPrimitive)?.doubleOrNull
+        val y = (cur["y"] as? JsonPrimitive)?.doubleOrNull
+        val visible = (cur["visible"] as? JsonPrimitive)?.booleanOrNull ?: true
+        if (!visible) BrowserCursor(visible = false)
+        else if (x != null && y != null && x.isFinite() && y.isFinite() && x in 0.0..1.0 && y in 0.0..1.0)
+            BrowserCursor(x, y, visible = true)
+        else null
+    }
+    return BrowserFrameAck(cleanOrigin, originMalformed, revision, privacy, cursor)
+}

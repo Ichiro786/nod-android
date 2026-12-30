@@ -11,11 +11,34 @@ internal class WorkRepository(
     private val onRunStarted: (String) -> Unit,
 ) {
     private val runRequests = mutableMapOf<String, String>()
+    private val takeoverRequests = mutableMapOf<String, String>()
 
     suspend fun task(id: String) = client.get<TaskRecord>("tasks/${id.pathId()}")
     suspend fun browser() = client.get<BrowserNow>("browser").currentBrowser
     suspend fun browserScreen() = client.browserScreen()
     suspend fun browserLook() = client.browserLook()
+    suspend fun requestBrowserTakeover(browser: ValidBrowserControlV1): TakeoverOutcome {
+        val key = "${browser.browserId}:${browser.turnId}:${browser.revision}"
+        val requestId = takeoverRequests.getOrPut(key) { UUID.randomUUID().toString() }
+        val body = buildTakeoverRequest(requestId, browser.browserId, browser.revision, browser.turnId)
+        val response = try {
+            client.requestResponse("browser/takeover-request", body, "POST", allowStatuses = setOf(409, 423))
+        } catch (e: HttpFailure) {
+            if (e.code !in setOf(502, 503, 504)) takeoverRequests.remove(key)
+            throw e
+        }
+        val outcome = parseTakeoverResponse(response.code, response.body, requestId)
+        if (outcome !is TakeoverOutcome.Pending) takeoverRequests.remove(key)
+        onChanged()
+        return outcome
+    }
+    suspend fun controlBrowser(browser: ValidBrowserControlV1, action: BrowserControlAction): BrowserControlOutcome {
+        val body = buildControlRequest(browser.turnId, browser.revision, action)
+        val response = client.requestResponse("browser/control", body, "POST", allowStatuses = setOf(409, 423))
+        val outcome = parseControlResponse(response.code, response.body, action)
+        onChanged()
+        return outcome
+    }
     suspend fun costs() = client.get<WorkUsage>("usage/work")
     suspend fun commands(id: String) = client.get<TaskCommands>("tasks/${id.pathId()}/commands")
     suspend fun renameTask(id: String, title: String) = change("tasks/${id.pathId()}", "PATCH", buildJsonObject {

@@ -342,6 +342,15 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
                 }
             }
             if (!response.isSuccessful) throw HttpFailure(response.code)
+            if (response.header("X-Screen-Privacy")?.equals("private", ignoreCase = true) == true) {
+                return@use BrowserLook.Private
+            }
+            if (response.body?.contentType()?.subtype == "json") {
+                source.request(16_384)
+                val obj = runCatching { wire.parseToJsonElement(source.buffer.snapshot().utf8()) as? JsonObject }.getOrNull()
+                return@use if (obj?.text("privacy") == "private") BrowserLook.Private
+                else BrowserLook.Unavailable(null)
+            }
             val limit = 8L * 1024 * 1024
             if (source.request(limit + 1)) throw HttpFailure(413)
             val bytes = source.readByteArray()
@@ -349,7 +358,16 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
             if (size.outWidth <= 0 || size.outHeight <= 0 || size.outWidth.toLong() * size.outHeight > 8_388_608) return@use BrowserLook.Unavailable(null)
             val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use BrowserLook.Unavailable(null)
-            BrowserLook.Page(image, (response.header("X-Screen-State") ?: "live") == "live", response.header("X-Screen-Captured-At"))
+            val live = (response.header("X-Screen-State") ?: "live") == "live"
+            val capturedAt = response.header("X-Screen-Captured-At")
+            val origin = strictOrigin(response.header("X-Screen-Origin"))
+            val revision = response.header("X-Screen-Revision")?.toLongOrNull()?.takeIf { it >= 0L }
+            val cursor = parseCursorHeaders(
+                response.header("X-Screen-Cursor-X"),
+                response.header("X-Screen-Cursor-Y"),
+                response.header("X-Screen-Cursor-Visible"),
+            )
+            BrowserLook.Page(image, live, capturedAt, origin, revision, cursor)
         }
     }
 
@@ -373,16 +391,33 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         Request.Builder().url(pair.origin + "/api/events").build(), listener,
     )
 
+    internal data class ApiResponse(val code: Int, val body: String)
+
     suspend fun request(
         path: String,
         body: JsonObject? = null,
         method: String = if (body == null) "GET" else "POST",
-    ): String = withContext(Dispatchers.IO) {
+    ): String = requestResponse(path, body, method).body
+
+    internal suspend fun requestResponse(
+        path: String,
+        body: JsonObject? = null,
+        method: String = if (body == null) "GET" else "POST",
+        allowStatuses: Set<Int> = emptySet(),
+    ): ApiResponse = withContext(Dispatchers.IO) {
         val requestBody = body?.toString()?.toRequestBody("application/json".toMediaType())
             ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null
         val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
         client.newCall(request.build()).execute().use { response ->
             val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
+            if (response.code in allowStatuses) {
+                val raw = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
+                val secrets = listOf(pair.token) + secretValues(body)
+                val allowedBody = raw?.let { text ->
+                    secrets.filter { it.length >= 4 }.fold(text) { acc, secret -> acc.replace(secret, "[redacted]") }
+                } ?: "{}"
+                return@use ApiResponse(response.code, allowedBody)
+            }
             // Any 2xx is success: 201 Created and 204 No Content included.
             if (!response.isSuccessful) {
                 // Peek (bounded) so the special cases below can still read the body.
@@ -402,8 +437,9 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
                 }
                 throw httpFailure(response.code, errorBody, listOf(pair.token) + secretValues(body))
             }
-            json?.string()?.replace(pair.token, "[redacted]")
+            val okBody = json?.string()?.replace(pair.token, "[redacted]")
                 ?: if (response.code == 204 || response.body?.contentLength() == 0L) "{}" else throw IOException()
+            ApiResponse(response.code, okBody)
         }
     }
 

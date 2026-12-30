@@ -11,8 +11,39 @@ import kotlinx.serialization.json.*
 @Serializable internal data class TaskRecord(val task: Task, val events: List<TaskEvent> = emptyList())
 @Serializable internal data class TaskEvent(val id: String, val type: String, val summary: String, val site: String? = null, val createdAt: String)
 @Serializable internal data class BrowserNow(val currentBrowser: CurrentBrowser? = null)
+@Serializable internal data class BrowserTakeoverRequest(
+    val state: String = "none",
+    val requestId: String? = null,
+    val handoffMessageId: String? = null,
+    val reason: String? = null,
+)
+@Serializable internal data class BrowserCursor(val x: Double? = null, val y: Double? = null, val visible: Boolean = true)
+@Serializable internal data class BrowserRecentAction(
+    val id: String = "",
+    val kind: String = "",
+    val label: String = "",
+    val origin: String? = null,
+    val at: String? = null,
+)
 /** The page Nod used last. [title] is the request behind it: the host does not say which task that was. */
-@Serializable internal data class CurrentBrowser(val browserId: String = "", val title: String? = null, val status: String = "", val lastActivityAt: String? = null)
+@Serializable internal data class CurrentBrowser(
+    val browserId: String = "",
+    val title: String? = null,
+    val status: String = "",
+    val lastActivityAt: String? = null,
+    val capabilities: List<String>? = null,
+    val revision: Long? = null,
+    val control: String? = null,
+    val turnId: String? = null,
+    val taskId: String? = null,
+    val origin: String? = null,
+    val privacy: String? = null,
+    val handoffMessageId: String? = null,
+    val takeoverRequest: BrowserTakeoverRequest? = null,
+    val recentActions: List<BrowserRecentAction> = emptyList(),
+    val cursor: BrowserCursor? = null,
+    val paused: Boolean? = null,
+)
 
 /**
  * Whether the browser is certainly on this [task]. With one task running it can only be that one; with more, the

@@ -18,6 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ichiro786.nodandroid.data.*
 import java.io.DataInputStream
 import java.util.UUID
@@ -27,11 +28,12 @@ import kotlinx.serialization.json.*
 @Composable
 internal fun HandoffViewer(turn: String, repository: NodRepository, close: () -> Unit) {
     val api = repository.remote ?: return
+    val home by repository.home.collectAsStateWithLifecycle()
     if (!wireUuid.matches(turn)) return
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         Surface(Modifier.fillMaxSize()) {
-            BrowserView(api, turn, close, repository::refresh)
+            BrowserView(api, repository.work, home, turn, close, repository::refresh)
         }
     }
 }
@@ -39,16 +41,89 @@ internal fun HandoffViewer(turn: String, repository: NodRepository, close: () ->
 private const val InputBatch = 32
 
 @Composable
-private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: () -> Unit) {
+private fun BrowserView(
+    api: NodApi,
+    work: WorkRepository?,
+    home: Home,
+    turn: String,
+    close: () -> Unit,
+    refresh: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val action = rememberWorkAction()
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var site by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableStateOf<Long?>(null) }
+    var cursor by remember { mutableStateOf<BrowserCursor?>(null) }
+    var browser by remember { mutableStateOf<CurrentBrowser?>(null) }
+    var browserChecked by remember(work, turn) { mutableStateOf(work == null) }
+    var privatePage by remember { mutableStateOf(false) }
+    var originInvalid by remember { mutableStateOf(false) }
     var login by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var typed by remember { mutableStateOf("") }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    val pending = remember { ArrayList<JsonObject>() }
+    var sending by remember { mutableStateOf(false) }
     val request = remember(turn) { buildJsonObject { put("turnId", turn) } }
+
+    fun clearSensitiveState() {
+        typed = ""
+        pending.clear()
+        cursor = null
+    }
+
+    fun applyBrowser(current: CurrentBrowser?) {
+        browser = current
+        val v1 = current?.validatedControlV1()
+        if (v1 != null) {
+            if (v1.privacy == BrowserPrivacy.Private) {
+                privatePage = true
+                frame = null
+                clearSensitiveState()
+            } else {
+                privatePage = false
+                if (v1.origin != null) {
+                    if (site != null && site != v1.origin) clearSensitiveState()
+                    site = v1.origin
+                    originInvalid = false
+                }
+                if (revision == null || v1.revision >= revision!!) revision = v1.revision
+                cursor = v1.cursor
+            }
+        }
+        browserChecked = true
+    }
+
+    fun refreshBrowser() {
+        val repo = work ?: return
+        scope.launch {
+            runCatching { repo.browser() }.onSuccess(::applyBrowser)
+        }
+    }
+
+    LaunchedEffect(work, turn, attempt) {
+        val repo = work ?: return@LaunchedEffect
+        runCatching { repo.browser() }
+            .onSuccess(::applyBrowser)
+            .onFailure { browserChecked = true }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        clearSensitiveState()
+        frame = null
+    }
+
+    val hasV1 = browser?.hasControlV1Capability == true
+    val v1 = browser?.validatedControlV1()
+    val v1Invalid = hasV1 && v1 == null
+    val v1Mode = hasV1 && v1 != null
+    val matchingOffer = home.handoffOffer?.takeIf { it.turnId == turn }
+    val handoffMessageId = if (v1Mode) {
+        v1?.handoffMessageId?.takeIf { matchingOffer != null && matchingOffer.messageId == it }
+    } else null
+
     val savable = login
     if (savable != null) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.Center) {
@@ -71,6 +146,14 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
         val job = scope.launch(Dispatchers.IO) {
             try {
                 call.execute().use { response ->
+                    if (response.code == 423) {
+                        withContext(Dispatchers.Main) {
+                            privatePage = true
+                            frame = null
+                            clearSensitiveState()
+                        }
+                        return@use
+                    }
                     check(response.isSuccessful)
                     val input = DataInputStream(checkNotNull(response.body).byteStream())
                     while (isActive) {
@@ -79,31 +162,77 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
                         require(size.outWidth > 0 && size.outHeight > 0 && size.outWidth.toLong() * size.outHeight <= 8_388_608)
                         val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                        val ack = api.request("browser-handoff/frame-ack", buildJsonObject {
+                        val ackRaw = api.request("browser-handoff/frame-ack", buildJsonObject {
                             put("turnId", turn)
                             put("view", view)
                         })
-                        val origin = wire.decodeFromString<JsonObject>(ack).text("origin")
+                        val ack = parseFrameAck(ackRaw)
                         withContext(Dispatchers.Main) {
-                            frame = bitmap
-                            if (site != origin) typed = ""
-                            site = origin
+                            when {
+                                ack?.privacy == BrowserPrivacy.Private -> {
+                                    privatePage = true
+                                    frame = null
+                                    clearSensitiveState()
+                                }
+                                ack?.originMalformed == true -> {
+                                    originInvalid = true
+                                    frame = bitmap
+                                    clearSensitiveState()
+                                }
+                                else -> {
+                                    val nextOrigin = ack?.origin
+                                    if (nextOrigin != null && site != nextOrigin) clearSensitiveState()
+                                    if (nextOrigin != null) {
+                                        site = nextOrigin
+                                        originInvalid = false
+                                    } else if (hasV1) {
+                                        originInvalid = site == null
+                                    }
+                                    if (ack?.revision != null && (revision == null || ack.revision >= revision!!)) {
+                                        revision = ack.revision
+                                    }
+                                    cursor = ack?.cursor
+                                    privatePage = false
+                                    frame = bitmap
+                                }
+                            }
                             withFrameNanos { }
                         }
                     }
                 }
+            } catch (e: HttpFailure) {
+                ensureActive()
+                withContext(Dispatchers.Main) {
+                    clearSensitiveState()
+                    frame = null
+                    site = null
+                    if (e.code == 423) privatePage = true else failed = true
+                }
             } catch (_: Exception) {
                 ensureActive()
-                withContext(Dispatchers.Main) { failed = true; frame = null; site = null }
+                withContext(Dispatchers.Main) { failed = true; frame = null; site = null; clearSensitiveState() }
             }
         }
         onDispose { job.cancel(); call.cancel() }
     }
+    val image = frame.takeUnless { privatePage }
+    val preconditionsValid = !v1Invalid && !privatePage && !originInvalid &&
+        (!v1Mode || (strictOrigin(site) != null && revision != null && revision!! >= 0L && handoffMessageId != null))
+    val ready = browserChecked && image != null && !action.busy && preconditionsValid
+    val effectiveCursor = if (image != null && !privatePage) {
+        validCursor(cursor, BrowserPrivacy.Visible, frameVisible = true)
+    } else null
+
+    LaunchedEffect(failed, privatePage, originInvalid, v1Invalid) {
+        if (failed || privatePage || originInvalid || v1Invalid) clearSensitiveState()
+    }
+
     // One request at a time, in order. What piles up meanwhile goes together, so a drag stays a drag. Nothing is ever sent twice.
-    val pending = remember { ArrayList<JsonObject>() }
-    var sending by remember { mutableStateOf(false) }
-    var inputError by remember { mutableStateOf<String?>(null) }
     fun send(inputs: List<JsonObject>) {
+        if (!ready) return
+        val expectedOrigin = site
+        val expectedHandoff = handoffMessageId
+        val useV1 = v1Mode
         pending += inputs
         if (sending) return
         sending = true
@@ -111,72 +240,135 @@ private fun BrowserView(api: NodApi, turn: String, close: () -> Unit, refresh: (
         scope.launch {
             try {
                 while (pending.isNotEmpty()) {
-                    val batch = foldInputs(pending).take(InputBatch)
-                    val rest = foldInputs(pending).drop(InputBatch)
+                    if (privatePage || originInvalid || v1Invalid || (useV1 && site != expectedOrigin)) {
+                        clearSensitiveState()
+                        break
+                    }
+                    val folded = foldInputs(pending)
+                    val batch = folded.take(InputBatch)
+                    val rest = folded.drop(InputBatch)
                     pending.clear()
                     pending += rest
-                    api.request("browser-handoff", buildJsonObject { put("turnId", turn); put("inputs", JsonArray(batch)) })
+                    if (batch.isEmpty()) break
+                    val currentRev = revision
+                    val payload = browserInputRequest(turn, batch, useV1, expectedOrigin, currentRev, expectedHandoff)
+                    val raw = api.request("browser-handoff", payload)
+                    if (useV1) {
+                        val ackRev = runCatching { (wire.parseToJsonElement(raw) as? JsonObject)?.get("revision") as? JsonPrimitive }
+                            .getOrNull()?.longOrNull?.takeIf { it >= 0L }
+                        if (ackRev != null && (revision == null || ackRev >= revision!!)) revision = ackRev
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HttpFailure) {
+                clearSensitiveState()
+                when (e.code) {
+                    423 -> {
+                        privatePage = true
+                        frame = null
+                        inputError = "Hidden while something private is on the page."
+                    }
+                    409 -> {
+                        inputError = "The page changed before your input ran. Check the page before retrying."
+                        refreshBrowser()
+                    }
+                    else -> inputError = "Input could not be confirmed. Check the page before retrying."
+                }
             } catch (_: Exception) {
-                pending.clear()
+                clearSensitiveState()
                 inputError = "Input could not be confirmed. Check the page before retrying."
             } finally {
                 sending = false
             }
         }
     }
-    LaunchedEffect(failed) { if (failed) pending.clear() }
-    val image = frame
-    val ready = image != null && !action.busy
     Column(Modifier.safeDrawingPadding().imePadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ControlCue(if (image != null) BrowserControl.Owner else BrowserControl.Offered)
-        Text(site ?: "Nod browser", style = MaterialTheme.typography.titleMedium, maxLines = 2)
+        ControlCue(when {
+            privatePage || v1Invalid -> BrowserControl.Paused
+            ready -> BrowserControl.Owner
+            else -> BrowserControl.Offered
+        })
+        Text(when {
+            privatePage -> "Private page"
+            else -> strictOrigin(site) ?: site ?: "Nod browser"
+        }, style = MaterialTheme.typography.titleMedium, maxLines = 2)
         Row {
             for (nav in listOf("back", "reload")) TextButton({
-                action.perform("Navigation failed.") {
-                    api.request("browser-handoff/navigate", buildJsonObject { put("turnId", turn); put("action", nav) })
+                if (!ready) return@TextButton
+                val expectedOrigin = site
+                val expectedRevision = revision
+                val expectedHandoff = handoffMessageId
+                val useV1 = v1Mode
+                action.perform("Navigation failed.", explain = { e ->
+                    if ((e as? HttpFailure)?.code == 423) "Hidden while something private is on the page." else null
+                }) {
+                    val payload = browserNavigateRequest(turn, nav, useV1, expectedOrigin, expectedRevision, expectedHandoff)
+                    try {
+                        val raw = api.request("browser-handoff/navigate", payload)
+                        if (useV1) {
+                            val ackRev = runCatching { (wire.parseToJsonElement(raw) as? JsonObject)?.get("revision") as? JsonPrimitive }
+                                .getOrNull()?.longOrNull?.takeIf { it >= 0L }
+                            if (ackRev != null && (revision == null || ackRev >= revision!!)) revision = ackRev
+                        }
+                    } catch (e: HttpFailure) {
+                        clearSensitiveState()
+                        if (e.code == 423) { privatePage = true; frame = null }
+                        else if (e.code == 409) refreshBrowser()
+                        throw e
+                    }
                 }
             }, enabled = ready) { Text(nav.replaceFirstChar { it.uppercase() }) }
             TextButton(close) { Text("Close view") }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (failed) OutlinedButton({ failed = false; attempt++ }) { Text("View unavailable · Retry") }
-            else if (image == null) WorkLoading()
-            else Image(image.asImageBitmap(), "Remote browser", Modifier
-                .aspectRatio(image.width.toFloat() / image.height)
-                .pointerInput(ready) {
-                    // The page follows the finger: remote pixels per screen pixel, with the fraction carried over.
-                    var delta = 0f
-                    detectVerticalDragGestures(onDragStart = { delta = 0f }) { change, dy ->
-                        change.consume()
-                        delta -= dy * image.height / size.height
-                        val whole = delta.toInt()
-                        if (ready && whole != 0) {
-                            delta -= whole
-                            send(listOf(browserWheel(0, whole)))
-                        }
-                    }
+            when {
+                privatePage -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Hidden while something private is on the page.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ refreshBrowser(); failed = false; attempt++ }) { Text("Check page again") }
                 }
-                .pointerInput(ready) {
-                    detectTapGestures { point ->
-                        if (ready) {
-                            val x = (point.x / size.width).coerceIn(0f, 1f)
-                            val y = (point.y / size.height).coerceIn(0f, 1f)
-                            send(listOf(browserMouse("down", x, y), browserMouse("up", x, y)))
+                v1Invalid -> Text("Browser control details couldn’t be verified. Close and refresh before interacting.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                failed -> OutlinedButton({ failed = false; attempt++ }) { Text("View unavailable · Retry") }
+                image == null -> WorkLoading()
+                else -> Box(Modifier.aspectRatio(image.width.toFloat() / image.height)) {
+                    Image(image.asImageBitmap(), "Remote browser", Modifier
+                        .fillMaxSize()
+                        .pointerInput(ready) {
+                            // The page follows the finger: remote pixels per screen pixel, with the fraction carried over.
+                            var delta = 0f
+                            detectVerticalDragGestures(onDragStart = { delta = 0f }) { change, dy ->
+                                change.consume()
+                                delta -= dy * image.height / size.height
+                                val whole = delta.toInt()
+                                if (ready && whole != 0) {
+                                    delta -= whole
+                                    send(listOf(browserWheel(0, whole)))
+                                }
+                            }
                         }
-                    }
-                })
+                        .pointerInput(ready) {
+                            detectTapGestures { point ->
+                                if (ready) {
+                                    val x = (point.x / size.width).coerceIn(0f, 1f)
+                                    val y = (point.y / size.height).coerceIn(0f, 1f)
+                                    send(listOf(browserMouse("down", x, y), browserMouse("up", x, y)))
+                                }
+                            }
+                        })
+                    if (effectiveCursor != null) RemoteCursorOverlay(effectiveCursor, Modifier.fillMaxSize())
+                }
+            }
         }
         WorkError(inputError ?: action.error)
-        ConnectionSecret(typed, { if (api.pair.safeInput(it)) typed = it }, "Type into focused browser field", ready)
+        if (originInvalid) Text("Waiting for a verified origin before accepting input.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        ConnectionSecret(typed, { if (api.pair.safeInput(it)) typed = it }, "Type into focused browser field", ready && strictOrigin(site)?.startsWith("https://") == true)
         Row {
             TextButton({
+                if (!ready || strictOrigin(site)?.startsWith("https://") != true) return@TextButton
                 val value = typed
                 typed = ""
                 send(listOf(browserText(value)))
-            }, enabled = ready && typed.isNotEmpty() && site?.startsWith("https://") == true) { Text("Type") }
+            }, enabled = ready && typed.isNotEmpty() && strictOrigin(site)?.startsWith("https://") == true) { Text("Type") }
             for (key in listOf("Tab", "Backspace", "Enter")) TextButton({
                 send(listOf(browserKey(key)))
             }, enabled = ready) { Text(key) }
