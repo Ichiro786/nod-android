@@ -41,6 +41,9 @@ internal data class Home(
     val streams: Streams = Streams(),
     // Running or queued turns this chat's owner started. Schedules, channel events, tasks and runs never count.
     val turns: Set<String> = emptySet(),
+    // Activity can disappear before a terminal snapshot (including across reconnects).
+    val awaitingTurns: Set<String> = emptySet(),
+    val syncExpired: Boolean = false,
     val inactiveTurns: Set<String> = emptySet(),
     val handoffs: Map<String, String> = emptyMap(),
     val paymentRequests: List<Verification> = emptyList(),
@@ -130,7 +133,7 @@ internal data class Home(
     fun justSucceeded(latest: List<Turn>, saved: List<Message> = emptyList()): Boolean {
         val sent = outgoing.map { it.id }.toSet() + accepted
         return latest.any { turn ->
-            turn.status == "succeeded" && (turn.id in turns ||
+            turn.status == "succeeded" && (turn.id in turns || turn.id in awaitingTurns ||
                 (sent.isNotEmpty() && saved.any { it.id in sent && it.turnId == turn.id }))
         }
     }
@@ -140,6 +143,7 @@ internal data class Home(
         val (foreground, other) = scoped.partition { it.foreground }
         val hidden = other.map { it.turnId }.toSet()
         return copy(current = foreground.filterNot { it.turnId in inactiveTurns || it.turnId in background || it.turnId in hidden }, background = background + hidden, turns = turns - hidden,
+            awaitingTurns = awaitingTurns + scoped.filter { it.delegated || (it.foreground && it.turnId !in inactiveTurns) }.map { it.turnId },
             delegated = other.filter { it.delegated },
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
@@ -162,7 +166,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 // Snapshot reconciliation can release a queued follow-up in this same main-loop pass.
                 scope.launch { if (!linkNeeded) pauseLink() }
             }
-            if (linkNeeded && (next.replying || next.phase == RunPhase.TimedOut)) watch()
+            if (linkNeeded && next.syncReply) watch()
         }
     private var watchJob: Job? = null
     private var heardAt = 0L
@@ -182,6 +186,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         private set
     var library: LibraryRepository? = null
         private set
+    private var backgroundLimit: Job? = null
     private var foreground = false
     private val linkNeeded get() = foreground || data.syncReply
     val isVisible get() = foreground
@@ -225,7 +230,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             var gap = 6_000L
             while (true) {
                 delay(1_000)
-                if (!linkNeeded || !(data.replying || data.phase == RunPhase.TimedOut)) break
+                if (!linkNeeded || !data.syncReply) break
                 if (now() - heardAt >= gap && data.connection == Connection.Connected) {
                     heardAt = now()
                     gap = (gap * 3 / 2).coerceAtMost(30_000)
@@ -394,17 +399,24 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun visible(value: Boolean) {
         if (foreground == value) return
+        backgroundLimit?.cancel()
         foreground = value
         if (value) {
+            if (data.syncExpired) data = data.copy(syncExpired = false)
             if (data.syncReply) ReplyService.start(store.context)
             if (networkWatch?.isActive != true) watchNetwork()
             // A delegated reply is no longer in turns. Switching to Checking here would
             // hide the reply until the resume snapshot arrives, even on a healthy host.
             reconnect(quiet = data.online && (data.replying || data.tasks.any { it.status == "working" } || liveness.fresh(now())))
         } else if (!data.syncReply) pauseLink()
+        else backgroundLimit = scope.launch {
+            delay(30 * 60_000L)
+            if (!foreground && data.syncReply) data = data.copy(syncExpired = true)
+        }
     }
 
     private fun pauseLink() {
+        backgroundLimit?.cancel()
         networkWatch?.cancel()
         recovery?.cancel()
         stream?.cancel()
@@ -771,6 +783,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = old.outgoing.filter { it.id !in ids && (same || it.id in old.held) }, held = old.held - ids,
             failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
+            awaitingTurns = running + turns.filter { it.id in old.awaitingTurns && same && it.status in setOf("running", "queued") && it.id !in waiting }.map { it.id },
             inactiveTurns = completed,
             handoffs = turns.filter { it.status == "waiting" }.mapNotNull { turn ->
                 turn.handoffMessageId?.let { it to turn.id }
@@ -797,7 +810,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
         keepUnsent()
         if (ended) {
-            if (!foreground && old.syncReply && !data.replying) ReplyService.completed(store.context)
+            if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context)
             doneJob?.cancel()
             doneJob = session.launch {
                 delay(3000)

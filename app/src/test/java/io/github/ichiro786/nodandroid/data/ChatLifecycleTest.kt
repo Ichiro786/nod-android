@@ -38,9 +38,23 @@ class ChatLifecycleTest {
         assertTrue(chat.copy(outgoing = listOf(Message("id", "user", "hello"))).syncReply)
         assertTrue(chat.copy(turns = setOf("live")).syncReply)
         assertTrue(chat.copy(connection = Connection.Offline, chatRun = ChatRun(RunPhase.Connecting)).syncReply)
-        for (phase in listOf(RunPhase.Waiting, RunPhase.Done, RunPhase.Cancelled, RunPhase.Failed, RunPhase.TimedOut))
+        for (phase in listOf(RunPhase.Waiting, RunPhase.Done, RunPhase.Cancelled, RunPhase.Failed))
             assertFalse(chat.copy(chatRun = ChatRun(phase)).syncReply)
+        val quiet = chat.copy(connection = Connection.Offline, chatRun = ChatRun(RunPhase.TimedOut))
+        assertTrue(quiet.syncReply)
+        assertFalse(quiet.copy(syncExpired = true).syncReply)
         assertFalse(chat.copy(connection = Connection.Unauthorized, turns = setOf("old")).syncReply)
+    }
+
+    @Test fun delegatedReplySurvivesActivityGapAndReconnectUntilSnapshot() {
+        val busy = Home(connection = Connection.Connected).withActivity(listOf(Step("a", "now", taskId = "task")))
+        val offline = busy.withActivity(emptyList()).copy(connection = Connection.Offline)
+        assertTrue(offline.syncReply)
+        assertTrue(offline.justSucceeded(listOf(Turn("a", "succeeded"))))
+        assertFalse(offline.justSucceeded(listOf(Turn("a", "failed"))))
+        assertFalse(offline.justSucceeded(listOf(Turn("other", "succeeded"))))
+        assertFalse(offline.settleStop(null).syncReply)
+        assertFalse(offline.copy(awaitingTurns = emptySet()).syncReply)
     }
 
     @Test fun continueOnlyTargetsTheLatestAuthorizedFailureInAnIdleChat() {

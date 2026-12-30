@@ -54,14 +54,17 @@ internal class ReplyService : Service() {
 
         private fun Context.notification(text: String, ongoing: Boolean): Notification {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW))
+                if (ongoing) NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW)
+                else NotificationChannel(DONE, "Completed tasks", NotificationManager.IMPORTANCE_DEFAULT))
             val tap = PendingIntent.getActivity(this, TRANSFER, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(this, ONGOING).setSmallIcon(R.drawable.nod_status)
+            return Notification.Builder(this, if (ongoing) ONGOING else DONE).setSmallIcon(R.drawable.nod_status)
                 .setContentTitle("Nod").setContentText(text).setContentIntent(tap)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(ongoing).setAutoCancel(!ongoing).build()
         }
     }
 }
 
-internal val Home.syncReply get() = replying && connection != Connection.Unauthorized && connection != Connection.Unpaired
+// A quiet or disconnected host is not evidence that work ended. The background lease is bounded separately.
+internal val Home.syncReply get() = !syncExpired && !stopped && connection != Connection.Unauthorized &&
+    connection != Connection.Unpaired && (replying || phase == RunPhase.TimedOut || awaitingTurns.isNotEmpty() || delegated.isNotEmpty())
