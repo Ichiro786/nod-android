@@ -3,7 +3,6 @@ package io.github.ichiro786.nodandroid.ui
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -142,12 +141,13 @@ internal fun NodApp(
     // Root-level registration for tests/previews; MainActivity supplies its own
     // pre-STARTED launcher in production.
     var profilePhotoResult by remember { mutableStateOf<((Uri?) -> Unit)?>(null) }
-    val rootPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val rootPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         profilePhotoResult?.invoke(uri); profilePhotoResult = null
     }
     val pickPhoto: ((Uri?) -> Unit) -> Boolean = pickProfilePhoto ?: { result ->
         profilePhotoResult = result
-        launchProfilePhotoPicker(primary = { rootPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+        launchProfilePhotoPicker(primary = { rootPhotoPicker.launch(arrayOf("image/*")) })
+            .also { if (!it) profilePhotoResult = null }
     }
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }

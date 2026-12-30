@@ -16,7 +16,6 @@ import androidx.fragment.app.FragmentActivity
 import android.net.Uri
 import androidx.activity.SystemBarStyle
 import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.ichiro786.nodandroid.ui.screens.launchProfilePhotoPicker
 import androidx.activity.compose.setContent
@@ -44,7 +43,6 @@ class MainActivity : FragmentActivity() {
 
     private var alertIntent by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
     private var profilePhotoResult: ((Uri?) -> Unit)? = null
-    private lateinit var profilePhotoPicker: ActivityResultLauncher<PickVisualMediaRequest>
     private lateinit var profileDocumentPicker: ActivityResultLauncher<Array<String>>
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -76,9 +74,6 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         // Register before STARTED: registering from the profile sheet crashes on ColorOS.
-        profilePhotoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            profilePhotoResult?.invoke(uri); profilePhotoResult = null
-        }
         profileDocumentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             profilePhotoResult?.invoke(uri); profilePhotoResult = null
         }
@@ -153,8 +148,7 @@ class MainActivity : FragmentActivity() {
                     pickProfilePhoto = { result ->
                         profilePhotoResult = result
                         launchProfilePhotoPicker(
-                            primary = { profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            fallback = { profileDocumentPicker.launch(arrayOf("image/*")) },
+                            primary = { profileDocumentPicker.launch(arrayOf("image/*")) },
                         ).also { if (!it) profilePhotoResult = null }
                     },
                 )
