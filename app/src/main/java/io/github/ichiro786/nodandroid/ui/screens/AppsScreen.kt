@@ -34,9 +34,10 @@ internal fun AppsScreen(
     val context = LocalContext.current
     val action = rememberWorkAction()
     var refresh by remember { mutableIntStateOf(0) }
-    val apps = workRead(library, refresh) { library.apps() }
-    val catalog = workRead(library, Unit) { library.catalog() }
-    val channels = workRead(library, refresh) { library.channelSettings() }
+    val apps = workRead(library, refresh, keep = "apps") { library.apps() }
+    val catalog = workRead(library, Unit, keep = "catalog") { library.catalog() }
+    val channels = workRead(library, refresh, keep = "channels") { library.channelSettings() }
+    val liveChannels = workRead(library, refresh, keep = "channelsLive") { library.channels() }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var connected by rememberSaveable { mutableStateOf(false) }
@@ -86,7 +87,7 @@ internal fun AppsScreen(
     }
 
     fun connect(group: IntegrationGroup, account: NodIntegration? = null) {
-        action.perform("Couldn’t start sign-in. Check your server address and try again.") {
+        action.perform("Couldn’t start sign-in. Check your server address and try again.", ::connectBlocker) {
             val template = if (account == null) group.additionalAccountTemplate else null
             handleLaunch(library.connect(group.service.slug, account?.connectionId ?: template, template != null), group.service.name)
         }
@@ -115,7 +116,7 @@ internal fun AppsScreen(
                 Text("Apps", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                 NodSegments(listOf("All", "Connected"), if (connected) 1 else 0) { connected = it == 1 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { WorkField(query, { if (library.safeInput(it)) query = it.take(200) }, "Search apps") }
+                    Box(Modifier.weight(1f)) { TrustSearch(query, { if (library.safeInput(it)) query = it.take(200) }, "Search apps") }
                     OutlinedButton({ filters = true }) { Text(category ?: "Categories", maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 92.dp)) }
                 }
@@ -139,22 +140,52 @@ internal fun AppsScreen(
             }
         }
         items(if (browsing) visible.take(6) else visible, key = { it.service.slug }) { group ->
-            AppTile(group, !action.busy && signIn == null) { manage = group.service.slug }
+            AppTile(group, library, !action.busy && signIn == null) { manage = group.service.slug }
         }
         if (browsing && visible.size > 6) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton({ showAll = true }, Modifier.fillMaxWidth()) { Text("View all ${visible.size} apps") }
             }
+        }
+        if (query.isBlank() && category == null && !showAll) item(key = "channels", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() })
+                Text("One conversation everywhere. Questions go to wherever you wrote last.")
+                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "phone")
+                WorkError(if (channels.error) "Couldn’t load channel status." else null) { channels.retry++ }
+                liveChannels.value?.error?.takeIf { top ->
+                    top.isNotBlank() && liveChannels.value?.channels.orEmpty().none { it.error == top }
+                }?.let { WorkError(it) }
+                for ((id, name, subtitle) in channelOptions) {
+                    val status = channels.value?.channels?.find { it.provider == id }
+                    val live = liveChannels.value?.channel(id)
+                    val label = status?.statusWith(live) ?: when {
+                        live?.available == false -> "Connection failed"
+                        live?.status == "configured" -> "Connected"
+                        live?.status == "setup_required" -> "Needs setup"
+                        channels.value != null -> "Set up"
+                        else -> "Open"
+                    }
+                    val detail = listOfNotNull(
+                        live?.error?.takeIf { it.isNotBlank() },
+                        live?.lastMessageAt?.let { "Last message · ${moment(it)}" },
+                    ).joinToString(" · ").ifBlank { subtitle }
+                    ChannelRow(name, detail, label, id) { onChannel(id) }
+                }
+            }
+        }
+        if (browsing && visible.size > 6) {
             items(categories, key = { "category:$it" }, span = { GridItemSpan(maxLineSpan) }) { name ->
                 val entries = remember(visible, name) { visible.filter { name in it.service.categories } }
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton({ category = name }) { Text("View all (${entries.size})") }
+                        if (entries.size > 2) TextButton({ category = name }) { Text("View all (${entries.size})") }
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(Modifier.bleed(16.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         railItems(entries, key = { it.service.slug }) { group ->
-                            AppTile(group, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
+                            AppTile(group, library, !action.busy && signIn == null, Modifier.width(132.dp)) { manage = group.service.slug }
                         }
                     }
                 }
@@ -164,16 +195,6 @@ internal fun AppsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ mcp = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("+  Add an MCP server") }
                 FilledTonalButton({ paste = true }, Modifier.fillMaxWidth(), enabled = signIn == null) { Text("Open an app setup link") }
-                Text("Where Nod talks to you", style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() })
-                Text("One conversation everywhere. Questions go to wherever you wrote last.")
-                ChannelRow("This phone", "Approvals and check-ins in chat", "On", "▯")
-                WorkError(if (channels.error) "Couldn’t load channel status." else null) { channels.retry++ }
-                for ((id, name, subtitle) in channelOptions) {
-                    val status = channels.value?.channels?.find { it.provider == id }
-                    ChannelRow(name, subtitle, status?.status ?: if (channels.value != null) "Set up" else "Open",
-                        id) { onChannel(id) }
-                }
             }
         }
     }
@@ -190,17 +211,28 @@ internal fun AppsScreen(
     }
     if (selected != null && !revocationWarning && !mcp && rename == null && signIn == null && disconnect == null && proposal == null) {
         ConnectionForm(selected.service.name, { if (!action.busy) manage = null }) {
-            selected.service.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppMark(selected.service.slug, selected.service.name,
+                    iconPaths = selected.iconPaths(), library = library)
+                selected.service.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             WorkError(action.error)
             selected.accounts.forEach { account ->
                 Panel {
                     val identity = listOfNotNull(account.accountName, account.accountEmail).distinct().joinToString(" · ")
                     Text(identity.ifBlank { account.name }, style = MaterialTheme.typography.titleMedium)
-                    Text(when {
-                        account.disconnectPending -> "Removal pending"
-                        account.connected -> "Connected"
-                        else -> "Reconnect required"
-                    }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val meta = listOfNotNull(
+                        when {
+                            account.disconnectPending -> "Removal pending"
+                            account.connected -> "Connected"
+                            else -> "Reconnect required"
+                        },
+                        account.triggerSummary(),
+                        account.checkedAt?.let { "Checked ${moment(it)}" },
+                    ).joinToString(" · ")
+                    Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (account.accessPaths.any { it.kind == "mcp" }) {
                         Text("This host manages MCP access by account. Separate permissions for each bot aren’t available.")
                     }
@@ -217,8 +249,10 @@ internal fun AppsScreen(
             if (selected.accounts.any { it.canRename }) {
                 OutlinedButton({ rename = selected.service.slug }, Modifier.fillMaxWidth()) { Text("Rename MCP server") }
             }
-            Button({ connect(selected) }, Modifier.fillMaxWidth(), enabled = !action.busy && selected.canAddAccount) {
-                Text(if (selected.accounts.isEmpty()) "Connect" else "Add another account")
+            if (selected.accounts.none { it.savedLogin || it.browserUrl != null }) {
+                Button({ connect(selected) }, Modifier.fillMaxWidth(), enabled = !action.busy && selected.canAddAccount) {
+                    Text(if (selected.accounts.isEmpty()) "Connect" else "Add another account")
+                }
             }
         }
     }
@@ -286,7 +320,10 @@ internal fun AppsScreen(
 }
 
 @Composable
-private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifier = Modifier, open: () -> Unit) {
+private fun AppTile(
+    group: IntegrationGroup, library: LibraryRepository, enabled: Boolean,
+    modifier: Modifier = Modifier, open: () -> Unit,
+) {
     val healthy = group.accounts.count { it.connected }
     val label = when {
         healthy > 1 -> "$healthy connected"
@@ -298,10 +335,12 @@ private fun AppTile(group: IntegrationGroup, enabled: Boolean, modifier: Modifie
     }
     Surface(onClick = open, enabled = enabled, modifier = modifier,
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.heightIn(min = 116.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppMark(group.service.slug, group.service.name.take(1).uppercase(), accent = label == "MCP server")
-            Text(group.service.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            StatusPill(label, warning = label == "Reconnect")
+        Column(Modifier.height(148.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AppMark(group.service.slug, group.service.name, accent = label == "MCP server",
+                iconPaths = group.iconPaths(), library = library)
+            Text(group.service.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.weight(1f))
+            StatusPill(label, warning = label == "Reconnect", quiet = label == "Connect")
         }
     }
 }
@@ -323,7 +362,7 @@ private fun McpForm(library: LibraryRepository, close: () -> Unit, review: (Stri
         }
         WorkError(action.error)
         Button({
-            action.perform("Couldn’t prepare this MCP server. Check the name and public HTTPS address.") {
+            action.perform("Couldn’t prepare this MCP server. Check the name and public HTTPS address.", ::connectBlocker) {
                 val proposal = library.addMcp(name.trim(), endpoint.trim(), listOf("oauth", "bearer", "x-api-key")[auth], auth == 0 && clientId)
                 require(wireUuid.matches(proposal.id))
                 review(proposal.id)
@@ -356,6 +395,22 @@ private fun DiscoveryForm(
             return@ConnectionForm
         }
         LaunchedEffect(discovery.oauthStatus) { if (discovery.oauthStatus == "connected") connected() }
+        discovery.service?.let { slug ->
+            val iconPaths = remember(slug, discovery.catalogApp) {
+                if (discovery.catalogApp) listOfNotNull(catalogIconPath(slug, "/api/apps/catalog/$slug/icon")) else emptyList()
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppMark(slug, discovery.name, iconPaths = iconPaths, library = library)
+                Text(
+                    if (discovery.paths.firstOrNull()?.auth == "oauth") "Sign in to connect your account."
+                    else if (discovery.paths.isNotEmpty() && discovery.paths.all { it.kind == "cli" && it.testArgv.isEmpty() })
+                        "Save credentials. The command is not checked during setup."
+                    else "Nod will check access before connecting.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         discovery.setupText?.takeIf { it.isNotBlank() }?.let { Text(it) }
         discovery.setupUrl?.takeIf { httpsAddress(it) != null }?.let { url ->
             OutlinedButton({ browserError = !openModelLink(context, url) }) { Text("Open setup instructions") }
@@ -365,21 +420,51 @@ private fun DiscoveryForm(
                 Text(when (path.kind) { "mcp" -> "MCP server"; "http" -> "API access"; "cli" -> "Server command"; else -> path.kind },
                     style = MaterialTheme.typography.titleMedium)
                 (path.endpoint ?: path.command)?.let { Text(it) }
-                path.scope?.let { Text("Access requested · $it") }
+                path.source?.let { src ->
+                    val originText = src.npm?.let { "npm $it" } ?: src.pypi?.let { "PyPI $it" } ?: src.url
+                    originText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    src.sha256?.let { Text("SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
+                }
+                path.scope?.let { Text("Access requested · $it", style = MaterialTheme.typography.bodySmall) }
+                if (path.kind == "http" && path.testPath != null) {
+                    Text("Read check: ${path.testMethod ?: "GET"} ${path.readCheckUrl() ?: "unavailable"}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (path.testArgv.isNotEmpty()) {
+                    Text("Read check: ${path.command.orEmpty()} ${path.testArgv.joinToString(" ")}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         val first = discovery.paths.firstOrNull()
+        val hasBadHttpCheck = discovery.paths.any { it.kind == "http" && it.readCheckUrl() == null }
         when {
             discovery.needsAddress -> {
-                WorkField(address, { address = it.take(2048) }, "Instance address", !action.busy)
+                WorkField(address, { if (library.safeInput(it)) address = it.take(2048) }, "Instance address", !action.busy)
+                discovery.hints["address"]?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (discovery.callbackUrl != null) {
+                    WorkField(client, { if (library.safeInput(it)) client = it.take(500) },
+                        if (discovery.paths.any { it.clientIdRequired }) "OAuth client ID" else "OAuth client ID (optional)", !action.busy)
+                    discovery.hints["clientId"]?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 NodSegments(listOf("Sign in", "Use a token"), if (useToken) 1 else 0) { if (!action.busy) useToken = it == 1 }
-                if (useToken) ConnectionSecret(token, { token = it.take(8192) }, "Access token", !action.busy)
+                if (useToken) {
+                    ConnectionSecret(token, { token = it.take(8192) }, "Access token", !action.busy)
+                    discovery.hints["token"]?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Button({
-                    action.perform("Couldn’t connect to this instance. Check the address and access.") {
+                    action.perform("Couldn’t connect to this instance. Check the address and access.", ::connectBlocker) {
                         val result = library.discoveryAction(id, "instance", buildJsonObject {
                             put("instanceUrl", address.trim())
                             put("returnTo", "window")
                             if (useToken) put("token", token.trim())
+                            else if (client.isNotBlank()) put("clientId", client.trim())
                         })
                         token = ""
                         if (result.ok || result.url != null) launch(result) else error("Missing setup result")
@@ -389,22 +474,27 @@ private fun DiscoveryForm(
             }
             first?.auth == "oauth" -> {
                 val requiresClient = discovery.paths.any { it.clientIdRequired }
-                if (discovery.oauthStatus == "failed") Text("Sign-in failed. Restart to try again.")
+                val showClientId = requiresClient || discovery.callbackUrl != null
+                if (discovery.oauthStatus == "failed") Text(discovery.oauthError ?: "Sign-in failed. Restart to try again.")
                 val pending = discovery.authorizationUrl?.takeIf { httpsAddress(it) != null && discovery.oauthStatus == "pending" }
-                if (requiresClient) {
+                if (showClientId) {
                     discovery.callbackUrl?.let {
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text("Register this callback with the provider.\n$it")
                         }
                     }
-                    WorkField(client, { client = it.take(500) }, "OAuth client ID", !action.busy)
+                    WorkField(client, { if (library.safeInput(it)) client = it.take(500) },
+                        if (requiresClient) "OAuth client ID" else "OAuth client ID (optional)", !action.busy)
+                    (discovery.hints["clientId"] ?: if (!requiresClient) "Leave blank for automatic registration, or enter a registered public client ID." else null)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Button({
-                    action.perform("Couldn’t start sign-in with this provider.") {
+                    action.perform("Couldn’t start sign-in with this provider.", ::connectBlocker) {
                         if (pending != null) return@perform launch(AppLaunch(url = pending))
                         launch(library.discoveryAction(id, "authorize", buildJsonObject {
                             put("returnTo", "window")
-                            if (requiresClient) put("clientId", client.trim())
+                            if (client.isNotBlank()) put("clientId", client.trim())
                             if (discovery.oauthStatus in setOf("failed", "cancelled", "expired") && discovery.attempt != null) {
                                 put("restart", true)
                                 put("restartAttempt", discovery.attempt)
@@ -417,16 +507,22 @@ private fun DiscoveryForm(
             }
             first != null -> {
                 val fields = discovery.paths.firstOrNull { it.kind == "cli" }?.env.orEmpty()
-                WorkField(account, { account = it.take(200) }, "Account name", !action.busy)
+                WorkField(account, { if (library.safeInput(it)) account = it.take(200) }, "Account name", !action.busy)
                 if (fields.isEmpty()) {
                     ConnectionSecret(token, { token = it.take(8192) },
                         if (first.auth == "x-api-key") "API key" else "Access token", !action.busy)
+                    discovery.hints["token"]?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 } else fields.forEach { key ->
                     ConnectionSecret(settings[key].orEmpty(), { settings[key] = it.take(8192) },
                         discovery.credentialLabels[key] ?: key, !action.busy)
+                    discovery.hints[key]?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Button({
-                    action.perform("Couldn’t verify this connection. Check its credentials and try again.") {
+                    action.perform("Couldn’t verify this connection. Check its credentials and try again.", ::connectBlocker) {
                         library.discoveryAction(id, "complete", buildJsonObject {
                             put("accountName", account.trim())
                             if (fields.isEmpty()) put("token", token.trim())
@@ -436,7 +532,7 @@ private fun DiscoveryForm(
                         settings.clear()
                         connected()
                     }
-                }, Modifier.fillMaxWidth(), enabled = !action.busy && account.isNotBlank() &&
+                }, Modifier.fillMaxWidth(), enabled = !action.busy && !hasBadHttpCheck && account.isNotBlank() &&
                     (if (fields.isEmpty()) token.isNotBlank() else fields.all { !settings[it].isNullOrBlank() })) { Text("Connect app") }
             }
             else -> Text("This setup request has no connection method.")
@@ -455,6 +551,7 @@ private fun AppSignInForm(
     val opened = attempt.opened
     var browserError by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<SetupProgress?>(null) }
+    var setupApp by remember(hash) { mutableStateOf<AppSetupLink?>(null) }
     var desktop by remember { mutableStateOf(false) }
     var pollError by remember { mutableStateOf(false) }
     var missing by remember { mutableIntStateOf(0) }
@@ -465,7 +562,7 @@ private fun AppSignInForm(
             while (progress != SetupProgress.Complete && progress != SetupProgress.Unavailable) {
                 try {
                     val current = if (attempt.expiresAt <= System.currentTimeMillis()) SetupProgress.Unavailable
-                        else library.setupProgress(attempt.url, hash)
+                        else library.setupProgress(attempt.url, hash) { setupApp = it }
                     pollError = false
                     missing = if (current == SetupProgress.Unavailable) missing + 1 else 0
                     progress = if (current == SetupProgress.Unavailable && missing < 3) null else current
@@ -480,6 +577,11 @@ private fun AppSignInForm(
         }
     }
     ConnectionForm(attempt.name, { if (!action.busy) pause() }, secure = true) {
+        setupApp?.let { app ->
+            val slug = app.slug ?: return@let
+            AppMark(slug, app.name ?: attempt.name,
+                iconPaths = listOfNotNull(catalogMark(slug, app.logoUrl)), library = library)
+        }
         if (opened && !desktop && attempt.proposal == null && progress == SetupProgress.Waiting) FilledTonalButton({
             action.perform("Couldn’t return to desktop.") {
                 progress = library.returnToDesktop(attempt.url, hash)

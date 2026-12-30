@@ -25,13 +25,14 @@ class AppearanceRepositoryTest {
         )
 
         val firstScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        val expected = Appearance(themeMode = ThemeMode.Dark, amoled = true, dynamicColor = true)
+        val expected = Appearance(themeMode = ThemeMode.Dark, amoled = true, dynamicColor = true, showMessageInfo = true)
         try {
             val repository = open(firstScope)
-            assertEquals(Appearance(ThemeMode.System, false, false), repository.appearance.first())
+            assertEquals(Appearance(ThemeMode.System, false, false, false), repository.appearance.first())
             repository.setThemeMode(expected.themeMode)
             repository.setAmoled(expected.amoled)
             repository.setDynamicColor(expected.dynamicColor)
+            repository.setShowMessageInfo(expected.showMessageInfo)
             assertEquals(expected, repository.appearance.first())
         } finally {
             firstScope.coroutineContext[Job]!!.cancelAndJoin()

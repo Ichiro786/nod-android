@@ -72,22 +72,56 @@ private fun summaryFor(status: ChatStatus, idle: String) = when (status) {
     ChatStatus.Idle -> idle
 }
 
-// Empty ids are reserved for the main chat. Keep only ids in saved instance state.
-internal fun recordVisit(recent: List<String>, id: String?) =
-    (listOf(id.orEmpty()) + (recent - id.orEmpty())).take(30)
-
 internal fun drawerChats(home: Home, recent: List<String> = emptyList(), query: String = ""): List<DrawerChat> {
     val mainActive = home.botId == null
     val mainStatus = if (mainActive) home.liveStatus() else ChatStatus.Idle
     val main = DrawerChat(null, "Nod", "N", summaryFor(mainStatus, "Main chat"), mainStatus, mainActive, null)
-    val chats = listOf(main) + home.bots.filter { it.id.isNotEmpty() }.map { bot ->
+    val chats = listOf(main) + home.bots.filter { it.id.isNotBlank() }.distinctBy { it.id }.map { bot ->
         val active = home.botId == bot.id
         val status = maxOf(botStatus(bot.status), if (active) home.liveStatus() else ChatStatus.Idle)
         DrawerChat(bot.id, bot.name.trim().ifBlank { "Untitled bot" }, initialOf(bot.name, "•"),
             summaryFor(status, bot.job), status, active, bot)
     }
+    return chats.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }.matching(query)
+}
+
+/** Always start from host order, never MRU. Removed ids vanish and newcomers follow the saved order. */
+internal fun botCycle(home: Home, order: List<String>): List<DrawerChat> {
+    val live = drawerChats(home).associateByTo(linkedMapOf()) { it.id }
+    return buildList {
+        add(checkNotNull(live.remove(null)))
+        for (id in order) live.remove(id)?.let(::add)
+        addAll(live.values)
+    }
+}
+
+internal fun List<DrawerChat>.nextChat(): DrawerChat? {
+    val current = indexOfFirst { it.active }
+    return if (size < 2 || current < 0) null else get((current + 1) % size)
+}
+
+internal fun List<String>.moved(from: Int, to: Int): List<String> {
+    if (from !in indices || to !in indices || from == to) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+internal fun List<DrawerChat>.matching(query: String): List<DrawerChat> {
     val term = query.trim()
-    return chats.filter {
-        it.name.contains(term, ignoreCase = true) || (it.bot?.job ?: "Main chat").contains(term, ignoreCase = true)
-    }.sortedBy { recent.indexOf(it.id.orEmpty()).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
+    if (term.isEmpty()) return this
+    return filter { it.name.contains(term, ignoreCase = true) || (it.bot?.job ?: "Main chat").contains(term, ignoreCase = true) }
+}
+
+/** Pinned chats in the order they were pinned, skipping any that no longer exist. */
+internal fun pinnedChats(chats: List<DrawerChat>, pinned: List<String>): List<DrawerChat> =
+    pinned.mapNotNull { id -> chats.find { it.id.orEmpty() == id } }
+
+internal enum class DrawerFilter(val label: String) {
+    All("All chats"), Pinned("Pinned only"), Attention("Needs your nod"), Running("Working");
+
+    fun matches(chat: DrawerChat, pinned: List<String>) = when (this) {
+        All -> true
+        Pinned -> chat.id.orEmpty() in pinned
+        Attention -> chat.status == ChatStatus.NeedsYou
+        Running -> chat.status == ChatStatus.Working
+    }
 }

@@ -23,6 +23,13 @@ jobs:
           packages: 'platform-tools platforms;android-37.2 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew testDebugUnitTest
+      - name: Save phone-width fixture frames
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-screens-${{ github.run_number }}
+          path: app/build/outputs/screens/*.png
+          retention-days: 7
       - name: Build signed release
         id: release
         env:
@@ -42,11 +49,19 @@ jobs:
           printf '%s' "$NOD_KEYSTORE_BASE64" | base64 --decode > "$NOD_KEYSTORE_PATH"
           unset NOD_KEYSTORE_BASE64
           ./gradlew --no-daemon assembleRelease bundleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/nod-universal.apk"
+          ./gradlew --no-daemon -PnodArm64=true assembleRelease
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - if: steps.release.outputs.signed == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: nod-signed-apk
+          path: ${{ runner.temp }}/nod-universal.apk
+          if-no-files-found: error
+      - if: steps.release.outputs.signed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: nod-signed-arm64-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - if: steps.release.outputs.signed == 'true'

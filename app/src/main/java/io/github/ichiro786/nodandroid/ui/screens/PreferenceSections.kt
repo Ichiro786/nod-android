@@ -32,9 +32,9 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
         if (saved == null && !read.error) WorkLoading()
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SettingsRow("Region", saved.locale ?: "Automatic", Icons.Default.Settings, { editor = "Region" }.takeIf { canEdit })
-            SettingsRow("Clock", clocks[saved.hourCycle] ?: saved.hourCycle, Icons.Default.Settings, { editor = "Clock" }.takeIf { canEdit })
-            SettingsRow("Time zone", saved.timeZone ?: "Automatic · UTC for quiet hours", Icons.Default.Settings,
+            SettingsRow("Region", (saved.locale ?: "Automatic").orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Globe, { editor = "Region" }.takeIf { canEdit })
+            SettingsRow("Clock", (clocks[saved.hourCycle] ?: saved.hourCycle).orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock, { editor = "Clock" }.takeIf { canEdit })
+            SettingsRow("Time zone", (saved.timeZone ?: "Automatic · UTC for quiet hours").orOffline(online), io.github.ichiro786.nodandroid.ui.components.NodIcons.Globe,
                 { editor = "Time zone" }.takeIf { canEdit })
         }
     }
@@ -130,14 +130,16 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
 }
 
 @Composable
-internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean) {
-    val read = workRead(repository, online) { repository.account() }
+internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean, read: WorkRead<OwnerSession>) {
     val action = rememberWorkAction()
     var privacy by remember { mutableStateOf(false) }
     var theme by remember { mutableStateOf(false) }
+    var retention by remember { mutableStateOf(false) }
+    var shorten by remember { mutableStateOf<Int?>(null) }
     fun save(field: String, value: JsonPrimitive) = action.perform("Couldn’t update this account setting.") {
         read.value = repository.updateAccount(field, value)
         theme = false
+        retention = false
     }
     SettingsGroup("Privacy & data") {
         WorkError(action.error)
@@ -155,10 +157,17 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
             SettingsRow("Privacy policy", "Read Nod’s data-sharing policy", Icons.Default.Info) {
                 privacy = true
             }
-            SettingsRow("Local files and remove all data", "Computer only", Icons.Default.Lock)
+            // Only servers from v0.11.4 on report this setting, so older ones don't show it.
+            account.settings.toolOutputRetentionDays?.let { days ->
+                SettingsRow("Delete saved tool outputs", (outputRetention[days] ?: "After $days days").orOffline(online),
+                    io.github.ichiro786.nodandroid.ui.components.NodIcons.Clock, { retention = true }.takeIf { canEdit })
+            }
+            Text("Manage local files under Computer use. Remove all account data on the computer that runs Nod.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
     read.value?.let { account ->
+        Spacer(Modifier.height(24.dp))
         SettingsGroup("Other Nod clients") {
             SettingsRow("Nod account theme", account.settings.theme.replaceFirstChar { it.uppercase() }, Icons.Default.Settings,
                 { theme = true }.takeIf { online && !read.error && !action.busy })
@@ -171,6 +180,24 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
         Column(Modifier.verticalScroll(rememberScrollState())) {
             notice.value?.let { Text(it.content ?: "This server has no published privacy notice.") }
             FilledTonalButton({ privacy = false }) { Text("Close") }
+        }
+    }
+    if (retention) WorkSheet("Delete saved tool outputs", { if (!action.busy) retention = false }) {
+        WorkError(action.error)
+        Text("Nod can permanently delete saved tool outputs older than this. Conversations and memory stay.")
+        val saved = read.value?.settings?.toolOutputRetentionDays
+        outputRetention.forEach { (days, label) ->
+            FilledTonalButton({ if (days == 0) save("toolOutputRetentionDays", JsonPrimitive(0)) else shorten = days },
+                Modifier.fillMaxWidth(), enabled = online && !action.busy && days != saved) {
+                Text(if (days == saved) "$label · selected" else label)
+            }
+        }
+    }
+    shorten?.let { days ->
+        TrustConfirm("Delete outputs older than $days days?",
+            "Outputs that are already older are deleted right away. This can’t be undone.", "Delete", { shorten = null }) {
+            shorten = null
+            save("toolOutputRetentionDays", JsonPrimitive(days))
         }
     }
     if (theme) WorkSheet("Nod account theme", { if (!action.busy) theme = false }) {

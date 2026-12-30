@@ -57,3 +57,15 @@ internal class Liveness(private val graceMs: Long = LinkGraceMs, private val fre
 
 /** No answer from the server at all (no route, timeout, a closed stream), as opposed to an HTTP error status. */
 internal fun Exception.isNetworkFailure() = this is java.io.IOException && (this !is HttpFailure || code == 0)
+
+/** An HTTP 200 followed by immediate EOF is not a recovery. Only a stable stream resets backoff. */
+internal class LinkBackoff(private val jitter: () -> Long = { kotlin.random.Random.nextLong(250) }) {
+    private var base = 500L
+
+    fun next(openMs: Long = 0): Long {
+        if (openMs >= 15_000) base = 500L
+        val wait = (base + jitter()).coerceAtMost(20_000L)
+        base = (base * 2).coerceAtMost(20_000L)
+        return wait
+    }
+}

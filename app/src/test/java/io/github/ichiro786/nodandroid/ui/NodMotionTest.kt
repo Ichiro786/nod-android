@@ -1,9 +1,6 @@
 package io.github.ichiro786.nodandroid.ui
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -31,11 +28,10 @@ class NodMotionTest {
         assertEquals(NavMotion.FadeThrough, navMotion(fromTab = false, toTab = true, pop = false))
     }
 
-    @Test fun openingATaskFromItsRowGrowsButBackStillSlides() {
-        // Tasks -> task detail from a tapped row: container transform, approximated.
+    @Test fun openingATaskFromItsRowGrowsAndBackFoldsItIn() {
+        // Tasks -> task detail from a tapped row: container transform.
         assertEquals(NavMotion.Grow, navMotion(fromTab = true, toTab = false, pop = false, grows = true))
-        // Back from the task is untouched, so predictive Back previews the same slide as before.
-        assertEquals(NavMotion.Backward, navMotion(fromTab = false, toTab = true, pop = true, grows = true))
+        assertEquals(NavMotion.Fold, navMotion(fromTab = false, toTab = true, pop = true, grows = true))
         // Growing never overrides a tab switch.
         assertEquals(NavMotion.FadeThrough, navMotion(fromTab = true, toTab = true, pop = false, grows = true))
         assertEquals(NavMotion.FadeThrough, navMotion(fromTab = false, toTab = true, pop = false, grows = true))
@@ -43,23 +39,14 @@ class NodMotionTest {
         assertEquals(NavMotion.Forward, navMotion(fromTab = true, toTab = false, pop = false, grows = false))
     }
 
-    @Test fun growOriginIsTheRowCentreAsAFractionOfTheScreen() {
-        assertEquals(TransformOrigin(0.5f, 0.25f), growOrigin(Offset(200f, 200f), IntSize(400, 800)))
-        assertEquals(TransformOrigin(0.25f, 0.75f), growOrigin(Offset(100f, 600f), IntSize(400, 800)))
-    }
-
-    @Test fun growOriginStaysOnScreenAndFallsBackToTheCentre() {
-        // A row partly scrolled past an edge still grows from inside the screen.
-        assertEquals(TransformOrigin(0f, 1f), growOrigin(Offset(-40f, 900f), IntSize(400, 800)))
-        // Not laid out yet: the middle, like a plain fade-through.
-        assertEquals(TransformOrigin.Center, growOrigin(Offset(10f, 10f), IntSize(0, 0)))
-        assertEquals(TransformOrigin.Center, growOrigin(Offset(10f, 10f), IntSize(400, 0)))
-    }
-
-    @Test fun growingStartsSmallerThanFadeThroughAndKeepsItsTiming() {
-        assertTrue(GrowScale in 0.8f..0.9f)
-        // Same motion-system durations as fade-through: no new, slower crossfade.
-        assertEquals(210, FadeInMillis)
+    @Test fun halfOfASwitchBelongsToEachScreen() {
+        // Both run the same curve, one up and one down. Their opacities never add up to two screens at once.
+        for (step in 0..100) {
+            val progress = step / 100f
+            assertTrue(opacity(progress) == 0f || opacity(1 - progress) == 0f)
+        }
+        assertEquals(1f, opacity(1f))
+        assertEquals("a bounce past the end stays solid", 1f, opacity(1.05f))
     }
 
     @Test fun fadeThroughNeverDrawsTwoScreensAtOnce() {

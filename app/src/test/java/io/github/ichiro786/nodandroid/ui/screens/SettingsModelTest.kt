@@ -42,7 +42,7 @@ class SettingsModelTest {
     }
 
     @Test fun spendingShowsMonthAgainstLimit() {
-        assertEquals("$12.40 of $50.00 this month", spendSummary(TrustView(SpendMonth(12.4), SpendLimit(50.0))))
+        assertEquals("$12.40 of $50 this month", spendSummary(TrustView(SpendMonth(12.4), SpendLimit(50.0))))
         assertEquals("$3.00 this month · no limit", spendSummary(TrustView(SpendMonth(3.0))))
         assertEquals("$3.00 this month · no limit", spendSummary(TrustView(SpendMonth(3.0), SpendLimit(0.0))))
         assertEquals("Monthly limit reached · $51.00", spendSummary(TrustView(SpendMonth(51.0), SpendLimit(50.0, reached = true))))

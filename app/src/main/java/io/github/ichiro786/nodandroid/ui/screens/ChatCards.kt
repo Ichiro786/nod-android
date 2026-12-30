@@ -1,5 +1,12 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.springUp
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -12,7 +19,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -38,12 +44,9 @@ internal fun Message.dateLabel() = localTime(createdAt)?.toLocalDate()?.let { da
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ChatMark(label: String = "") {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(if (label.isBlank()) 32.dp else 40.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-        contentAlignment = Alignment.Center) {
-        if (label.isNotBlank()) Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
-    }
+internal fun ChatMark() {
+    io.github.ichiro786.nodandroid.ui.components.NodAvatar(io.github.ichiro786.nodandroid.data.NodState.Idle,
+        Modifier.size(32.dp), animated = false)
 }
 
 @Composable
@@ -97,17 +100,19 @@ internal fun ApprovalReceiptRow(title: String, receipt: ApprovalReceipt) {
         ReceiptKind.Skipped -> Icons.Default.Close
         ReceiptKind.Computer, ReceiptKind.Expired -> Icons.Default.Info
     }
-    Surface(Modifier.fillMaxWidth().semantics {
+    val short = '\n' !in receipt.label && receipt.label.length <= 28
+    Surface(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
         liveRegion = LiveRegionMode.Polite
     }, shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, tint = if (approved) colors.tertiary else colors.onSurfaceVariant)
+            val ink = if (approved) colors.tertiary else colors.onSurfaceVariant
+            Icon(icon, null, Modifier.size(20.dp), tint = ink)
             Column(Modifier.weight(1f)) {
-                Text(title.ifBlank { "Approval" }, style = MaterialTheme.typography.titleMedium)
-                Text(receipt.label, color = if (approved) colors.tertiary else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium)
+                Text(title.ifBlank { "Approval" }, color = colors.onSurfaceVariant)
+                if (!short) Text(receipt.label, color = ink, style = MaterialTheme.typography.bodyMedium)
             }
+            if (short) Text(receipt.label, color = ink, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -141,55 +146,133 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
         work.kind == "task" && home.tasks.any { it.id == work.id && it.botId == home.botId }
     }
     val verb = approval.label(true).lowercase()
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 0.dp,
-        color = colors.surfaceContainerHigh, border = BorderStroke(1.dp, colors.outlineVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChatMark(if (approval.slug == "slack") "#" else approval.app.take(1))
-                Text(listOfNotNull(speaker, approval.app).joinToString(" · "),
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Surface(shape = MaterialTheme.shapes.extraSmall, color = colors.secondaryContainer) {
+    var editing by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val original = approval.body.orEmpty()
+    Surface(Modifier.fillMaxWidth().springUp(id), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 0.dp,
+        color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+                    Text(if (approval.slug == "slack") "#" else approval.app.take(1), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
+                }
+                val channel = approval.fields?.firstOrNull { it.label == "Channel" }?.value
+                Text(listOfNotNull(speaker, approval.app, channel).joinToString(" · "),
+                    Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+                Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
                     Text("Needs your nod", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Text(approval.cardQuestion ?: approval.title.trimEnd('?') + "?", style = MaterialTheme.typography.headlineMedium)
-            if (approval.cardQuestion != null) Text(approval.title)
-            approval.fields?.forEach { field ->
-                Row {
-                    Text(field.label, Modifier.widthIn(min = 68.dp), color = colors.onSurfaceVariant)
-                    Text(field.value)
-                }
+            Text(approval.cardQuestion ?: approval.title.trimEnd('?') + "?", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (approval.cardQuestion != null) FactRow("Action", approval.title)
+                approval.fields?.forEach { FactRow(it.label, it.value) }
             }
-            approval.body?.let {
-                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
-                    Text(it, Modifier.fillMaxWidth().padding(16.dp))
+            val draft = editing
+            if (draft == null) approval.body?.let {
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                    SelectionContainer { Text(it, Modifier.padding(16.dp)) }
                 }
-            }
+            } else OutlinedTextField(draft, { if (it.length <= 4_000) editing = it }, Modifier.fillMaxWidth(), label = { Text("Your version") }, shape = MaterialTheme.shapes.large)
             message.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
-            message.work?.title?.takeIf { it.isNotBlank() }?.let { Text("From $it", style = NodMono) }
-            Button({ repository.approve(id, true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                enabled = enabled, shapes = pressMorph()) {
-                Icon(Icons.Default.Check, null)
-                Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(ConnectedGap)) {
-                val count = if (task == null) 1 else 2
-                FilledTonalButton({ repository.approve(id, false) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled,
-                    shapes = connectedShapes(0, count), contentPadding = PaddingValues(8.dp)) {
-                    Text(approval.label(false, task != null))
+            // The host cites the work an action came from. It sends no row or page numbers, so none are shown.
+            listOfNotNull(message.work?.title?.takeIf { it.isNotBlank() }?.let { "From $it" }, approval.askedBecause()).joinToString(" · ")
+                .ifEmpty { null }?.let { Text(it, color = colors.onSurfaceVariant, style = NodMono) }
+            if (draft != null) {
+                val ready = enabled && draft.isNotBlank() && draft.trim() != original.trim() && repository.safeInput(draft) && !home.refusesCode(draft)
+                Button({ if (repository.reword(id, draft)) editing = null }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, shape = MaterialTheme.shapes.extraLarge) {
+                    Text("Give Nod this version", style = MaterialTheme.typography.titleMedium)
                 }
-                if (task != null) FilledTonalButton({ repository.stopTask(id) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = enabled,
-                    shapes = connectedShapes(1, count), contentPadding = PaddingValues(8.dp)) {
-                    Text("Stop the task")
+                TextButton({ editing = null }, Modifier.align(Alignment.CenterHorizontally)) { Text("Keep the original") }
+                Text("Nod drops this draft, writes it again with your words and asks once more before anything is sent.",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else {
+                Button({ repository.approve(id, true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    enabled = enabled, shapes = pressMorph()) {
+                    Icon(Icons.Default.Check, null)
+                    Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                 }
+                val rest = listOfNotNull(
+                    ("Edit" to { editing = original }).takeIf { original.isNotBlank() },
+                    (if (task != null) "Skip this step" else approval.label(false)) to { repository.approve(id, false) },
+                    ("Stop the task" to { repository.stopTask(id) }).takeIf { task != null })
+                ConnectedActions(rest, enabled)
+                Text("Nothing is sent until you nod.",
+                    Modifier.align(Alignment.CenterHorizontally), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            Text("Nothing happens until you nod.",
-                Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.bodySmall)
             ProgressOrError(home, id)
         }
     }
+}
+
+/** The quieter answers under a full-width yes: one control, each button as wide as its words need. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ConnectedActions(actions: List<Pair<String, () -> Unit>>, enabled: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ConnectedGap)) {
+        actions.forEachIndexed { index, (label, act) ->
+            FilledTonalButton(act, modifier = Modifier.weight(label.length.coerceIn(8, 16).toFloat()).heightIn(min = 52.dp), enabled = enabled,
+                shapes = connectedShapes(index, actions.size), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)) {
+                Text(label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FactRow(label: String, value: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(label, Modifier.width(68.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, Modifier.weight(1f))
+}
+
+/** What is waiting and what is moving, under today's brief. Read from the task list, so a row never outlives its task. */
+@Composable
+internal fun BriefTasks(home: Home, open: (String) -> Unit) {
+    val rows = (home.tasks.filter { it.status == "needs_you" } + home.tasks.filter { it.status == "working" }).take(3)
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEach { task ->
+            Surface({ open(task.id) }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WorkShape(task.status)
+                    Text(task.title, Modifier.weight(1f))
+                    StatusPill(task.status)
+                }
+            }
+        }
+    }
+}
+
+/** Reply chips about the first thing that waits. With nothing waiting, the brief's own openers. */
+internal fun briefReplies(tasks: List<Task>): List<Suggestion> {
+    val first = tasks.firstOrNull { it.status == "needs_you" } ?: return listOf(Suggestion("What’s urgent?"), Suggestion("Plan my day"))
+    return listOf(Suggestion("Handle it now", "Let’s deal with “${first.title}” now."), Suggestion("Remind me later", "Remind me about “${first.title}” this afternoon."))
+}
+
+/** "09:41 · GPT-6 · 3 steps" under an agent message: only the parts that are known. */
+internal fun agentInfo(time: String?, model: String?, steps: Int?): String = listOfNotNull(
+    time?.takeIf { it.isNotBlank() },
+    model?.takeIf { it.isNotBlank() },
+    steps?.takeIf { it > 0 }?.let { "$it step${if (it == 1) "" else "s"}" },
+).joinToString(" · ")
+
+/** "GPT-6 · $0.04 · 3 steps" under a finished reply. Only what the host's own ledger says about this message. */
+@Composable
+internal fun ReplyReceipt(
+    entry: LedgerEntry, snapshot: ModelsSnapshot?, work: WorkRepository, steps: MutableMap<String, Int>, open: () -> Unit,
+    time: String? = null, detailed: Boolean = false,
+) {
+    val online = LocalConnection.current == Connection.Connected
+    LaunchedEffect(entry.id, online) {
+        if (online && entry.id !in steps) runCatching { work.steps(entry.id).total }.onSuccess { steps[entry.id] = it }
+    }
+    val named = remember(entry, snapshot) {
+        entry.copy(models = entry.models.map { used -> used.copy(model = snapshot?.connections?.firstNotNullOfOrNull { c -> c.models.find { it.id == used.model }?.name } ?: used.model) })
+    }
+    val line = if (detailed) listOfNotNull(time?.takeIf { it.isNotBlank() }, named.receipt(steps[entry.id]).ifEmpty { null }).joinToString(" · ")
+        else named.receipt(steps[entry.id])
+    if (line.isNotEmpty()) Box(Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Open the receipt", onClick = open).heightIn(min = 32.dp).padding(horizontal = 6.dp),
+        contentAlignment = Alignment.CenterStart) { Caption(line) }
 }
 
 internal fun Message.plainBubble() = !computerOnly && !unsupported && !pending && approval == null &&
@@ -201,6 +284,14 @@ internal fun Message.joinsBubble(older: Message): Boolean {
     val start = localTime(older.createdAt) ?: return false
     val end = localTime(createdAt) ?: return false
     return start.toLocalDate() == end.toLocalDate() && !end.isBefore(start) && !end.isAfter(start.plusSeconds(120))
+}
+
+/** A time goes under a message only where the conversation pauses, so quick exchanges stay clean. */
+internal fun showsTime(message: Message, newer: Message?): Boolean {
+    if (newer == null) return true
+    val at = localTime(message.createdAt) ?: return false
+    val next = localTime(newer.createdAt) ?: return true
+    return next.isAfter(at.plusMinutes(10))
 }
 
 /**

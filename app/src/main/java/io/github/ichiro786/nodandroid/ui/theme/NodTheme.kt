@@ -175,13 +175,14 @@ private fun nodTypography(): Typography {
         headlineMedium = defaults.headlineMedium.copy(fontFamily = headline, fontWeight = FontWeight.Bold),
         headlineSmall = defaults.headlineSmall.copy(fontFamily = headline, fontWeight = FontWeight.Bold),
         titleLarge = defaults.titleLarge.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold),
-        titleMedium = defaults.titleMedium.copy(fontFamily = ui, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = defaults.titleMedium.copy(letterSpacing = 0.sp, fontFamily = ui, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
         titleSmall = defaults.titleSmall.copy(fontFamily = ui),
-        bodyLarge = defaults.bodyLarge.copy(fontFamily = ui),
-        bodyMedium = defaults.bodyMedium.copy(fontFamily = ui),
-        bodySmall = defaults.bodySmall.copy(fontFamily = ui),
+        // Geist is drawn for tight setting; Material's Roboto tracking makes it look sparse.
+        bodyLarge = defaults.bodyLarge.copy(fontFamily = ui, letterSpacing = 0.sp),
+        bodyMedium = defaults.bodyMedium.copy(fontFamily = ui, letterSpacing = 0.sp),
+        bodySmall = defaults.bodySmall.copy(fontFamily = ui, letterSpacing = .1.sp),
         labelLarge = defaults.labelLarge.copy(fontFamily = ui),
-        labelMedium = defaults.labelMedium.copy(fontFamily = ui),
+        labelMedium = defaults.labelMedium.copy(fontFamily = ui, letterSpacing = .1.sp),
         labelSmall = defaults.labelSmall.copy(fontFamily = ui),
     )
 }

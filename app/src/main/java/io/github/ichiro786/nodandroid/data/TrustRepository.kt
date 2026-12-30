@@ -7,6 +7,13 @@ import kotlinx.serialization.json.*
 internal class SkillAlreadyCurrent : IOException()
 
 internal class TrustRepository(private val api: NodApi) {
+    private val iconClient = vaultIconClient(api.pair)
+    private val iconCache = object : LinkedHashMap<String, ByteArray?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray?>?) = size > 64
+    }
+
+    internal fun paymentApi(): NodApi = api
+
     suspend fun memory() = api.get<MemoryView>("memory")
     suspend fun saveLogin(body: JsonObject) {
         require(body.safeValues() && "password" in body)
@@ -18,7 +25,42 @@ internal class TrustRepository(private val api: NodApi) {
         return wire.decodeFromString(api.request("vault/import", body))
     }
 
+    suspend fun saveCard(body: JsonObject) {
+        require(body.safeValues() && body.text("kind") == "card" && "cardNumber" in body)
+        api.request("vault", body)
+    }
+
+    suspend fun vaultDetails(id: String) = wire.decodeFromString<VaultDetails>(api.request("vault/${id.vaultId()}/details", buildJsonObject {}))
+
+    /** Revealing is recorded on the host, which is why it is a request and never part of a list. */
+    suspend fun password(id: String) = reveal("vault/${id.vaultId()}/password", "password")
+    suspend fun cardNumber(id: String) = reveal("vault/${id.vaultId()}/card-number", "cardNumber")
+    private suspend fun reveal(path: String, field: String) =
+        VaultSecret(requireNotNull(wire.decodeFromString<JsonObject>(api.request(path, buildJsonObject {})).text(field)))
+
+    suspend fun updateVault(id: String, body: JsonObject) {
+        require(body.safeValues())
+        api.request("vault/${id.vaultId()}", body, "PATCH")
+    }
+
+    suspend fun removeVault(id: String) { api.request("vault/${id.vaultId()}", method = "DELETE") }
+
     suspend fun vault() = api.get<List<VaultStatus>>("vault").filter { it.kind == "login" || it.kind == "card" }
+    suspend fun vaultActivity(cursor: LedgerCursor? = null, origin: String? = null, item: String? = null) =
+        api.get<VaultActivityPage>(vaultActivityPath(cursor, origin, item))
+
+    suspend fun vaultIcon(id: String): ByteArray? {
+        if (!wireUuid.matches(id)) return null
+        synchronized(iconCache) {
+            if (iconCache.containsKey(id)) return iconCache[id]
+        }
+        val bytes = fetchVaultIconBytes(iconClient, api.pair, id)
+        synchronized(iconCache) {
+            iconCache[id] = bytes
+        }
+        return bytes
+    }
+
     suspend fun preferences() = api.get<TrustPreferences>("preferences")
     suspend fun saveRules(rules: String) = send<TrustPreferences>("preferences", rulesPatch(rules), "PATCH")
 
@@ -94,6 +136,7 @@ internal class TrustRepository(private val api: NodApi) {
 }
 
 private val trustSlug = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
+private fun String.vaultId() = java.util.UUID.fromString(this).toString()
 private fun String.slug() = also { require(trustSlug.matches(it) && it.length <= 64) }
 private fun String.notePath() = also {
     require(it.count { char -> char == '/' } == 1 && it.substringBefore('/') in memoryAreas)

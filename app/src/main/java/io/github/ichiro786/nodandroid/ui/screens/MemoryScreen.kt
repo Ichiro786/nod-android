@@ -1,5 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,13 +31,16 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Notes an area shows before "View all". */
+private const val AreaPreview = 4
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MemoryScreen(
     trust: TrustRepository, online: Boolean, padding: PaddingValues,
     segment: TrustSegment, choose: ((TrustSegment) -> Unit)?, openSkills: () -> Unit, openActivity: () -> Unit,
 ) {
-    val read = workRead(trust, online) { trust.memory() }
+    val read = workRead(trust, online, keep = "memory") { trust.memory() }
     val action = rememberWorkAction()
     var query by remember { mutableStateOf("") }
     var area by remember { mutableStateOf<String?>(null) }
@@ -42,6 +49,16 @@ internal fun MemoryScreen(
     var editing by remember { mutableStateOf<MemoryNote?>(null) }
     var archived by remember { mutableStateOf<ArchivedNote?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var later by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var filters by rememberSaveable { mutableStateOf(false) }
+    var opened by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var forgetting by remember { mutableStateOf<MemoryNote?>(null) }
+    forgetting?.let { note ->
+        TrustConfirm("Forget this note?", "“${note.text.take(120)}” is removed from Nod’s memory for good.", "Forget", { forgetting = null }) {
+            forgetting = null
+            action.perform("Couldn’t forget this note.") { read.value = trust.forgetNote(note) }
+        }
+    }
     val colors = MaterialTheme.colorScheme
     val resolver = LocalContext.current.contentResolver
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
@@ -51,22 +68,37 @@ internal fun MemoryScreen(
         }
     }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         trustHeading(segment, choose)
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Tell it once.", style = MaterialTheme.typography.headlineMedium)
-                    Text("Your Nods share these notes. Each keeps its own work notes and files. Edit or forget a shared note here.", color = colors.onSurfaceVariant)
+                    Text("Notes come from your own words. Edit one, or swipe it left to forget.", color = colors.onSurfaceVariant)
                 }
-                Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()))
+                Box(Modifier.size(64.dp).background(colors.secondaryContainer, MaterialShapes.Sunny.toShape()), contentAlignment = Alignment.Center) {
+                    Icon(io.github.ichiro786.nodandroid.ui.components.NodIcons.Memory, null, tint = colors.onSecondaryContainer)
+                }
             }
         }
         item { TrustReadStatus(read, "Memory is unavailable. Check the server’s Memory settings and try again.") }
         read.value?.let { view ->
-            item { TrustSearch(query, { query = it }, "Search ${view.notes.size} notes") }
+            val queue = view.toReview(later)
+            if (queue.isNotEmpty() && query.isBlank()) item(key = "review") {
+                val note = queue.first()
+                ReviewCard(note, queue.size, online && !action.busy, later = { later = later + note.path }, edit = { editing = note }) {
+                    action.perform("Couldn’t save this note.") { read.value = trust.editNote(note, note.text, note.expires, true) }
+                }
+            }
             item {
+                TrustSearch(query, { query = it }, "Search ${counted(view.notes.size, "note")}") {
+                    IconButton({ filters = !filters; if (!filters) { stage = null; area = null } }) {
+                        Icon(if (filters) Icons.Default.Close else NodIcons.Tune, if (filters) "Clear filters" else "Filter notes")
+                    }
+                }
+            }
+            if (filters) item(key = "filters") {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TrustPicker(memoryStages[stage] ?: "All stages", listOf(null to "All stages") + memoryStages.toList()) { stage = it }
                     TrustPicker(memoryAreas[area] ?: "All areas", listOf(null to "All areas") + memoryAreas.toList()) { area = it }
@@ -83,9 +115,11 @@ internal fun MemoryScreen(
                 val active = notes.filter { it.area == key }
                 val inactive = archive.filter { it.area == key }
                 if (active.isNotEmpty() || inactive.isNotEmpty()) item {
-                    Text(title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(title, Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                 }
-                itemsIndexed(active, key = { _, item -> item.path }) { index, note ->
+                // A long area shows its latest few until asked for the rest; a search always shows every match.
+                val whole = query.isNotBlank() || key in opened || active.size <= AreaPreview + 1
+                itemsIndexed(if (whole) active else active.take(AreaPreview), key = { _, item -> item.path }) { _, note ->
                     val source = when {
                         note.learnedFrom == "email" -> "Learned from sent messages"
                         note.sources.firstOrNull()?.channel == "telegram" -> "From Telegram"
@@ -93,11 +127,13 @@ internal fun MemoryScreen(
                         note.sources.isNotEmpty() -> "From your message"
                         else -> memoryStages[note.status] ?: "Memory note"
                     }
-                    TrustCard(note.text, "$source · ${local(note.updated)}",
-                        Icons.Default.Edit, "Edit note", groupShape(index, active.size)) { editing = note }
+                    SwipeReveal("Forget", online && !action.busy, { forgetting = note }, Modifier.animateItem()) {
+                        TrustCard(note.text, "$source · ${moment(note.updated)}", Icons.Default.Edit, "Edit note", MaterialTheme.shapes.extraLarge) { editing = note }
+                    }
                 }
+                if (!whole) item(key = "more:$key") { TextButton({ opened = opened + key }) { Text("View all (${active.size})") } }
                 itemsIndexed(inactive, key = { _, item -> "${item.path}/${item.archived}" }) { index, note ->
-                    TrustCard(note.text, "Let go · ${local(note.archived)}", Icons.Default.Info, "Review note", groupShape(index, inactive.size)) { archived = note }
+                    TrustCard(note.text, "Let go · ${moment(note.archived)}", Icons.Default.Info, "Review note", groupShape(index, inactive.size)) { archived = note }
                 }
             }
             item {
@@ -127,7 +163,7 @@ internal fun MemoryScreen(
         }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
-                SettingsRow("Skills", "Learned procedures and skills you added", Icons.Default.Info, openSkills)
+                SettingsRow("Skills", "Learned procedures and skills you added", io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark, openSkills)
             }
         }
         usageLink(openActivity)
@@ -149,9 +185,9 @@ internal fun MemoryScreen(
 }
 
 @Composable
-internal fun TrustSearch(query: String, change: (String) -> Unit, hint: String) {
+internal fun TrustSearch(query: String, change: (String) -> Unit, hint: String, trailing: (@Composable () -> Unit)? = null) {
     TextField(query, change, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.extraLarge,
-        placeholder = { Text(hint) }, leadingIcon = { Icon(Icons.Default.Search, null) },
+        placeholder = { Text(hint) }, leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = trailing,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -197,6 +233,29 @@ private fun MemorySwitch(label: String, checked: Boolean, enabled: Boolean, chan
         Text(label, Modifier.weight(1f))
         Switch(checked, change, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = label })
+    }
+}
+
+/** Notes Nod heard once and hasn't had confirmed, minus the ones put off for this visit. */
+internal fun MemoryView.toReview(later: Collection<String>) = notes.filter { it.status == "tentative" && it.path !in later }
+
+@Composable
+private fun ReviewCard(note: MemoryNote, count: Int, enabled: Boolean, later: () -> Unit, edit: () -> Unit, keep: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
+        color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Nod isn’t sure about this · " + if (count == 1) "1 to check" else "1 of $count to check",
+                style = MaterialTheme.typography.labelLarge)
+            Text(note.text, style = MaterialTheme.typography.titleMedium)
+            Text("You mentioned it once, ${moment(note.sources.firstNotNullOfOrNull { it.at } ?: note.updated)}. Is it right?",
+                style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(keep, enabled = enabled) { Text("Yes, keep it") }
+                TextButton(edit, enabled = enabled) { Text("Edit or forget", color = colors.onTertiaryContainer) }
+                TextButton(later) { Text("Later", color = colors.onTertiaryContainer) }
+            }
+        }
     }
 }
 

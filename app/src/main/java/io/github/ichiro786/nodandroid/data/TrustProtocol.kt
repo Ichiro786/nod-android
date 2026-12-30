@@ -18,8 +18,8 @@ internal val memoryStages = linkedMapOf(
 @Serializable
 internal data class MemoryView(
     val saving: Boolean, val sensitive: Boolean,
-    val notes: List<MemoryNote>, val archive: List<ArchivedNote>,
-    val skills: List<LearnedSkill>, val addedSkills: List<AddedSkill>, val skillArchive: List<ArchivedSkill>,
+    val notes: List<MemoryNote>, val archive: List<ArchivedNote> = emptyList(),
+    val skills: List<LearnedSkill> = emptyList(), val addedSkills: List<AddedSkill> = emptyList(), val skillArchive: List<ArchivedSkill> = emptyList(),
     val imported: ImportResult? = null,
 ) {
     fun matchingNotes(query: String, area: String?, stage: String?) = notes.filter {

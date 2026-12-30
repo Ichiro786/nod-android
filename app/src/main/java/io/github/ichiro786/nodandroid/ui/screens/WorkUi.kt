@@ -1,5 +1,9 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.data.NodState
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import io.github.ichiro786.nodandroid.ui.components.nodShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
@@ -7,6 +11,9 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.ui.graphics.Color
 import io.github.ichiro786.nodandroid.data.Home
 import io.github.ichiro786.nodandroid.data.HttpFailure
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
@@ -35,6 +44,34 @@ internal fun local(value: String) = runCatching {
     dateTime.withZone(ZoneId.systemDefault()).format(Instant.parse(value))
 }.getOrDefault("Time unavailable")
 
+/** The time alone, for rows already grouped under their day. */
+internal fun clock(value: String) = runCatching {
+    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(Instant.parse(value))
+}.getOrDefault("Time unavailable")
+
+/** Short enough for a card: the time today, otherwise the day. */
+internal fun moment(value: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = runCatching { Instant.parse(value).atZone(zone) }.getOrNull() ?: return ""
+    val today = now.atZone(zone).toLocalDate()
+    return when (at.toLocalDate()) {
+        today -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at)
+        today.minusDays(1) -> "Yesterday"
+        else -> DateTimeFormatter.ofPattern(if (at.year == today.year) "MMM d" else "MMM d, yyyy").format(at)
+    }
+}
+
+/** The heading a day of photos sits under, or null for something with no date. */
+internal fun dateHeading(ms: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    if (ms <= 0) return null
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return when {
+        day >= today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day > today.minusDays(7) -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+        else -> DateTimeFormatter.ofPattern(if (day.year == today.year) "MMMM" else "MMMM yyyy").format(day)
+    }
+}
+
 internal fun dollars(amount: Double) = NumberFormat.getCurrencyInstance(Locale.US).format(amount)
 internal fun String.statusLabel() = when (this) {
     "needs_you" -> "Needs your nod"
@@ -49,7 +86,8 @@ internal class WorkAction(private val scope: CoroutineScope) {
         private set
     var error by mutableStateOf<String?>(null)
 
-    fun perform(label: String, block: suspend () -> Unit) {
+    /** [explain] turns a failure into the exact blocker, when there is one. [label] covers the rest. */
+    fun perform(label: String, explain: (Exception) -> String? = { null }, block: suspend () -> Unit) {
         if (busy) return
         error = null
         busy = true
@@ -59,7 +97,7 @@ internal class WorkAction(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? HttpFailure)?.code) {
+                error = explain(e) ?: when ((e as? HttpFailure)?.code) {
                     409 -> "Nod’s state changed. Review the latest update and try again."
                     413 -> "This export is too large to share from the phone."
                     else -> label
@@ -84,8 +122,16 @@ internal class WorkRead<T> {
     var retry by mutableIntStateOf(0)
 }
 
-@Composable internal fun <T> workRead(source: Any, refresh: Any?, load: suspend () -> T): WorkRead<T> {
-    val read = remember(source) { WorkRead<T>() }
+/** Named reads kept for as long as this pairing is on screen, so going back to a screen shows it at once. */
+internal val LocalReads = staticCompositionLocalOf<MutableMap<String, WorkRead<*>>> { mutableMapOf() }
+
+/** Loads [load] and reloads when [refresh] changes. With [keep], the last result survives leaving the screen. */
+@Composable internal fun <T> workRead(source: Any, refresh: Any?, keep: String? = null, load: suspend () -> T): WorkRead<T> {
+    val reads = LocalReads.current
+    @Suppress("UNCHECKED_CAST")
+    val read = remember(source, keep, reads) {
+        if (keep == null) WorkRead() else reads.getOrPut(keep) { WorkRead<T>() } as WorkRead<T>
+    }
     val online = LocalConnection.current == Connection.Connected
     LaunchedEffect(source, refresh, read.retry, online) {
         read.error = false
@@ -130,9 +176,32 @@ internal class WorkRead<T> {
 @Composable internal fun PaddingValues.workContent(extraBottom: Int = 0): PaddingValues {
     val direction = LocalLayoutDirection.current
     return PaddingValues(
-        start = calculateStartPadding(direction), end = calculateEndPadding(direction),
+        start = calculateStartPadding(direction), top = calculateTopPadding(), end = calculateEndPadding(direction),
         bottom = calculateBottomPadding() + extraBottom.dp,
     )
+}
+
+/** The same clearance without the header, for controls pinned above the navigation. */
+@Composable internal fun PaddingValues.dockContent(extraBottom: Int = 0): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(start = calculateStartPadding(direction), end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding() + extraBottom.dp)
+}
+
+/** Pull to refresh for a list that scrolls beneath the floating header: the indicator lands below it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable internal fun WorkRefresh(
+    refreshing: Boolean, refresh: () -> Unit, padding: PaddingValues, modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    // Background refreshes stay quiet: only a pull shows the indicator.
+    PullToRefreshBox(refreshing && pulled, { pulled = true; refresh() }, modifier, state, indicator = {
+        PullToRefreshDefaults.LoadingIndicator(state, refreshing && pulled,
+            Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()))
+    }, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +227,12 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkLoading() {
+    // Offline there is nothing to wait for: a bar that never ends would be a lie.
+    if (LocalConnection.current != Connection.Connected) {
+        Text("This lives on your computer. It loads when Nod is back.", Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     LinearWavyProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
 }
 
@@ -165,10 +240,8 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 @Composable internal fun EmptyPanel(title: String, detail: String? = null) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(Modifier.size(64.dp), shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Info, null, Modifier.size(28.dp))
-            }
+        Surface(Modifier.size(96.dp).clearAndSetSemantics { }, shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
+            Box(contentAlignment = Alignment.Center) { NodAvatar(NodState.Idle, Modifier.size(52.dp)) }
         }
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -179,7 +252,7 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun WorkBadge(icon: ImageVector, description: String? = null) {
-    Surface(Modifier.size(40.dp), shape = MaterialShapes.Cookie9Sided.toShape(),
+    Surface(Modifier.size(40.dp), shape = nodShape(),
         color = MaterialTheme.colorScheme.secondaryContainer) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description, Modifier.size(20.dp)) }
     }
@@ -190,9 +263,30 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
         verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 }
 
-@Composable internal fun StatusPill(label: String, warning: Boolean = false) {
+/** Three dancing dots in a pill for work still queued, with the status as its accessible label. */
+@Composable internal fun QueuedPill(
+    label: String = "Task queued",
+    fill: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    ink: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+    modifier: Modifier = Modifier,
+) {
+    Surface(shape = MaterialTheme.shapes.extraSmall, color = fill,
+        modifier = modifier.clearAndSetSemantics { contentDescription = label }) {
+        io.github.ichiro786.nodandroid.ui.components.NodDots(ink, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), dot = 4.dp)
+    }
+}
+
+@Composable internal fun StatusPill(label: String, warning: Boolean = false, quiet: Boolean = false) {
     val c = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.medium, color = if (warning) c.errorContainer else c.tertiaryContainer) {
+    if (label.equals("Queued", ignoreCase = true) || label.equals("Task queued", ignoreCase = true)) {
+        QueuedPill(
+            label = label,
+            fill = if (warning) c.errorContainer else if (quiet) c.surfaceContainerHighest else c.tertiaryContainer,
+            ink = if (warning) c.onErrorContainer else if (quiet) c.onSurface else c.onTertiaryContainer,
+        )
+        return
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = if (warning) c.errorContainer else if (quiet) c.surfaceContainerHighest else c.tertiaryContainer) {
         Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
     }
 }

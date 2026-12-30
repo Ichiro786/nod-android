@@ -3,8 +3,6 @@ package io.github.ichiro786.nodandroid.data
 import android.content.Context
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.OpenableColumns
 import java.io.File
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -34,6 +32,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -44,12 +43,17 @@ private val Context.pairingStore by preferencesDataStore("pairing")
 internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
+private val chatKey = stringPreferencesKey("chatCache")
+private val unsentKey = stringPreferencesKey("unsent")
+private val drawerKey = stringPreferencesKey("drawer")
+private val healthKey = stringPreferencesKey("modelHealth")
 private val encrypted = stringPreferencesKey("sealed")
 private val setupKey = stringPreferencesKey("phoneSetup")
 private const val alias = "nod.pairing"
 
 internal class PairingStore(private val context: Context) {
     private val store = context.pairingStore
+    val connectivity get() = context.getSystemService(android.net.ConnectivityManager::class.java)
 
     private fun key(): SecretKey {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -73,7 +77,9 @@ internal class PairingStore(private val context: Context) {
     }
 
     suspend fun save(pair: Pairing?, newPairing: Boolean) = withContext(Dispatchers.IO) {
-        PhoneAlerts(context).clear()
+        val delivery = PhoneAlerts(context)
+        val app = context.applicationContext as? NodApplication
+        if (app != null && delivery.remoteDevice != null) delivery.stopDelivery(app.repository) else delivery.clear()
         if (pair == null) {
             store.edit { it.clear() }
         } else {
@@ -83,6 +89,10 @@ internal class PairingStore(private val context: Context) {
             val ciphertext = cipher.iv + cipher.doFinal((pair.origin + "\n" + pair.token).encodeToByteArray())
             store.edit {
                 it.remove(summaryKey)
+                it.remove(chatKey)
+                it.remove(unsentKey)
+                it.remove(drawerKey)
+                it.remove(healthKey)
                 it.remove(signInKey)
                 it.remove(appSignInKey)
                 it[encrypted] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
@@ -111,6 +121,26 @@ internal class PairingStore(private val context: Context) {
         val bytes = cipher.iv + cipher.doFinal(wire.encodeToString(WorkSummary.serializer(), summary).encodeToByteArray())
         store.edit { if (it[encrypted] == pairing) it[summaryKey] = Base64.encodeToString(bytes, Base64.NO_WRAP) }
     }
+
+    // Same envelope as every other saved value: Keystore AES-GCM, bound to this pairing.
+    suspend fun chat(): ChatCache? = signIn(chatKey)?.let { wire.decodeFromString<ChatCache>(it) }
+
+    suspend fun saveChat(chat: ChatCache) = saveSignIn(wire.encodeToString(ChatCache.serializer(), chat), chatKey)
+
+    suspend fun unsent(): List<Unsent> = signIn(unsentKey)?.let { wire.decodeFromString<List<Unsent>>(it) }.orEmpty()
+
+    suspend fun saveUnsent(messages: List<Unsent>) =
+        saveSignIn(wire.encodeToString(kotlinx.serialization.builtins.ListSerializer(Unsent.serializer()), messages), unsentKey)
+
+    suspend fun drawer(): DrawerMemory? = signIn(drawerKey)?.let { wire.decodeFromString<DrawerMemory>(it) }
+
+    suspend fun saveDrawer(memory: DrawerMemory) = saveSignIn(wire.encodeToString(DrawerMemory.serializer(), memory), drawerKey)
+
+    val resolver: ContentResolver get() = context.contentResolver
+
+    suspend fun health(): ModelHealth? = signIn(healthKey)?.let { wire.decodeFromString<ModelHealth>(it) }
+
+    suspend fun saveHealth(health: ModelHealth) = saveSignIn(wire.encodeToString(ModelHealth.serializer(), health), healthKey)
 
     suspend fun saveSignIn(value: String?, field: Preferences.Key<String> = signInKey) = withContext(Dispatchers.IO) {
         val pairing = store.data.first()[encrypted] ?: return@withContext
@@ -213,6 +243,26 @@ internal fun Throwable.serverMessage(): String? {
     return if (message.startsWith(label, ignoreCase = true)) message else "$label: $message"
 }
 
+/**
+ * What stands between the owner and a connection, in the host's own words where it gave any: it writes its 4xx
+ * messages for people ("This sign-in changed. Use the newest window or try again."). Null when nothing specific is known.
+ */
+internal fun connectBlocker(e: Exception): String? {
+    val failure = e as? HttpFailure
+    return serverMessageFor(failure) ?: when (failure?.code) {
+        null -> if (e is IOException) "Can’t reach your computer. Nothing was connected." else null
+        404, 405 -> "The Nod on your computer can’t do this yet. Update Nod there, then try again."
+        429 -> "Too many tries in a row. Wait a minute, then try again."
+        501, 503 -> "This isn’t set up on your computer yet. Open Nod there, then Settings, Apps, to finish it."
+        in 502..504 -> "Can’t reach your computer. Nothing was connected."
+        in 500..599 -> "Nod couldn’t finish this on your computer. Its log there has the reason."
+        else -> null
+    }
+}
+
+/** 5xx texts are the host's generic apology, so only 4xx ones are worth repeating. */
+private fun serverMessageFor(failure: HttpFailure?) = failure?.takeIf { it.code in 400..499 }?.serverMessage()
+
 /** Secret-looking string values in a request body (keys, tokens, passwords) to scrub from error text. */
 internal fun secretValues(body: JsonObject?): List<String> = body?.entries.orEmpty().mapNotNull { (name, value) ->
     val lower = name.lowercase()
@@ -229,7 +279,10 @@ internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     else -> "Can’t reach your computer. Check the address and connection."
 }
 
-internal class NodApi(val pair: Pairing) {
+private const val UploadLimit = 90L * 1024 * 1024
+
+/** [transport] answers requests in place of the network. Only tests pass one. */
+internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
     internal fun handoffCall(path: String) = client.newCall(Request.Builder().url(pair.origin + "/api/browser-handoff/stream?" + path).build())
 
     private val client = OkHttpClient.Builder()
@@ -242,10 +295,24 @@ internal class NodApi(val pair: Pairing) {
                 .removeHeader("Origin")
                 .header("Authorization", "Bearer ${pair.token}").build()
             chain.proceed(request)
-        }.build()
+        }.apply { transport?.let(::addInterceptor) }.build()
 
-    // app.ts sends keepalives every 15 seconds. Reconnect if a half-open socket goes silent.
-    private val events = EventSources.createFactory(client)
+    // Only idempotent sync reads may recover a stale pooled connection. Never replay a send.
+    private val sync = client.newBuilder()
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        // Large snapshots can take minutes. Bound idle reads, not the whole transfer.
+        .readTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    // SSE comments every 15s count as socket reads, not EventSourceListener callbacks.
+    // Give two beats plus slack. HTTP/2 pings catch a dead route even on multiplexed links.
+    private val events = EventSources.createFactory(client.newBuilder()
+        .connectionPool(okhttp3.ConnectionPool())
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(36, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
+        .build())
 
     private fun artifactRequest(id: String): Request.Builder {
         require(wireUuid.matches(id))
@@ -275,6 +342,52 @@ internal class NodApi(val pair: Pairing) {
             source.readByteArray()
         }
 
+    /** What the browser shows right now, or null when there is nothing to show or the host is keeping it private. */
+    suspend fun browserScreen(): android.graphics.Bitmap? = (browserLook() as? BrowserLook.Page)?.image
+
+    /** src/server/app.ts readBrowserScreen: a picture with its state in headers, or the reason there is none. */
+    suspend fun browserLook(): BrowserLook = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(pair.origin + "/api/browser/screen").build()
+        client.newCall(request).execute().use { response ->
+            val source = response.body?.source() ?: throw IOException()
+            when (response.code) {
+                404 -> return@use BrowserLook.Empty
+                423 -> return@use BrowserLook.Private
+                409 -> {
+                    source.request(16_384)
+                    return@use BrowserLook.Unavailable(httpFailure(409, source.buffer.snapshot().utf8(), listOf(pair.token)).message)
+                }
+            }
+            if (!response.isSuccessful) throw HttpFailure(response.code)
+            if (response.header("X-Screen-Privacy")?.equals("private", ignoreCase = true) == true) {
+                return@use BrowserLook.Private
+            }
+            if (response.body?.contentType()?.subtype == "json") {
+                source.request(16_384)
+                val obj = runCatching { wire.parseToJsonElement(source.buffer.snapshot().utf8()) as? JsonObject }.getOrNull()
+                return@use if (obj?.text("privacy") == "private") BrowserLook.Private
+                else BrowserLook.Unavailable(null)
+            }
+            val limit = 8L * 1024 * 1024
+            if (source.request(limit + 1)) throw HttpFailure(413)
+            val bytes = source.readByteArray()
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+            if (size.outWidth <= 0 || size.outHeight <= 0 || size.outWidth.toLong() * size.outHeight > 8_388_608) return@use BrowserLook.Unavailable(null)
+            val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use BrowserLook.Unavailable(null)
+            val live = (response.header("X-Screen-State") ?: "live") == "live"
+            val capturedAt = response.header("X-Screen-Captured-At")
+            val origin = strictOrigin(response.header("X-Screen-Origin"))
+            val revision = response.header("X-Screen-Revision")?.toLongOrNull()?.takeIf { it >= 0L }
+            val cursor = parseCursorHeaders(
+                response.header("X-Screen-Cursor-X"),
+                response.header("X-Screen-Cursor-Y"),
+                response.header("X-Screen-Cursor-Visible"),
+            )
+            BrowserLook.Page(image, live, capturedAt, origin, revision, cursor)
+        }
+    }
+
     suspend fun saveArtifact(id: String, open: () -> OutputStream?) = withContext(Dispatchers.IO) {
         client.newCall(artifactRequest(id).build()).execute().use { response ->
             if (!response.isSuccessful) throw HttpFailure(response.code)
@@ -292,23 +405,47 @@ internal class NodApi(val pair: Pairing) {
     }
 
     fun events(listener: EventSourceListener) = events.newEventSource(
-        Request.Builder().url(pair.origin + "/api/events").build(), listener,
+        Request.Builder().url(pair.origin + "/api/events")
+            .header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").build(), listener,
     )
+
+    internal data class ApiResponse(val code: Int, val body: String)
 
     suspend fun request(
         path: String,
         body: JsonObject? = null,
         method: String = if (body == null) "GET" else "POST",
-    ): String = withContext(Dispatchers.IO) {
+    ): String = requestResponse(path, body, method).body
+
+    internal suspend fun requestResponse(
+        path: String,
+        body: JsonObject? = null,
+        method: String = if (body == null) "GET" else "POST",
+        allowStatuses: Set<Int> = emptySet(),
+    ): ApiResponse = withContext(Dispatchers.IO) {
         val requestBody = body?.toString()?.toRequestBody("application/json".toMediaType())
             ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null
         val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
-        client.newCall(request.build()).execute().use { response ->
+        val transport = when {
+            path == "speech/prepare" -> client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+            method == "GET" && (path == "state" || path == "tasks" || path == "schedules" ||
+                path.startsWith("schedule-runs?") || path.startsWith("bots/") && path.endsWith("/messages")) -> sync
+            else -> client
+        }
+        transport.newCall(request.build()).execute().use { response ->
             val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
+            if (response.code in allowStatuses) {
+                val raw = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
+                val secrets = listOf(pair.token) + secretValues(body)
+                val allowedBody = raw?.let { text ->
+                    secrets.filter { it.length >= 4 }.fold(text) { acc, secret -> acc.replace(secret, "[redacted]") }
+                } ?: "{}"
+                return@use ApiResponse(response.code, allowedBody)
+            }
             // Any 2xx is success: 201 Created and 204 No Content included.
             if (!response.isSuccessful) {
                 // Peek (bounded) so the special cases below can still read the body.
-                val privateWrite = path == "vault" || path == "vault/import" || path == "browser-handoff"
+                val privateWrite = path == "vault" || path.startsWith("vault/") || path == "browser-handoff"
                 val errorBody = if (!privateWrite && json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
                 if (path == "models/keys" && response.code == 400 && json != null &&
                     body?.get("provider") == JsonPrimitive("anthropic")
@@ -324,8 +461,9 @@ internal class NodApi(val pair: Pairing) {
                 }
                 throw httpFailure(response.code, errorBody, listOf(pair.token) + secretValues(body))
             }
-            json?.string()?.replace(pair.token, "[redacted]")
+            val okBody = json?.string()?.replace(pair.token, "[redacted]")
                 ?: if (response.code == 204 || response.body?.contentLength() == 0L) "{}" else throw IOException()
+            ApiResponse(response.code, okBody)
         }
     }
 
@@ -344,26 +482,30 @@ internal class NodApi(val pair: Pairing) {
             }
     }
 
-    suspend fun upload(resolver: ContentResolver, uri: Uri): Attachment = withContext(Dispatchers.IO) {
-        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }?.substringAfterLast('/')?.take(200)?.takeIf { it.isNotBlank() && !it.contains(pair.token) } ?: "attachment"
-        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+    suspend fun upload(resolver: ContentResolver, item: MediaItem, smaller: Boolean = false, progress: (Float) -> Unit = {}): Attachment = withContext(Dispatchers.IO) {
+        require(item.uri.scheme == ContentResolver.SCHEME_CONTENT)
+        val shrunk = if (smaller && item.picture) runCatching { resolver.shrink(item) }.getOrNull() else null
+        val name = item.name.substringAfterLast('/').take(200).takeIf { it.isNotBlank() && !it.contains(pair.token) }
+            ?.let { if (shrunk != null) it.substringBeforeLast('.') + ".jpg" else it } ?: "attachment"
+        val mime = (if (shrunk != null) "image/jpeg" else item.mime).toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+        val length = shrunk?.size?.toLong() ?: item.size
+        if (length > UploadLimit) throw HttpFailure(413)
         val file = object : RequestBody() {
             override fun contentType() = mime
             override fun isOneShot() = true
             override fun writeTo(sink: BufferedSink) {
-                val input = resolver.openInputStream(uri) ?: throw IOException()
+                val input = shrunk?.inputStream() ?: resolver.openInputStream(item.uri) ?: throw java.io.FileNotFoundException()
                 input.use {
-                    val buffer = ByteArray(32768)
-                    var total = 0
+                    val buffer = ByteArray(65536)
+                    var total = 0L
                     while (true) {
                         val count = it.read(buffer)
                         if (count < 0) break
                         total += count
-                        if (total > 90 * 1024 * 1024) throw HttpFailure(413)
+                        if (total > UploadLimit) throw HttpFailure(413)
                         sink.write(buffer, 0, count)
+                        // The last stretch is the host saving the file, so the bar never claims to be finished early.
+                        if (length > 0) progress((total.toFloat() / length).coerceAtMost(1f) * .95f)
                     }
                 }
             }
@@ -376,7 +518,22 @@ internal class NodApi(val pair: Pairing) {
         if (file.length() !in 1L..25L * 1024 * 1024) throw HttpFailure(413)
         wire.decodeFromString<JsonObject>(multipart("messages/audio", MultipartBody.Builder()
             .addFormDataPart("message", message.toString())
-            .addFormDataPart("file", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))))
+            .addFormDataPart("file", "voice.wav", file.asRequestBody("audio/wav".toMediaType()))))
+    }
+
+    suspend fun appIcon(path: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        require(isSafeAppIconPath(path))
+        val request = Request.Builder().url(pair.origin + "/api/" + path).build()
+        client.newCall(request).execute().use { response ->
+            if (response.code >= 500 || response.code == 408) throw IOException("Icon temporarily unavailable")
+            if (response.code != 200) return@use null
+            val body = response.body ?: return@use null
+            val mime = body.contentType()?.takeIf { it.type == "image" && it.subtype != "svg+xml" } ?: return@use null
+            val limit = 256L * 1024
+            val source = body.source()
+            if (source.request(limit + 1)) return@use null
+            rasterLogo(source.readByteArray(), mime.subtype)
+        }
     }
 
     suspend fun picture(id: String) = withContext(Dispatchers.IO) {

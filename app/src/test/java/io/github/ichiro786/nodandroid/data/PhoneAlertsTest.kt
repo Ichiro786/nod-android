@@ -29,6 +29,7 @@ class PhoneAlertsTest {
         assertEquals("question:q", item.key)
         assertEquals("b", item.bot)
         assertTrue(alerts(emptyList(), listOf(question.copy(interaction = Interaction("i", "closed"))), false).isEmpty())
+        assertTrue(alerts(emptyList(), listOf(question.copy(interaction = Interaction("i", "open", validUntil = "2020-01-01T00:00:00Z"))), false).isEmpty())
     }
 
     @Test fun pendingListAndVisibilityOverrideStaleQuestionFlags() {

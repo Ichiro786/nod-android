@@ -94,6 +94,8 @@ internal class PhoneAlerts(private val context: Context) {
     val allowed get() = manager.areNotificationsEnabled()
     val generation get() = prefs.getString("generation", null)
 
+    fun disableRemote() = PushConfig.enable(context, false)
+
     fun clear() {
         jobs.cancel(734)
         prefs.edit().clear().apply()
@@ -114,7 +116,6 @@ internal class PhoneAlerts(private val context: Context) {
         if (jobs.schedule(job) != JobScheduler.RESULT_SUCCESS) return false
         prefs.edit().putBoolean("enabled", true).putString("generation", generation ?: UUID.randomUUID().toString())
             .putLong("since", prefs.getLong("since", System.currentTimeMillis())).apply()
-        PushConfig.enable(context, true)
         return true
     }
 
@@ -137,6 +138,11 @@ internal class PhoneAlerts(private val context: Context) {
         val client = NodApi(PairingStore(context).load()?.first ?: return)
         val settings = client.get<PhonePreferences>("preferences")
         val state = client.get<Snapshot>("state")
+        if (generation == session && remoteDevice != null && prefs.getBoolean("refreshToken", false) &&
+            state.configuration.offers(Extension.Push) && PushConfig.available(context)) {
+            val home = Home(Connection.Connected, origin = client.pair.origin, thread = state.threadId, context = state.conversation(null))
+            runCatching { register(HostExtensions(client) { home }) }
+        }
         val tasks = client.get<List<Task>>("tasks")
         val cards = state.pendingCards(null, state.messages).toMutableList()
         for (bot in state.bots.distinctBy { it.id }) {
@@ -175,7 +181,7 @@ internal class PhoneAlerts(private val context: Context) {
         val tap = PendingIntent.getActivity(context, item.key.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun builder() = Notification.Builder(context, item.channel)
-            .setSmallIcon(R.drawable.nod_logo).setContentTitle("Nod")
+            .setSmallIcon(R.drawable.nod_status).setContentTitle("Nod")
         val text = when (item.channel) {
             NEEDS -> "Nod needs your attention"
             DONE -> "A task finished"

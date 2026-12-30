@@ -2,6 +2,7 @@
 
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.filled.Check
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
@@ -156,12 +157,7 @@ internal fun ModelForm(
 
 @Composable
 internal fun ModelSearch(value: String, label: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth(),
-        placeholder = { Text(label) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        shape = CircleShape, singleLine = true, colors = modelFieldColors(),
-    )
+    TrustSearch(value, onChange, label)
 }
 
 @Composable
@@ -234,6 +230,7 @@ internal fun ModelRow(
     enabled: Boolean = true,
     connected: Boolean = false,
     provider: String? = null,
+    current: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -245,22 +242,22 @@ internal fun ModelRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                Modifier.size(40.dp).background(
-                    if (connected) colors.tertiaryContainer else colors.secondaryContainer,
-                    MaterialShapes.Clover4Leaf.toShape(),
+                Modifier.size(44.dp).background(
+                    if (connected) colors.tertiaryContainer else colors.surfaceContainerHighest, MaterialTheme.shapes.small,
                 ),
                 contentAlignment = Alignment.Center,
             ) {
                 val logo = provider?.let(::providerLogo)
-                val tint = if (connected) colors.onTertiaryContainer else colors.onSecondaryContainer
-                if (logo != null) Icon(androidx.compose.ui.res.painterResource(logo), null, Modifier.size(24.dp), tint)
+                val tint = if (connected) colors.onTertiaryContainer else colors.onSurface
+                if (logo != null) Icon(androidx.compose.ui.res.painterResource(logo), null, Modifier.size(28.dp), tint)
                 else Icon(icon, null, Modifier.size(20.dp), tint)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 if (detail.isNotBlank()) ModelHint(detail)
             }
-            if (onClick != null) Icon(Icons.Default.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+            if (current) Icon(Icons.Default.Check, "Current choice", tint = colors.primary)
+            else if (onClick != null) Icon(Icons.Default.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
         }
     }
     if (onClick == null) Surface(shape = shape, color = colors.surfaceContainer, content = content)

@@ -1,0 +1,4 @@
+<resources>
+    <color name="nod_icon">@color/nod_launch_dark</color>
+    <item name="nod_mark" type="drawable">@drawable/nod_mark_dark</item>
+</resources>

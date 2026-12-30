@@ -1,4 +1,7 @@
-# Host cards at v0.11.2
+# Host cards at v0.11.2, checked against v0.11.4
+
+Between the two tags `src/shared/presentation.ts` gains one optional field, `acted: true` on `schedule-run`. Android then
+adds a warning to check outside Nod before running the schedule again. The line numbers below are for v0.11.2.
 
 Reference commit `7b3dfd32981f823ae57a878031615524ed57421e`. The examples in
 `app/src/test/resources/presentations-v0.11.2.json` are synthetic, one for
@@ -57,10 +60,8 @@ and file attachments have their own contracts outside this union.
   from the stored assistant presentation and deduplicates by message.
   Sending a handoff is explicit. The pass body is never posted as a new chat.
 
-## Limits
+## Android 0.16.0 safety boundary
 
-Android uses the system maps app for coordinates. It does not assemble host
-map tiles or draw comparison bars. Service connections open the Apps page.
-Bug diagnostics remain on the host. The interaction UI uses the server’s
-status and pending state, with expiry enforced by the host at selection time.
-Live responses, rendering, TalkBack and gestures still need a paired device.
+`AnswerSafetyTest`, `ArtifactTest` and `FeedbackDraftTest` use synthetic payloads. The native page allowlist covers Tasks, Apps (including channels), usage, artifacts, Vault, prepared work by UUID, settings sections and chat. Other targets must pass the relevant HTTPS or preview checks. Coordinates open the system map app. A bug-report card opens a draft, not a send action. Review diagnostics and consent before sending.
+
+Expiry is checked locally and by the host. Only unique, current options can be submitted. Missing/malformed fields, truncated or withheld bodies, payment/credential requests and unknown integrations do not become one-tap approval actions. The server projection omits raw action arguments. Android requires complete reviewable Gmail/Outlook recipients or a Slack channel and a bounded body. Other actions stay on the computer, even if their title sounds familiar. Login and payment have separate secure review paths, not chat replies. Payment submission confirms entry of a code, not completion of a purchase.

@@ -1,0 +1,5 @@
+<resources>
+    <color name="nod_system_amoled">@android:color/black</color>
+    <color name="nod_dynamic">@android:color/system_neutral1_900</color>
+    <color name="nod_dynamic_amoled">@android:color/black</color>
+</resources>

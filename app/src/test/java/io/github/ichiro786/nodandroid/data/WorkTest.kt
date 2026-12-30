@@ -6,6 +6,15 @@ import org.junit.Test
 import java.time.Instant
 
 class WorkTest {
+    @Test fun recurringSchedulesSendOnlyValidDistinctAccountIds() {
+        val id = "00000000-0000-4000-8000-000000000001"
+        fun body(vararg ids: String) = scheduleBody("Inbox", "Summarize", null,
+            ScheduleTiming(Frequency.Weekdays, "09:00", "UTC"), Instant.EPOCH, watchIds = ids.toList())
+        assertEquals(JsonArray(listOf(JsonPrimitive(id))), body(id)?.get("watch"))
+        assertNull(body(id, id))
+        assertNull(body("invalid"))
+        assertNull(body()?.get("watch"))
+    }
     @Test fun weekdaysPreviewSkipsWeekendInScheduleTimeZone() {
         val timing = ScheduleTiming(Frequency.Weekdays, "09:00", "America/New_York")
         val now = Instant.parse("2026-12-18T15:00:00Z")
@@ -56,6 +65,25 @@ class WorkTest {
         val payload = scheduleBody("Check again", schedule.prompt, schedule, schedule.timing(), now)!!
         assertFalse("runAt" in payload)
         assertNull(scheduleBody("Check", schedule.prompt, schedule.copy(revision = null), schedule.timing(), now))
+    }
+
+    @Test fun clearingWatchSendsNullOnlyForRecurringWatchedSchedules() {
+        val now = Instant.parse("2026-12-15T00:00:00Z")
+        val watched = Schedule("id", "Inbox digest", true, prompt = "Summarize mail",
+            cron = "0 9 * * *", timeZone = "UTC", revision = 4, watch = listOf("conn-1"))
+        val timing = watched.timing()
+
+        assertNull(scheduleBody(watched.title, watched.prompt, watched, timing, now, clearWatch = false))
+        val cleared = scheduleBody(watched.title, watched.prompt, watched, timing, now, clearWatch = true)!!
+        assertEquals(setOf("watch", "expectedRevision"), cleared.keys)
+        assertEquals(JsonNull, cleared["watch"])
+        assertEquals(JsonPrimitive(4), cleared["expectedRevision"])
+
+        val onceTiming = ScheduleTiming(Frequency.Once, "10:00", "UTC", date = "2026-12-20")
+        val switchedToOnce = scheduleBody(watched.title, watched.prompt, watched, onceTiming, now, clearWatch = true)!!
+        assertFalse("watch" in switchedToOnce)
+
+        assertNull(scheduleBody(watched.title, watched.prompt, watched.copy(watch = null), timing, now, clearWatch = true))
     }
 
 }

@@ -32,12 +32,12 @@ class ChatSurfacesTest {
         assertEquals("Open this on your computer", unsupportedNotice.title)
     }
 
-    @Test fun failedTurnNoticeKeepsTheServerErrorVerbatim() {
+    @Test fun aFailedTurnIsPlainAndKeepsTheServersWordsInDetails() {
         val error = "Model request failed: invalid API key"
-        assertEquals(error, failedTurnNotice(error).reason)
-        assertEquals("Nod couldn’t finish this request", failedTurnNotice(error).title)
-        assertNull(failedTurnNotice(" ").reason)
-        assertNull(failedTurnNotice(null).reason)
+        val failure = io.github.ichiro786.nodandroid.data.parseFailure(error)
+        assertEquals(error, failure.details)
+        assertEquals(io.github.ichiro786.nodandroid.data.FailureKind.SignIn, failure.kind)
+        assertFalse("key" in failure.title)
     }
 
     @Test fun messageTimeShowsTheTimeTodayAndTheDayOtherwise() {
@@ -47,6 +47,13 @@ class ChatSurfacesTest {
         assertEquals("Yesterday, 18:05", time("2026-12-15T18:05:00Z"))
         val older = time("2026-12-03T07:30:00Z")!!
         assertTrue(older, older.endsWith(", 07:30") && "2026" in older && "Dec" in older)
+    }
+
+    @Test fun agentInfoJoinsOnlyWhatIsKnown() {
+        assertEquals("09:41 · GPT-6 · 3 steps", agentInfo("09:41", "GPT-6", 3))
+        assertEquals("09:41 · 1 step", agentInfo("09:41", null, 1))
+        assertEquals("GPT-6", agentInfo(null, "GPT-6", 0))
+        assertEquals("", agentInfo(null, " ", null))
     }
 
     @Test fun aMessageWithoutAServerTimeHasNoTime() {

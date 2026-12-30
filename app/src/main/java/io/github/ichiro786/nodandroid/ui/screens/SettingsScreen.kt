@@ -1,7 +1,13 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import io.github.ichiro786.nodandroid.ui.components.rememberLocalProfile
+import io.github.ichiro786.nodandroid.ui.components.NodIcons
+import io.github.ichiro786.nodandroid.ui.components.NodAvatar
+import io.github.ichiro786.nodandroid.ui.components.description
+import io.github.ichiro786.nodandroid.data.NodState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.os.Build
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,8 +52,6 @@ import io.github.ichiro786.nodandroid.data.TrustRepository
 import io.github.ichiro786.nodandroid.data.WorkRepository
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.data.settings.ThemeMode
-import io.github.ichiro786.nodandroid.ui.components.pairedLine
-import io.github.ichiro786.nodandroid.ui.components.serverInitial
 import io.github.ichiro786.nodandroid.ui.components.serverName
 import io.github.ichiro786.nodandroid.ui.theme.NodSheetShape
 
@@ -65,6 +69,7 @@ internal fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onShowMessageInfoChange: (Boolean) -> Unit = {},
     modelSummary: String?,
     onOpenModels: () -> Unit,
     onOpenApps: () -> Unit,
@@ -75,6 +80,7 @@ internal fun SettingsScreen(
     onOpenSkills: () -> Unit,
     onFeedback: () -> Unit,
     onOpenArtifacts: () -> Unit,
+    onReconnect: () -> Unit,
     section: SettingsSection? = null,
 ) {
     val list = rememberLazyListState()
@@ -86,24 +92,44 @@ internal fun SettingsScreen(
             list.scrollToItem(section.item)
         }
     }
-    var editing by remember(home.origin) { mutableStateOf(false) }
-    if (editing) AddressDialog(home, repository) { editing = false }
     var choosingTheme by remember { mutableStateOf(false) }
     val api = repository.remote
+    var diagnostics by remember(api) { mutableStateOf(false) }
+    if (api != null && diagnostics) HostDiagnosticsSheet(api, home.traceRevision) { diagnostics = false }
+    var tools by remember(api) { mutableStateOf(false) }
+    var campaigns by remember(api) { mutableStateOf(false) }
+    if (api != null && tools) HostTools(home, repository, api) { tools = false }
+    if (api != null && campaigns) CampaignSheet(api) { campaigns = false }
+    var conversation by remember(api) { mutableStateOf(false) }
+    if (conversation) ConversationSheet(home, repository) { conversation = false }
     var computer by remember(api) { mutableStateOf(false) }
-    if (computer && api != null) ComputerSheet(api) { computer = false }
+    if (computer && api != null) key(home.chromeRevision) { ComputerSheet(api) { computer = false } }
+    var localFiles by remember(api) { mutableStateOf(false) }
+    if (localFiles && api != null) LocalFilesSheet(remember(api) { io.github.ichiro786.nodandroid.data.LocalFilesRepository(api) }, home.online) { localFiles = false }
+    var preview by rememberSaveable { mutableStateOf(false) }
+    if (preview) AvatarPreview { preview = false }
     var quietHours by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     // Live summaries. Each row falls back to a plain description while loading, offline or on error.
-    val phone = workRead(companion, home.online) { companion.preferences() }
-    val speech = workRead(companion, home.online) { companion.speech() }
-    val memory = workRead(trust, home.online) { trust.memory() }
-    val vault = workRead(trust, home.online) { trust.vault() }
-    val rules = workRead(trust, home.online) { trust.preferences() }
-    val spend = workRead(work, home.online) { work.trust() }
-    val apps = workRead(library, home.online) { library.apps() }
+    val phone = workRead(companion, home.online, keep = "phonePreferences") { companion.preferences() }
+    val speech = workRead(companion, home.online, keep = "speech") { companion.speech() }
+    val memory = workRead(trust, home.online, keep = "memory") { trust.memory() }
+    val vault = workRead(trust, home.online, keep = "vault") { trust.vault() }
+    val rules = workRead(trust, home.online, keep = "rules") { trust.preferences() }
+    val spend = workRead(work, home.online, keep = "trust") { work.trust() }
+    val apps = workRead(library, home.online, keep = "apps") { library.apps() }
+    val config = workRead(companion, home.online, keep = "configuration") { companion.configuration() }
+    val account = workRead(companion, home.online, keep = "account") { companion.account() }
+    val owner = account.value?.user?.name?.trim()?.takeIf { it.isNotEmpty() }
+
+    val profile = rememberLocalProfile(home.origin)
+    val edits = rememberProfileEdits(home.origin)
+    var showProfile by rememberSaveable(home.origin) { mutableStateOf(false) }
+    var renameMachine by rememberSaveable(home.origin) { mutableStateOf(false) }
+    if (showProfile) ProfileSheet(home, profile, owner, edits) { showProfile = false }
+    if (renameMachine) ProfileNameDialog(home.origin, profile, machine = true, edits = edits) { renameMachine = false }
 
     LazyColumn(
         state = list,
@@ -115,41 +141,26 @@ internal fun SettingsScreen(
         SettingsBlock.entries.forEach { block ->
             item(key = block.name) {
                 when (block) {
-                    SettingsBlock.Header -> Row(
-                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.size(62.dp).background(colors.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(serverInitial(home.origin), style = MaterialTheme.typography.headlineSmall,
-                                color = colors.onSecondaryContainer)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Nod", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                            Text(pairedLine(home.origin, home.connection),
-                                color = if (home.online) colors.tertiary else colors.onSurfaceVariant)
-                        }
-                    }
+                    SettingsBlock.Header -> ProfileHeader(home, profile, owner) { showProfile = true }
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
-                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", Icons.Outlined.Star, onOpenModels)
+                        SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", NodIcons.Spark, onOpenModels)
                         SettingsDivider()
-                        SettingsRow("Apps and channels", apps.value?.let(::appsSummary) ?: "Accounts, Telegram and WhatsApp",
-                            Icons.Outlined.Share, onOpenApps)
+                        SettingsRow("Apps and channels", apps.value?.let(::appsSummary)
+                            ?: if (config.value?.integrationsReady == false) "App connections aren’t configured on this server"
+                            else "Accounts, Telegram and WhatsApp",
+                            NodIcons.Apps, onOpenApps)
                         SettingsDivider()
-                        SettingsRow("Artifacts", "Browse files Nod created", Icons.Outlined.Info, onOpenArtifacts)
+                        SettingsRow("Artifacts", "Browse files Nod created", NodIcons.Document, onOpenArtifacts)
                         SettingsDivider()
                         SettingsRow("Spending", spend.value?.let(::spendSummary) ?: "Model spending and limits",
-                            Icons.Outlined.ShoppingCart, onOpenSpending)
+                            NodIcons.Wallet, onOpenSpending)
                     }
                     SettingsBlock.Trust -> SettingsGroup("Trust") {
                         SettingsRow("Approval rules", rules.value?.let { rulesSummary(it.rules) } ?: "When Nod asks before acting",
                             Icons.Outlined.CheckCircle) { onOpenTrust(TrustSegment.Rules) }
                         SettingsDivider()
                         SettingsRow("Memory", memory.value?.let(::memorySummary) ?: "What Nod remembers about you",
-                            Icons.Outlined.Create) { onOpenTrust(TrustSegment.Memory) }
+                            NodIcons.Memory) { onOpenTrust(TrustSegment.Memory) }
                         SettingsDivider()
                         SettingsRow("Vault", vault.value?.let(::vaultSummary) ?: "Saved logins and cards",
                             Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
@@ -158,8 +169,8 @@ internal fun SettingsScreen(
                         SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
                             Icons.Outlined.Notifications, onOpenNotifications)
                         SettingsDivider()
-                        SettingsRow("Quiet hours", phone.value?.let(::quietSummary) ?: "Delay proactive check-ins",
-                            Icons.Outlined.DateRange, { quietHours = true }.takeIf { phone.value != null && home.online })
+                        SettingsRow("Quiet hours", (phone.value?.let(::quietSummary) ?: "Delay proactive check-ins").orOffline(home.online),
+                            NodIcons.Clock, { quietHours = true }.takeIf { phone.value != null && home.online })
                         SettingsDivider()
                         SwitchRow(
                             "Dynamic color",
@@ -167,7 +178,15 @@ internal fun SettingsScreen(
                             dynamicAvailable && appearance.dynamicColor, onDynamicColorChange, dynamicAvailable, Icons.Outlined.Face,
                         )
                         SettingsDivider()
-                        SettingsRow("Theme", appearance.themeMode.name, Icons.Outlined.Refresh) { choosingTheme = true }
+                        SettingsRow("Theme", appearance.themeMode.name, NodIcons.Moon) { choosingTheme = true }
+                        SettingsDivider()
+                        SettingsRow("Nod in motion", "Preview the nine avatar states", NodIcons.Spark) { preview = true }
+                        SettingsDivider()
+                        SwitchRow(
+                            "Message details",
+                            "Show time, model and steps under every reply",
+                            appearance.showMessageInfo, onShowMessageInfoChange, icon = Icons.Outlined.Info,
+                        )
                         SettingsDivider()
                         SwitchRow("AMOLED", "True black in dark mode", appearance.amoled, onAmoledChange, icon = Icons.Outlined.Phone)
                     }
@@ -178,7 +197,7 @@ internal fun SettingsScreen(
                     SettingsBlock.General -> GeneralPreferences(companion, home.online, phone)
                     SettingsBlock.Voice -> SettingsGroup(null) {
                         SettingsRow("Voice & audio", speech.value?.let(::voiceSummary) ?: "Voice messages and spoken replies",
-                            Icons.Outlined.PlayArrow, onOpenVoice)
+                            NodIcons.Speak, onOpenVoice)
                     }
                     SettingsBlock.Skills -> SettingsGroup(null) {
                         SettingsRow("Skills", memory.value?.let(::skillsSummary) ?: "Learned and added skills",
@@ -187,18 +206,41 @@ internal fun SettingsScreen(
                     SettingsBlock.ComputerUse -> SettingsGroup(null) {
                         SettingsRow("Computer use", "Apps, permissions, keep-out list and Chrome",
                             Icons.Outlined.AccountBox, { computer = true }.takeIf { api != null })
+                        SettingsRow("Files on your computer", "Access to local files and folders kept out",
+                            NodIcons.Document, { localFiles = true }.takeIf { api != null })
                     }
-                    SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online)
+                    SettingsBlock.Privacy -> PrivacyPreferences(companion, home.online, account)
                     SettingsBlock.Server -> SettingsGroup("Server") {
+                        SettingsRow("Machine name", profile.machine, Icons.Outlined.Create) { renameMachine = true }
+                        SettingsDivider()
+                        SettingsRow("Conversation", "Stop work, restart context or reset", NodIcons.Document, { conversation = true })
+                        SettingsDivider()
+                        SettingsRow("Host controls", "Check available features and permissions", Icons.Outlined.Lock, { tools = true })
+                        SettingsDivider()
+                        config.value?.let { cfg ->
+                            val modelStatus = when {
+                                cfg.modelChecking -> "Checking model"
+                                cfg.modelReconnect -> "Model reconnect required"
+                                cfg.llmReady -> "${cfg.model} ready"
+                                else -> "No model configured"
+                            }
+                            val appsStatus = if (cfg.integrationsReady) "Apps ready" else "Apps not configured"
+                            SettingsRow("Server status", "$modelStatus · $appsStatus", Icons.Outlined.Info)
+                            SettingsDivider()
+                        }
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()
-                            editing = true
+                            onReconnect()
                         }.takeIf { !home.pairing })
                         SettingsDivider()
                         SettingsRowLayout("Disconnect", "Forget this server on this phone", Icons.AutoMirrored.Outlined.ExitToApp,
                             { disconnecting = true }.takeIf { !home.pairing }, danger = true)
                     }
                     SettingsBlock.Feedback -> SettingsGroup(null) {
+                        SettingsRow("Host diagnostics", "Health, configuration and turn traces", Icons.Outlined.Build, { diagnostics = true })
+                        SettingsDivider()
+                        SettingsRow("Welcome and surveys", "Optional profile, suggestions and updates", Icons.Outlined.Info, { campaigns = true })
+                        SettingsDivider()
                         SettingsRow("Feedback", "Report a problem or suggest an idea", Icons.Outlined.Email, onFeedback)
                     }
                 }
@@ -212,7 +254,7 @@ internal fun SettingsScreen(
     if (disconnecting) {
         TrustConfirm(
             "Disconnect from ${serverName(home.origin) ?: "this server"}?",
-            "This phone forgets the server address and token. You’ll need to pair again to use Nod here.",
+            "This phone forgets the server address and token. You’ll need to pair again. If remote alerts are on, revoke them in Host controls first to confirm removal.",
             "Disconnect", { disconnecting = false },
         ) {
             disconnecting = false
@@ -263,7 +305,10 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     }
 }
 
-/** A row that opens something when [onClick] is set (chevron, ripple), otherwise a visibly static row. */
+/** Says why a row can't be changed right now, instead of only dropping its arrow. */
+internal fun String.orOffline(online: Boolean) = if (online) this else "$this · change it when Nod is connected"
+
+/** A row that opens something when [onClick] is set (chevron, ripple). Without it the row is information, so it reads at full strength. */
 @Composable
 internal fun SettingsRow(title: String, detail: String, icon: ImageVector, onClick: (() -> Unit)? = null) =
     SettingsRowLayout(title, detail, icon, onClick, danger = false)
@@ -282,13 +327,11 @@ private fun SettingsRowLayout(
         ) {
             Icon(icon, null, Modifier.size(22.dp), tint = when {
                 danger -> colors.error
-                static -> colors.outline
                 else -> colors.onSurfaceVariant
             })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = when {
                     danger -> colors.error
-                    static -> colors.onSurfaceVariant
                     else -> colors.onSurface
                 })
                 if (detail.isNotBlank()) {
@@ -329,35 +372,34 @@ internal fun SwitchRow(
 }
 
 @Composable
-internal fun AddressDialog(home: Home, repository: NodRepository, dismiss: () -> Unit) {
-    var address by remember { mutableStateOf(home.origin.orEmpty()) }
-    var token by remember { mutableStateOf("") }
-    AlertDialog(
-        properties = androidx.compose.ui.window.DialogProperties(
-            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
-        ),
-        onDismissRequest = { if (!home.pairing) dismiss() },
-        title = { Text("Change address") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ServerAddress(address, !home.pairing, home.pairErrors.address) {
-                    address = it
-                    token = ""
-                    repository.clearPairErrors()
+private fun AvatarPreview(close: () -> Unit) {
+    var selected by rememberSaveable { mutableStateOf(NodState.Thinking) }
+    var play by remember { mutableIntStateOf(0) }
+    WorkSheet("Nod in motion", close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            key(play) { NodAvatar(selected, Modifier.size(128.dp)) }
+            Text("Nod changes with your conversation. Tap a state to replay it.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NodState.entries.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { state ->
+                            val active = state == selected
+                            Surface(selected = active, onClick = { if (active) play++ else selected = state },
+                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                                shape = if (active) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
+                                color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(state.description.replaceFirstChar { it.uppercase() }, Modifier.padding(4.dp),
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
                 }
-                Text("Enter the token for the new server. Your current pairing stays until the check passes.")
-                OutlinedTextField(token, { token = it; repository.clearPairErrors() },
-                    enabled = !home.pairing, singleLine = true, label = { Text("Server token") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                (home.pairErrors.token ?: home.pairErrors.connection)?.let { PairConnectionError(it) }
             }
-        },
-        confirmButton = {
-            TextButton({ repository.pair(address, token) },
-                enabled = !home.pairing && token.isNotBlank() && address.isNotBlank()) {
-                Text(if (home.pairing) "Checking…" else "Check and save")
-            }
-        },
-        dismissButton = { TextButton(dismiss, enabled = !home.pairing) { Text("Cancel") } },
-    )
+            TextButton(close) { Text("Done previewing") }
+        }
+    }
 }

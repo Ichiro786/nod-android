@@ -5,8 +5,12 @@ import kotlinx.serialization.json.*
 internal class CompanionRepository(private val api: NodApi) {
     fun safeInput(value: String) = api.pair.safeInput(value)
     suspend fun preferences() = api.get<PhonePreferences>("preferences")
-    suspend fun updatePreferences(fields: JsonObject) =
-        wire.decodeFromString<PhonePreferences>(api.request("preferences", fields, "PATCH"))
+    suspend fun updatePreferences(fields: JsonObject): PhonePreferences {
+        require(safeInput(fields.toString()))
+        return wire.decodeFromString(api.request("preferences", fields, "PATCH"))
+    }
+
+    suspend fun configuration() = api.get<HostConfiguration>("configuration")
 
     suspend fun privacy() = api.get<PrivacyNotice>("privacy")
     suspend fun completeModelSetup() {
@@ -21,6 +25,11 @@ internal class CompanionRepository(private val api: NodApi) {
     suspend fun updateAccount(field: String, value: JsonPrimitive) =
         wire.decodeFromString<OwnerSession>(api.request("account", buildJsonObject { put(field, value) }, "PATCH"))
 
+    suspend fun patchAccount(patch: JsonObject): OwnerSession {
+        require(safeInput(patch.toString()))
+        return wire.decodeFromString(api.request("account", patch, "PATCH"))
+    }
+
     suspend fun speech(refresh: Boolean = false) = if (refresh) {
         wire.decodeFromString<SpeechSettings>(api.request("speech/voices/refresh", buildJsonObject {}))
     } else api.get<SpeechSettings>("speech")
@@ -28,7 +37,12 @@ internal class CompanionRepository(private val api: NodApi) {
     suspend fun chooseSpeech(field: String, value: String?) =
         wire.decodeFromString<SpeechSettingsPatch>(api.request("preferences", buildJsonObject { put(field, value) }, "PATCH"))
 
-    suspend fun preview(voice: String?) = api.speechPreview(buildJsonObject { put("voice", voice) })
+    suspend fun prepareSpeech(inputOnly: Boolean): SpeechSettings {
+        val result = wire.decodeFromString<SpeechSettings>(api.request("speech/prepare", speechRequest(inputOnly)))
+        check(result.transcription)
+        return speech()
+    }
+    suspend fun preview(voice: String?) = api.speechPreview(speechRequest(voice = voice))
     suspend fun audio(id: String) = api.artifactBytes(id, range = false)
     suspend fun prepared(id: String): PreparedWork {
         require(wireUuid.matches(id))

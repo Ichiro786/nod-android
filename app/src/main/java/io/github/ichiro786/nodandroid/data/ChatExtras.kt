@@ -22,8 +22,8 @@ internal fun Attachment.kind(): AttachmentKind {
     }
 }
 
-/** For the artifact preview and save sheet. Attachments carry no size, so it is unknown (-1). */
-internal fun Attachment.file() = ArtifactFile(id, name, mimeType.orEmpty(), -1L)
+/** For the artifact preview and save sheet. Size is unknown (-1) on older hosts. */
+internal fun Attachment.file() = ArtifactFile(id, name, mimeType.orEmpty(), size ?: -1L)
 
 /** The message a reply quotes. [author] and [excerpt] are null when that message isn't loaded on the phone. */
 internal data class ReplyQuote(val id: String, val author: String?, val excerpt: String?)

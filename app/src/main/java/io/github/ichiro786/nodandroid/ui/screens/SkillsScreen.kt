@@ -22,7 +22,7 @@ private enum class SkillGroup(val title: String) { Learned("Learned"), Added("Ad
 
 @Composable
 internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online: Boolean) {
-    val read = workRead(trust, online) { trust.memory() }
+    val read = workRead(trust, online, keep = "memory") { trust.memory() }
     var group by rememberSaveable { mutableStateOf(SkillGroup.Learned) }
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
@@ -52,7 +52,7 @@ internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online
             when (group) {
                 SkillGroup.Learned -> {
                     val rows = view.skills.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { EmptyPanel("No matching learned skills") }
+                    if (rows.isEmpty()) item { EmptyPanel(if (query.isBlank()) "No learned skills yet" else "No matching learned skills") }
                     itemsIndexed(rows, key = { _, item -> item.name }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), if (skill.stale) "Needs review · ${skill.description}" else skill.description,
                             Icons.Default.Edit, "Edit skill", groupShape(index, rows.size)) { learned = skill }
@@ -60,7 +60,7 @@ internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online
                 }
                 SkillGroup.Added -> {
                     val rows = view.addedSkills.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { EmptyPanel("No matching added skills") }
+                    if (rows.isEmpty()) item { EmptyPanel(if (query.isBlank()) "No added skills yet" else "No matching added skills") }
                     itemsIndexed(rows, key = { _, item -> item.name }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), if (skill.inUse) skill.description else "Needs confirmation · ${skill.description}",
                             Icons.Default.Info, "Review skill", groupShape(index, rows.size)) { added = skill }
@@ -68,7 +68,7 @@ internal fun SkillsScreen(trust: TrustRepository, padding: PaddingValues, online
                 }
                 SkillGroup.Archive -> {
                     val rows = view.skillArchive.filter { skillMatches(it.name, it.description, query) }
-                    if (rows.isEmpty()) item { EmptyPanel("No matching archived skills") }
+                    if (rows.isEmpty()) item { EmptyPanel(if (query.isBlank()) "Nothing let go" else "No matching archived skills") }
                     itemsIndexed(rows, key = { _, item -> "${item.name}/${item.archived}" }) { index, skill ->
                         TrustCard(skill.name.skillTitle(), "Let go · ${local(skill.archived)}", Icons.Default.Info,
                             "Review archived skill", groupShape(index, rows.size)) { archived = skill }

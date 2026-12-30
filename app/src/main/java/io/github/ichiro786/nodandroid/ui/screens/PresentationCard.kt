@@ -50,8 +50,10 @@ internal fun Presentation(card: ChatCard, repository: NodRepository, links: UriH
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val openPlace: (Place) -> Unit = { place ->
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(place.geoUri()))) }
-            .onFailure { runCatching { links.openUri(place.webUrl()) } }
+        if (place.valid) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(place.geoUri()))) }
+                .onFailure { previewableCardUrl(place.webUrl())?.let { safe -> runCatching { links.openUri(safe) } } }
+        }
     }
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,7 +74,28 @@ internal fun Presentation(card: ChatCard, repository: NodRepository, links: UriH
             }
             if (card.links.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                card.links.forEach { link -> FilledTonalButton({ links.openUri(link.url) }) { Text(link.label) } }
+                card.links.forEach { link ->
+                    val appPath = appPagePath(link.url)
+                    if (appPath != null) {
+                        if (phoneAppRoute(appPath)) {
+                            FilledTonalButton({ links.openUri(appPath) }) { Text(link.label) }
+                        } else {
+                            Text("${link.label} · Open in Nod",
+                                Modifier.padding(vertical = 8.dp),
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    } else {
+                        val safe = if (card.type == "facts") actionCardUrl(link.url) else previewableCardUrl(link.url)
+                        if (safe != null) {
+                            val host = hostLabel(safe)
+                            FilledTonalButton(
+                                { links.openUri(safe) },
+                                Modifier.semantics { if (host != null) contentDescription = "${link.label}, opens $host" },
+                            ) { Text(link.label) }
+                        }
+                    }
+                }
             }
             card.note?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
@@ -88,9 +111,16 @@ private fun CardChip(text: String, highlight: Boolean) {
     }
 }
 
+private fun hostLabel(url: String): String? =
+    runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() }
+
 @Composable
-private fun MapsButton(open: () -> Unit) {
-    TextButton(open, contentPadding = PaddingValues(horizontal = 8.dp)) {
+private fun MapsButton(label: String, open: () -> Unit) {
+    TextButton(
+        open,
+        Modifier.semantics { if (label.isNotBlank()) contentDescription = "Open $label in Maps" },
+        contentPadding = PaddingValues(horizontal = 8.dp),
+    ) {
         Icon(Icons.Default.LocationOn, null, Modifier.size(20.dp))
         Text("Open in Maps", Modifier.padding(start = 8.dp))
     }
@@ -98,7 +128,7 @@ private fun MapsButton(open: () -> Unit) {
 
 @Composable
 private fun CardPicture(picture: Picture, repository: NodRepository) {
-    val bitmap by produceState<android.graphics.Bitmap?>(null, picture.id) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, repository.remote, picture.id) {
         try {
             value = repository.picture(picture.id)
         } catch (_: Exception) {
@@ -123,9 +153,17 @@ private fun CardRowPanel(row: CardRow, repository: NodRepository, links: UriHand
             }
             if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodyMedium)
             if (row.value.isNotBlank()) SelectionContainer { CardChip(row.value, row.highlight) }
-            if (row.place != null || row.link != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.place?.let { place -> MapsButton { openPlace(place) } }
-                row.link?.let { link -> TextButton({ links.openUri(link) }) { Text("Open") } }
+            val place = row.place?.takeIf { it.valid }
+            val safeLink = row.link?.let(::previewableCardUrl)
+            if (place != null || safeLink != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                place?.let { MapsButton(row.label) { openPlace(it) } }
+                safeLink?.let { link ->
+                    val host = hostLabel(link)
+                    TextButton(
+                        { links.openUri(link) },
+                        Modifier.semantics { if (host != null) contentDescription = "Open ${row.label} on $host" },
+                    ) { Text("Open") }
+                }
             }
         }
     }
@@ -246,6 +284,7 @@ private fun SliceChart(chart: Chart) {
         c.inversePrimary, c.onPrimaryContainer, c.onTertiaryContainer, c.onSecondaryContainer, c.outline, c.outlineVariant)
     val values = chart.series.single().values.filterNotNull()
     val total = values.sum()
+    if (total <= 0.0 || !total.isFinite()) return
     val summary = remember(chart) { chart.summary() }
     Surface(shape = MaterialTheme.shapes.medium, color = c.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

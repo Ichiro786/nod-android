@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import android.app.Activity
+import io.github.ichiro786.nodandroid.ui.components.nodShape
+import androidx.activity.compose.LocalActivity
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -38,7 +38,7 @@ internal fun ConnectionSecret(value: String, change: (String) -> Unit, label: St
 
 @Composable
 internal fun ProtectConnectionForm() {
-    val window = (LocalContext.current as? Activity)?.window
+    val window = LocalActivity.current?.window
     DisposableEffect(window) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         val wasSecure = (window?.attributes?.flags ?: 0) and flag != 0
@@ -57,7 +57,7 @@ internal fun ConnectionMark(label: String, channel: Boolean = false, accent: Boo
             accent -> colors.tertiaryContainer
             else -> colors.secondaryContainer
         },
-        if (channel) MaterialShapes.Cookie9Sided.toShape() else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
+        if (channel) nodShape() else if (accent) MaterialShapes.SoftBurst.toShape() else MaterialShapes.Clover4Leaf.toShape(),
     ), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = when {
             channel -> colors.onSurface

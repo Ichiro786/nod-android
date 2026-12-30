@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.components
 
+import io.github.ichiro786.nodandroid.data.DrawerMemory
 import io.github.ichiro786.nodandroid.data.Bot
 import io.github.ichiro786.nodandroid.data.Connection
 import io.github.ichiro786.nodandroid.data.Home
@@ -14,11 +15,26 @@ class NodDrawerModelTest {
     private val ops = Bot(id = "b2", name = "  ops", job = "Keeps servers up", status = "working")
     private val home = Home(Connection.Connected, "https://studio.tail1234.ts.net", bots = listOf(research, ops))
 
+    @Test fun filtersUseUniqueLiveRowsAndTheMainPin() {
+        val chats = drawerChats(home.copy(bots = listOf(research, ops, research)))
+        assertEquals(3, chats.size)
+        assertEquals("b2", chats.single { DrawerFilter.Running.matches(it, emptyList()) }.id)
+        assertNull(chats.single { DrawerFilter.Pinned.matches(it, listOf("")) }.id)
+        assertTrue(chats.none { DrawerFilter.Attention.matches(it, emptyList()) })
+    }
+
     @Test fun recentChatsIgnoreRemovedBotsAndKeepUnvisitedChatsAvailable() {
         val recent = listOf("b2", "removed", "")
         assertEquals(listOf("b2", null, "b1"), drawerChats(home, recent).map { it.id })
-        assertEquals(listOf("b1", "b2", null), drawerChats(home, recordVisit(recent, "b1")).map { it.id })
-        assertEquals(listOf("", "b2", "removed"), recordVisit(recent, null))
+        assertEquals(listOf("b1", "b2", null), drawerChats(home, DrawerMemory(recent).visit("b1").recent).map { it.id })
+        assertEquals(listOf("", "b2", "removed"), DrawerMemory(recent).visit(null).recent)
+    }
+
+    @Test fun pinnedChatsKeepTheirOrderAndDropRemovedBots() {
+        val memory = DrawerMemory().pin("b2").pin("removed")
+        assertEquals("the main chat starts pinned", listOf("", "b2", "removed"), memory.pinned)
+        assertEquals(listOf(null, "b2"), pinnedChats(drawerChats(home), memory.pinned).map { it.id })
+        assertEquals(listOf("b2", "removed"), memory.pin(null).pinned)
     }
 
     @Test fun searchMatchesNamesAndJobsEvenWhenLiveStatusReplacesTheSummary() {

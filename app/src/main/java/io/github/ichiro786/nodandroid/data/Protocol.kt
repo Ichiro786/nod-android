@@ -4,12 +4,14 @@ import java.net.URI
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-internal val wire = Json { ignoreUnknownKeys = true }
+// A newer or older host may add fields, or send null where this app has a default. Neither may lose a whole screen.
+internal val wire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
 internal data class PairErrors(
     val address: String? = null,
@@ -63,16 +65,7 @@ internal class Pairing private constructor(val origin: String, val token: String
     }
 }
 
-internal enum class NodState { Idle, Thinking, Working, NeedsYou, Done, Asleep }
-
-internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boolean, finished: Boolean) = when {
-    !online -> NodState.Asleep
-    waiting -> NodState.NeedsYou
-    busy -> NodState.Working
-    started -> NodState.Thinking
-    finished -> NodState.Done
-    else -> NodState.Idle
-}
+internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, NeedsYou, Done, Error, Asleep }
 
 @Serializable internal data class Snapshot(
     val threadId: String,
@@ -86,7 +79,16 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val bots: List<Bot> = emptyList(),
     val hasEarlierMessages: Boolean = false,
     val phoneOffer: PhoneOffer? = null,
+    val eventRevision: String? = null,
+    val chatRecovery: Recovery? = null,
+    val sleepNotice: Boolean = false,
+    val configuration: JsonObject = JsonObject(emptyMap()),
+    val hiddenMessageCount: Int = 0,
+    val planningTasks: Boolean = false,
+    val planningStep: String? = null,
+    val tasks: List<Task>? = null,
 )
+@Serializable internal data class Recovery(val turnId: String)
 @Serializable internal data class Verification(val turnId: String, val botId: String? = null,
     val id: String? = null, val kind: String? = null)
 // nod-v0.11.2 src/shared/contracts.ts. A delegated speaker is not the chat's botId.
@@ -98,13 +100,13 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val id: String, val status: String, val botId: String? = null,
     // user | schedule | event | resume | task. Only owner turns drive the chat's Working state.
     val source: String = "user", val error: String? = null, val createdAt: String = "",
-    val handoffMessageId: String? = null,
+    val handoffMessageId: String? = null, val finishedAt: String? = null,
 ) {
     val owner get() = source == "user" || source == "resume"
 }
 @Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
 @Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
-@Serializable internal data class Work(val kind: String, val id: String, val title: String = "")
+@Serializable internal data class Work(val kind: String, val id: String, val title: String = "", val turnId: String? = null)
 @Serializable internal data class Message(
     val id: String,
     val role: String,
@@ -134,12 +136,19 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
     val speakerName: String? = null,
     val reactions: List<Reaction> = emptyList(),
     val mentions: List<BotMention>? = null,
+    val cardAnswer: Boolean = false, val cardChoice: Boolean = false,
+    val scheduleId: String? = null, val revision: Long? = null,
+    val audioCaption: String? = null,
+    val seenMessageId: String? = null, val afterTurn: Boolean = false,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
-        openQuestion && it.isNotBlank() && !answer.custom && answer.ids.isNotEmpty()
+        openQuestion && wireUuid.matches(it) && !answer.custom && answer.ids.isNotEmpty()
     }
-    val selectedIds get() = choiceAnswer?.choiceIds ?: interaction?.selectedOptionIds.orEmpty()
-    val openQuestion get() = choiceAnswer == null && answerChoicesPending && (interaction == null || interaction.status == "open")
+    val selectedIds get() = choiceAnswer?.choiceIds
+        ?: interaction?.takeIf { it.status == "selected" || it.status == "fulfilled" }?.selectedOptionIds.orEmpty()
+    fun isOpenQuestion(now: Instant = Instant.now()) = choiceAnswer == null && answerChoicesPending &&
+        (interaction == null || interaction.isOpen(now))
+    val openQuestion get() = isOpenQuestion()
     val pending get() = approval?.state == "pending" || openQuestion
     val unsupported get() = kind != null || role !in listOf("user", "assistant")
     // Computer-only is structural: an approval the phone can't verify as a known, complete action.
@@ -153,7 +162,17 @@ internal fun pose(online: Boolean, waiting: Boolean, busy: Boolean, started: Boo
         else -> ChatRow.Reply
     }
     // What a reply bubble shows: the server's text, verbatim.
-    val replyText get() = text.ifBlank { suggestions?.intro.orEmpty() }
+    /** The words to quote, speak, copy or preview. A failure reads as its plain cause, never the provider's payload. */
+    // An empty caption still identifies a voice message. Never reveal text hidden by displayText.
+    val transcript get() = audioCaption?.let { caption ->
+        val visible = displayText ?: text
+        when {
+            caption.isEmpty() -> visible
+            visible == caption -> ""
+            else -> visible.removePrefix("$caption\n\n")
+        }
+    }
+    val replyText get() = failure()?.let { "${it.title}. ${it.cause()}" } ?: text.ifBlank { suggestions?.intro.orEmpty() }
 }
 
 internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }
@@ -163,18 +182,22 @@ private val sensitiveAction = Regex(
     """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
 )
 // v0.11.2 redaction.ts and action-presentation.ts may withhold a secret or shorten a list.
+private val controlChars = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]""")
 private val withheld = Regex(
-    """(?i)\[redacted]|\[truncated]| and \d+ more\s*$|[•*]{3,}|[\u202a-\u202e\u2066-\u2069]|bearer\s|basic\s+\S{8}|authorization|cookie\s*[:=]|passphrase|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)="""
+    """(?i)\[redacted]|\[truncated]| and \d+ more\s*$|[•*]{3,}|[\u202a-\u202e\u2066-\u2069]|bearer\s|basic\s+\S{8}|authorization|cookie\s*[:=]|session[_-]?(?:id|token|cookie)\s*[:=]|passphrase|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)="""
 )
 internal fun safeApprovalText(value: String) = value.isNotBlank() &&
+    !controlChars.containsMatchIn(value) &&
     !sensitiveAction.containsMatchIn(value) && !withheld.containsMatchIn(value)
 
 private val mailTitles = setOf("Send email", "Send an email", "Send a message", "Send message",
     "Reply to thread", "Reply to email", "Create draft", "Create email draft", "Save this draft")
 private val slackTitles = setOf("Reply in thread", "Reply to thread", "Send message", "Post message",
     "Send a message", "Post a message")
-private val emailTarget = Regex("""[\w.%+'-]+@[\w.-]+\.[A-Za-z]{2,}""")
-private val channelTarget = Regex("""[#@]?[\w.-]+""")
+private val emailTarget = Regex(
+    """^[A-Za-z0-9_%+'-]+(?:\.[A-Za-z0-9_%+'-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$"""
+)
+private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
 
 @Serializable internal data class Field(val label: String, val value: String)
 @Serializable internal data class Approval(
@@ -189,12 +212,15 @@ private val channelTarget = Regex("""[#@]?[\w.-]+""")
     val cardQuestion: String? = null,
     val bodyCut: Boolean = false,
     val failure: String? = null,
+    val reason: String? = null,
+    val trustCheck: kotlinx.serialization.json.JsonElement? = null,
 ) {
     // app.ts strips the action ID and can override the title. Only mail and Slack
     // have reviewable destinations in action-presentation.ts approvalContent.
     val allowed: Boolean get() {
         val preview = fields ?: return false
-        if (id.isBlank() || bodyCut || body.isNullOrBlank() || body.length > 4000 ||
+        if (id.isBlank() || id.length > 128 || id.any { it.isWhitespace() || it.isISOControl() } ||
+            bodyCut || body.isNullOrBlank() || body.length > 4000 ||
             state !in listOf("pending", "working", "done", "declined", "expired", "uncertain") ||
             (failure != null && state != "expired" && state != "uncertain") ||
             !listOfNotNull(body, decline, cardQuestion).all(::safeApprovalText) ||
@@ -224,7 +250,28 @@ private val channelTarget = Regex("""[#@]?[\w.-]+""")
         else -> title
     }
 }
-@Serializable internal data class Interaction(val id: String, val status: String, val selectedOptionIds: List<String> = emptyList())
+@Serializable internal data class Interaction(
+    val id: String,
+    val status: String,
+    val selectedOptionIds: List<String> = emptyList(),
+    val validUntil: String? = null,
+) {
+    fun expiryInstant(): Instant? = validUntil?.let { raw ->
+        runCatching { OffsetDateTime.parse(raw.trim()).toInstant() }.getOrNull()
+    }
+    fun expired(now: Instant = Instant.now()): Boolean = validUntil != null &&
+        (expiryInstant()?.let { !it.isAfter(now) } ?: true)
+    fun isOpen(now: Instant = Instant.now()) = status == "open" && !expired(now)
+    val open get() = isOpen()
+    fun statusLabel(now: Instant = Instant.now()) = when {
+        expired(now) || status == "expired" -> "Expired"
+        status == "superseded" -> "Replaced by a newer step"
+        status == "cancelled" -> "Dismissed"
+        status == "selected" -> "Selected"
+        status == "fulfilled" -> "Done"
+        else -> "Closed"
+    }
+}
 @Serializable internal data class Option(val id: String, val label: String, val description: String? = null) {
     val caption get() = description?.trim()?.takeIf { it.isNotEmpty() && !it.equals(label.trim(), true) }
         ?.let { "${label.trim()}: $it" } ?: label.trim()
@@ -236,6 +283,8 @@ internal fun String.clearsChat() = trim { it.isWhitespace() || it == '\uFEFF' }.
 internal data class Answer(val ids: List<String>, val text: String, val custom: Boolean)
 @Serializable internal data class Choices(val options: List<Option>, val multiple: Boolean) {
     fun answer(ids: List<String>, written: String): Answer? {
+        if (options.isEmpty() || options.distinctBy { it.id }.size != options.size) return null
+        if (ids.distinct().size != ids.size) return null
         val selected = options.filter { it.id in ids }
         val custom = written.isNotBlank()
         if (selected.size != ids.size || ids.size > 6 || (ids.isEmpty() && !custom)) return null
@@ -247,16 +296,19 @@ internal data class Answer(val ids: List<String>, val text: String, val custom: 
     }
 }
 
-@Serializable internal data class ActivitySummary(val id: String, val summary: String)
+@Serializable internal data class ActivitySummary(val id: String, val summary: String, val site: String? = null)
 @Serializable internal data class Step(
     val turnId: String, val since: String, val title: String? = null,
     val step: String? = null, val botId: String? = null,
     val background: Boolean = false, val taskId: String? = null, val runId: String? = null,
     val scheduleId: String? = null, val doing: String? = null,
     val tool: String? = null, val recent: List<ActivitySummary> = emptyList(),
+    val site: String? = null, val quietSince: String? = null, val model: String? = null, val received: Boolean = false,
 ) {
     // Same rule as the web chat: owner-started work that isn't a task or schedule run.
     val foreground get() = !background && taskId == null && runId == null && scheduleId == null
+    /** Owner-started work the host has since given a task. The web chat keeps showing it, and so does this one. */
+    val delegated get() = !background && taskId != null && runId == null && scheduleId == null
 }
 
 // Turns this chat must not treat as its own: background, task and schedule-run activity, and non-owner sources.
@@ -278,7 +330,7 @@ internal fun paymentCodeLike(text: String) = codeLike.containsMatchIn(text)
 @Serializable internal data class Event(
     val type: String, val threadId: String = "", val turnId: String = "",
     val streamId: String? = null, val botId: String? = null,
-    val text: String = "", val done: Boolean = false, val items: List<Step> = emptyList(),
+    val text: String = "", val done: Boolean = false, val items: List<Step> = emptyList(), val eventRevision: String? = null,
 )
 internal data class Stream(val turn: String, val text: String)
 internal data class Streams(
@@ -311,7 +363,9 @@ internal data class Streams(
     fun texts(): Map<String, String> = if (active.isEmpty()) emptyMap() else active.mapValues { it.value.text }
 }
 
-@Serializable internal data class Delegation(val messageId: String, val name: String)
+@Serializable internal data class Delegation(
+    val messageId: String, val name: String, val resultId: String? = null, val parentId: String? = null,
+)
 @Serializable internal data class Task(
     val id: String, val title: String, val status: String, val createdAt: String, val updatedAt: String,
     val now: String = "", val result: String = "", val doneWhen: String = "", val question: String? = null,
@@ -320,7 +374,11 @@ internal data class Streams(
     val nextCheck: String? = null, val waitingFor: List<TaskWait> = emptyList(),
     val messageId: String? = null, val questionMessageId: String? = null, val finishMessageId: String? = null,
     val delegation: Delegation? = null, val browserHandoff: Boolean = false,
+    val cancelReason: String? = null, val closedAt: String? = null,
+    val revision: Int? = null, val appliedRevision: Int? = null,
 ) {
+    val closed get() = status == "done" || status == "cancelled"
+
     fun visibleIn(chat: String?) = botId == chat || (chat == null && delegation != null)
 
     // src/web/pages/tasks.tsx routes only the original delegation message to main.
@@ -334,6 +392,13 @@ internal data class Streams(
             Instant.parse(updatedAt).atZone(zone).toLocalDate() == day
         }.getOrDefault(false)
 }
+@Serializable internal data class ScheduleObservation(
+    val status: String,
+    val sourceUrl: String,
+    val summary: String,
+    val checkedAt: String,
+    val value: String? = null,
+)
 @Serializable internal data class Schedule(
     val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
     val lastRun: Run? = null, val botId: String? = null, val prompt: String = "",
@@ -341,11 +406,16 @@ internal data class Streams(
     val timeZone: String = "UTC", val revision: Int? = null, val activeRun: ActiveRun? = null,
     val monthlyUsd: Double? = null, val runUsd: Double? = null, val watch: List<String>? = null,
     val model: ModelSelection? = null, val needsInstruction: Boolean = false,
+    val baselineObservation: ScheduleObservation? = null,
 )
 @Serializable internal data class Run(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
     val messageId: String? = null, val messageText: String? = null, val title: String = "",
     val id: String = "", val costUsd: Double? = null, val error: String? = null,
+    val modelFailed: Boolean = false, val delivery: RunDelivery? = null,
+    val turnId: String? = null, val scheduledFor: String? = null, val timeZone: String? = null,
+    val observation: ScheduleObservation? = null, val attachmentMessageId: String? = null,
+    val quiet: Boolean = false,
 )
 @Serializable internal data class Runs(val runs: List<Run>, val nextCursor: String? = null)
 
@@ -354,6 +424,7 @@ internal data class Streams(
 
 internal fun Message.passBot() = (presentation as? JsonObject)?.takeIf {
     role == "assistant" && !passed && !computerOnly && it["version"] == JsonPrimitive(1) && it.text("type") == "pass" &&
+        it.text("title")?.let { title -> title.isNotBlank() && title.length <= 120 } == true &&
         it.text("body")?.let { body -> body.isNotBlank() && body.length <= 8000 } == true
 }?.text("botId")?.takeIf(artifactId::matches)
 

@@ -1,6 +1,7 @@
 package io.github.ichiro786.nodandroid.data
 
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -13,12 +14,14 @@ internal data class Picture(val id: String, val alt: String)
 
 /** A spot to open in a maps app: a search query, or coordinates with a name. */
 internal data class Place(val query: String, val lat: Double? = null, val lng: Double? = null) {
-    private val point get() = if (lat != null && lng != null) "${plain(lat)},${plain(lng)}" else null
-    /** For any installed maps app. */
-    fun geoUri() = point?.let { p -> "geo:$p?q=$p" + if (query.isBlank()) "" else "(${encode(query)})" }
-        ?: "geo:0,0?q=${encode(query)}"
-    /** Used when no app takes geo: links. */
-    fun webUrl() = "https://www.google.com/maps/search/?api=1&query=${encode(point ?: query)}"
+    val valid: Boolean get() = (lat == null && lng == null && query.isNotBlank()) ||
+        (lat != null && lng != null && lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0)
+    private val point get() = if (lat != null && lng != null && lat.isFinite() && lng.isFinite() &&
+        lat in -90.0..90.0 && lng in -180.0..180.0) "${plain(lat)},${plain(lng)}" else null
+    private val label get() = query.trim().take(120)
+    fun geoUri() = point?.let { p -> "geo:$p?q=$p" + if (label.isBlank()) "" else "(${encode(label)})" }
+        ?: "geo:0,0?q=${encode(label)}"
+    fun webUrl() = "https://www.google.com/maps/search/?api=1&query=${encode(point ?: label)}"
 }
 
 internal data class CardRow(
@@ -88,19 +91,181 @@ private fun JsonObject.field(): CardRow? {
     return CardRow(label, text("sub").orEmpty(), text("value") ?: return null, get("strong") == JsonPrimitive(true))
 }
 
-// src/shared/app-pages.json and app-links.ts at nod-v0.11.2
 private val appPages = setOf("/", "/tasks", "/apps", "/channels", "/usage", "/vault", "/artifacts", "/settings",
     "/settings/notifications", "/settings/models", "/settings/voice", "/settings/memory",
-    "/settings/computer-use", "/settings/privacy")
+    "/settings/computer-use", "/settings/privacy", "/settings/server")
 
-internal fun linkable(url: String): Boolean {
-    if (url in appPages || (url.startsWith("/prepared/") && artifactId.matches(url.removePrefix("/prepared/")))) return true
-    val uri = runCatching { URI(url) }.getOrNull() ?: return false
-    return uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+internal fun appPagePath(raw: String): String? {
+    val path = raw.trim()
+    return when {
+        path == "/trust" -> "/usage"
+        path == "/memory" -> "/settings/memory"
+        path.startsWith("/prepared/") && artifactId.matches(path.removePrefix("/prepared/")) -> path
+        path in appPages -> path
+        else -> null
+    }
 }
 
-private fun JsonObject.url(key: String = "url") = text(key)?.takeIf(::linkable)
-private fun JsonObject.link() = url()?.let { CardLink(text("label") ?: "Details", it) }
+internal fun phoneAppRoute(raw: String): Boolean = appPagePath(raw) != null
+
+private val urlControlChars = Regex("""[\u0000-\u0020\u007F\\]""")
+private val blockedHostPattern = Regex("""^(?:auth|login|accounts)\.""")
+private val blockedHosts = setOf("connect.composio.dev", "app.composio.dev")
+private val blockedHostSuffixes = listOf(".localhost", ".local", ".internal", ".home.arpa", ".lan", ".test", ".invalid", ".example")
+private val blockedExactHosts = setOf("localhost", "local", "internal", "test", "invalid", "example")
+private val actionSensitivePath = Regex(
+    """(?i)(?:^|[/#])(?:vault|credentials|credential-requests|payments|payment-requests|approvals?|consent|reset|auth|oauth|authorize|login|signin|reset-password|password-reset|invite|invitation|unsubscribe|logout|signout)(?:$|[/\?#])|/api/artifacts(?:/|$)"""
+)
+private val previewSensitivePath = Regex(
+    """(?i)(?:^|[/#])(?:vault|credentials|credential-requests|payments|payment-requests|approvals?|consent|reset|auth|oauth|authorize|login|signin|reset-password|password-reset|invite|invitation|unsubscribe|logout|signout|confirm|verify|activate)(?:$|[/\?#])|/api/artifacts(?:/|$)"""
+)
+private val embeddedSecretParam = Regex(
+    """(?i)(?:access[_-]?token|refresh[_-]?token|password|secret|session|authorization|api[_-]?key)="""
+)
+private val actionSensitiveParam = Regex(
+    """(?i)(?:token|secret|password|passcode|credential|signature|session|authorization|(?:^|[_-])(?:key|auth|sig|jwt|state|nonce|grant|challenge)(?:$|[_-]))"""
+)
+private val previewSensitiveParam = Regex(
+    """(?i)(?:token|secret|password|passcode|credential|signature|session|authorization|(?:^|[_-])(?:key|code|auth|sig|jwt|state|nonce|grant|ticket|challenge)(?:$|[_-]))"""
+)
+private val longToken = Regex("""^[A-Za-z0-9_-]{40,}$""")
+private val longSegment = Regex("""^[A-Za-z0-9_-]{64,}$""")
+private val jwtLike = Regex("""^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$""")
+private val sensitiveHash = Regex("""(?i)=|token|secret|password|passcode|credential|signature|session|auth""")
+private val hashSplit = Regex("""[/?&#=]""")
+private val dottedNumeric = Regex("""^[0-9.]+$""")
+private val serviceSlug = Regex("""^[a-z][a-z0-9_]{0,79}$""")
+
+private fun isPublicIpv4(address: String): Boolean {
+    val parts = address.split('.')
+    if (parts.size != 4) return false
+    if (parts.any { it.isEmpty() || it.length > 3 || (it.length > 1 && it.startsWith('0')) || !it.all(Char::isDigit) }) return false
+    val octets = parts.map { it.toIntOrNull() ?: return false }
+    if (octets.any { it !in 0..255 }) return false
+    val (a, b, c) = octets
+    return !(
+        a == 0 || a == 10 || a == 127 || a >= 224 ||
+            (a == 100 && b in 64..127) ||
+            (a == 169 && b == 254) ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && ((b == 0 && (c == 0 || c == 2)) || b == 168 || (b == 88 && c == 99))) ||
+            (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100))) ||
+            (a == 203 && b == 0 && c == 113)
+        )
+}
+
+private fun parseIpv6Groups(raw: String): IntArray? {
+    val cleaned = raw.removePrefix("[").removeSuffix("]").lowercase()
+    if (cleaned.isEmpty() || '%' in cleaned) return null
+    val halves = cleaned.split("::")
+    if (halves.size > 2) return null
+    fun parseSide(side: String, allowIpv4: Boolean): List<Int>? {
+        if (side.isEmpty()) return emptyList()
+        val tokens = side.split(':')
+        val out = mutableListOf<Int>()
+        tokens.forEachIndexed { index, token ->
+            if (token.isEmpty()) return null
+            if ('.' in token) {
+                if (!allowIpv4 || index != tokens.lastIndex) return null
+                val parts = token.split('.')
+                if (parts.size != 4 || parts.any { it.isEmpty() || (it.length > 1 && it.startsWith('0')) || !it.all(Char::isDigit) }) return null
+                val o = parts.map { it.toIntOrNull()?.takeIf { v -> v in 0..255 } ?: return null }
+                out += (o[0] shl 8) or o[1]
+                out += (o[2] shl 8) or o[3]
+            } else {
+                if (token.length > 4) return null
+                out += token.toIntOrNull(16)?.takeIf { it in 0..0xFFFF } ?: return null
+            }
+        }
+        return out
+    }
+    val left = parseSide(halves[0], halves.size == 1) ?: return null
+    if (halves.size == 1) return if (left.size == 8) left.toIntArray() else null
+    val right = parseSide(halves[1], true) ?: return null
+    val missing = 8 - left.size - right.size
+    if (missing < 1) return null
+    return (left + List(missing) { 0 } + right).toIntArray()
+}
+
+private fun isPublicIpv6(rawHost: String): Boolean {
+    val g = parseIpv6Groups(rawHost) ?: return false
+    val mapped = (0..4).all { g[it] == 0 } && g[5] == 0xFFFF
+    val nat64 = g[0] == 0x0064 && g[1] == 0xFF9B && (2..5).all { g[it] == 0 }
+    if (mapped || nat64) {
+        val ipv4 = "${g[6] ushr 8}.${g[6] and 0xFF}.${g[7] ushr 8}.${g[7] and 0xFF}"
+        return isPublicIpv4(ipv4)
+    }
+    if (g[0] !in 0x2000..0x3FFF) return false
+    if (g[0] == 0x2002) return false
+    if (g[0] == 0x2001 && (g[1] == 0x0000 || g[1] == 0x0DB8 || (g[1] == 0x0002 && g[2] == 0x0000) ||
+            (g[1] and 0xFFF0) == 0x0010 || (g[1] and 0xFFF0) == 0x0020)) return false
+    if (g[0] == 0x3FFF && (g[1] and 0xF000) == 0x0000) return false
+    return true
+}
+
+private fun percentDecode(raw: String): String? =
+    runCatching { URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrNull()
+
+private fun hasSensitiveQuery(rawQuery: String, sensitive: Regex): Boolean {
+    for (entry in rawQuery.split('&')) {
+        if (entry.isEmpty()) continue
+        val keyRaw = entry.substringBefore('=')
+        val valueRaw = if ('=' in entry) entry.substringAfter('=') else ""
+        val key = runCatching { URLDecoder.decode(keyRaw, "UTF-8") }.getOrNull() ?: return true
+        val value = runCatching { URLDecoder.decode(valueRaw, "UTF-8") }.getOrNull() ?: return true
+        if (sensitive.containsMatchIn(key) || longToken.matches(value) || jwtLike.matches(value)) return true
+    }
+    return false
+}
+
+private fun safePublicHttps(raw: String, preview: Boolean): String? {
+    val value = raw.trim()
+    if (value.isEmpty() || value.length > 2048 || urlControlChars.containsMatchIn(value)) return null
+    val uri = runCatching { URI(value) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("https", true) || uri.rawUserInfo != null) return null
+    if (uri.rawAuthority?.endsWith(':') == true || (uri.port != -1 && uri.port != 443)) return null
+    val host = uri.host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: return null
+    if (host.startsWith('[') || ':' in host) {
+        if (!isPublicIpv6(host)) return null
+    } else if (dottedNumeric.matches(host)) {
+        if (!isPublicIpv4(host)) return null
+    } else {
+        if (!host.contains('.') || host in blockedExactHosts ||
+            blockedHostSuffixes.any { host.endsWith(it) } ||
+            host in blockedHosts || blockedHostPattern.containsMatchIn(host)) return null
+    }
+    val rawPath = uri.rawPath.orEmpty()
+    val rawQuery = uri.rawQuery
+    val rawHash = uri.rawFragment
+    val decodedPath = percentDecode(rawPath) ?: return null
+    val decodedHash = rawHash?.let(::percentDecode) ?: if (rawHash != null) return null else ""
+    val decodedCombined = decodedPath + (if (rawHash != null) "#$decodedHash" else "")
+    if (decodedCombined.any { it.code < 0x20 || it.code == 0x7F }) return null
+    val pathRegex = if (preview) previewSensitivePath else actionSensitivePath
+    val paramRegex = if (preview) previewSensitiveParam else actionSensitiveParam
+    if (pathRegex.containsMatchIn(decodedCombined) || embeddedSecretParam.containsMatchIn(decodedCombined)) return null
+    if (decodedPath.split('/').any { longSegment.matches(it) || jwtLike.matches(it) }) return null
+    if (rawQuery != null && hasSensitiveQuery(rawQuery, paramRegex)) return null
+    if (rawHash != null) {
+        if (decodedHash.split(hashSplit).any { longSegment.matches(it) || jwtLike.matches(it) }) return null
+        val hashQueryIndex = rawHash.indexOf('?')
+        if (hashQueryIndex >= 0 && hasSensitiveQuery(rawHash.substring(hashQueryIndex + 1), paramRegex)) return null
+        if ('=' in rawHash && hasSensitiveQuery(rawHash, paramRegex)) return null
+        if (preview) return value.substringBefore('#').takeIf { it.isNotEmpty() }
+        if (sensitiveHash.containsMatchIn(decodedHash)) return value.substringBefore('#')
+    }
+    return value
+}
+
+internal fun previewableCardUrl(raw: String): String? = safePublicHttps(raw, preview = true)
+internal fun actionCardUrl(raw: String): String? = appPagePath(raw) ?: safePublicHttps(raw, preview = false)
+internal fun linkable(url: String): Boolean = actionCardUrl(url) != null
+
+private fun JsonObject.url(key: String = "url") = text(key)?.let(::previewableCardUrl)
+private fun JsonObject.actionUrl(key: String = "url") = text(key)?.let(::actionCardUrl)
+private fun JsonObject.link(action: Boolean = false) = (if (action) actionUrl() else url())?.let {
+    CardLink(text("label")?.preview() ?: "Details", it)
+}
 
 private val markup = Regex("""<\s*[!/?a-zA-Z]|&lt;\s*[!/?a-zA-Z]""", RegexOption.IGNORE_CASE)
 private fun String.preview() = trim().takeIf {
@@ -120,8 +285,8 @@ private fun JsonObject.fallback(): ChatCard? {
     return ChatCard(title ?: "Preview", caption, columns = rows)
 }
 
-/** src/shared/presentation.ts at nod-v0.11.2. A presentation never authorizes an action. */
 internal fun Message.card(): ChatCard? {
+    if (role != "assistant") return null
     val visual = presentation as? JsonObject ?: return (presentation as? JsonPrimitive)?.takeIf { it.isString }
         ?.content?.preview()?.let { ChatCard("Preview", it) }
     return visual.readPresentation()
@@ -131,16 +296,16 @@ private fun JsonObject.readPresentation(): ChatCard? {
     if (get("version") != JsonPrimitive(1)) return fallback()
     val type = text("type") ?: return fallback()
     val title = text("title")?.preview() ?: "Preview"
-    val sources = objects("sources").mapNotNull { it.link() }
+    val sources = objects("sources").take(8).mapNotNull { it.link() }
     val card = ChatCard(title, text("caption")?.preview(), type, links = sources,
         note = parts(text("note"), text("asOf")).ifBlank { null })
     val items = objects("items")
     return when (type) {
         "image" -> card.copy(columns = listOfNotNull(picture()?.let { CardRow(it.alt, picture = it) }))
-        "items" -> card.copy(columns = items.mapIndexedNotNull { i, item ->
+        "items" -> card.copy(columns = items.take(20).mapIndexedNotNull { i, item ->
             item.itemRow(if (get("ranked") == JsonPrimitive(true)) i + 1 else null)
         })
-        "schedule" -> card.copy(columns = items.mapNotNull { item ->
+        "schedule" -> card.copy(columns = items.take(24).mapNotNull { item ->
             val time = listOfNotNull(item.text("start"), item.text("end")).joinToString(" – ")
             val clash = item["clash"] == JsonPrimitive(true)
             val quiet = item["quiet"] == JsonPrimitive(true)
@@ -148,18 +313,18 @@ private fun JsonObject.readPresentation(): ChatCard? {
                 if (clash) "Clash" else null, if (quiet) "Quiet" else null), parts(item.text("day"), time), clash || !quiet)
         })
         "facts" -> card.copy(status = obj("status")?.text("label"), code = obj("reference")?.field(),
-            columns = (objects("stats") + items).mapNotNull { it.field() },
-            links = listOfNotNull(obj("action")?.link()) + sources)
+            columns = (objects("stats").take(4) + items.take(20)).mapNotNull { it.field() },
+            links = listOfNotNull(obj("action")?.link(action = true)) + sources)
         "compare" -> card.copy(columns = compareRows(), body = text("verdict"))
-        "map" -> card.copy(columns = objects("places").mapNotNull { p ->
+        "map" -> card.copy(columns = objects("places").take(12).mapNotNull { p ->
             val name = p.text("name") ?: return@mapNotNull null
             CardRow(name, p.text("description").orEmpty(), place = p.place(name), link = p.url())
         })
-        "flights" -> card.copy(columns = objects("options").mapIndexed { i, option -> option.flightRow(i + 1) })
+        "flights" -> card.copy(columns = objects("options").take(8).mapIndexed { i, option -> option.flightRow(i + 1) })
         "booking" -> {
-            val venues = listOf(this) + objects("alternatives")
+            val venues = listOf(this) + objects("alternatives").take(3)
             card.copy(columns = venues.mapNotNull { it.bookingRow() }, links = venues.mapNotNull { venue ->
-                venue.obj("rating")?.let { rating -> rating.url()?.let { CardLink(rating.text("sourceLabel") ?: "Reviews", it) } }
+                venue.obj("rating")?.let { rating -> rating.url()?.let { CardLink(rating.text("sourceLabel")?.preview() ?: "Reviews", it) } }
             } + sources)
         }
         "seats" -> card.copy(seats = seatMap(), fields = listOfNotNull(
@@ -167,22 +332,40 @@ private fun JsonObject.readPresentation(): ChatCard? {
             obj("coverage")?.text("description")?.let { CardRow("Coverage", detail = it) }))
         "chart" -> card.copy(chart = chart(), fields = listOfNotNull(
             text("xLabel")?.let { CardRow("X", value = it) }, text("yLabel")?.let { CardRow("Y", value = it) }))
-        "apps" -> card.copy(columns = words("services").map { CardRow(fieldLabel(it), service = it) },
+        "apps" -> card.copy(columns = words("services").filter(serviceSlug::matches).distinct().take(3).map { CardRow(fieldLabel(it), service = it) },
             links = listOf(CardLink("Open Apps", "/apps")) + sources)
         "diagram" -> card.copy(columns = diagramRows())
-        "draft" -> card.copy(status = text("status")?.let(::fieldLabel), body = text("body"),
+        "draft" -> card.copy(
+            status = text("status")?.let { if (it == "draft") "Draft · not sent" else fieldLabel(it) },
+            body = text("body"),
             fields = listOf("via", "from", "to", "cc", "subject", "attachments", "when").mapNotNull { key ->
                 val value = if (key in listOf("to", "cc", "attachments")) words(key).joinToString(", ") else text(key)
                 value?.takeIf { it.isNotBlank() }?.let { CardRow(fieldLabel(key), value = it) }
             }, links = listOfNotNull(url("open")?.let { CardLink("Open message", it) }) + sources)
         "pass" -> card.copy(body = text("body"))
         "bug-report" -> card.copy(body = text("summary"))
-        "schedule-run" -> card.copy(status = text("outcome")?.let(::fieldLabel), body = text("reason"),
+        "schedule-run" -> card.copy(status = text("outcome")?.let(::fieldLabel), body = listOfNotNull(text("reason"),
+                "It may already have done something outside Nod, so check that before you run it again."
+                    .takeIf { get("acted") == JsonPrimitive(true) }).joinToString("\n\n").ifBlank { null },
             fields = listOf("dueAt", "startedAt", "nextRunAt").mapNotNull { key ->
                 localTime(key)?.let { CardRow(fieldLabel(key), value = it) }
-            }, columns = objects("skipped").mapNotNull { skip ->
+            } + listOfNotNull(
+                text("timeZone")?.let { CardRow("Schedule time zone", value = it) },
+                text("code")?.let { CardRow("Code", value = it) },
+            ), links = listOfNotNull(when (text("link")) {
+                "server" -> CardLink("Server settings", "/settings/server")
+                "models" -> CardLink("Review models", "/settings/models")
+                "usage" -> CardLink("Review usage", "/usage")
+                else -> null
+            }) + sources, columns = objects("skipped").take(100).mapNotNull { skip ->
                 val reason = skip.text("reason") ?: return@mapNotNull null
-                CardRow("Skipped", skip.localTime("at").orEmpty(), fieldLabel(reason))
+                val label = when (reason) {
+                    "stopped" -> "Skipped while Nod was off or computer was asleep"
+                    "paused" -> "Paused"
+                    "instruction" -> "Skipped because the saved instruction was incomplete"
+                    else -> fieldLabel(reason)
+                }
+                CardRow("Skipped", skip.localTime("at").orEmpty(), label)
             })
         else -> fallback()
     }
@@ -224,7 +407,7 @@ private fun JsonObject.itemRow(rank: Int?): CardRow? {
         obj("location")?.place(title), url())
 }
 
-private fun JsonObject.compareRows() = array("columns").mapIndexedNotNull { i, column ->
+private fun JsonObject.compareRows() = array("columns").take(4).mapIndexedNotNull { i, column ->
     val obj = column as? JsonObject
     val label = obj?.text("label") ?: (column as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapIndexedNotNull null
     val values = objects("rows").mapNotNull { row ->
@@ -265,22 +448,25 @@ private fun JsonObject.bookingRow(): CardRow? {
     val details = buildList {
         addAll(objects("facts").map { it.join("label", "value") })
         obj("rating")?.let { rating ->
-            val value = rating.number("value") ?: return@let
-            val scale = rating.number("scale") ?: return@let
+            val value = rating.number("value")?.takeIf { it in 0.0..100.0 } ?: return@let
+            val scale = rating.number("scale")?.takeIf { it > 0.0 && it <= 100.0 && value <= it } ?: return@let
             add(parts("${plain(value)}/${plain(scale)}", rating.text("sourceLabel"),
                 rating.number("count")?.let { "${plain(it)} reviews" }, rating.text("summary")))
         }
         addAll(words("notes"))
     }
     return CardRow(text("name") ?: return null, details.joinToString("\n"), text("status")?.let(::fieldLabel).orEmpty(),
-        link = url(), photos = objects("photos").mapNotNull { it.picture() })
+        link = url(), photos = objects("photos").take(4).mapNotNull { it.picture() })
 }
 
 private fun JsonObject.seatMap(): List<Seat> = buildList {
     val pick = obj("recommended")
-    objects("sections").forEach { section ->
+    var rowCount = 0
+    objects("sections").take(8).forEach { section ->
         val name = section.join("name", "deck")
         section.objects("rows").forEach { row ->
+            if (rowCount >= 60) return@forEach
+            rowCount++
             row.array("groups").filterIsInstance<JsonArray>().forEach { group ->
                 for (seat in group.filterIsInstance<JsonObject>()) {
                     val label = seat.text("label") ?: continue
@@ -324,9 +510,9 @@ private fun JsonObject.chart(): Chart? {
 }
 
 private fun JsonObject.diagramRows(): List<CardRow> {
-    val nodes = objects("nodes").associateBy { it.text("id") }
+    val nodes = objects("nodes").take(20).associateBy { it.text("id") }
     val connected = mutableSetOf<String>()
-    val edges = objects("edges").mapNotNull { edge ->
+    val edges = objects("edges").take(32).mapNotNull { edge ->
         val from = edge.text("from") ?: return@mapNotNull null
         val to = edge.text("to") ?: return@mapNotNull null
         val start = nodes[from]?.text("label") ?: return@mapNotNull null

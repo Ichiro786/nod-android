@@ -21,6 +21,7 @@ internal data class Appearance(
     val themeMode: ThemeMode = ThemeMode.System,
     val amoled: Boolean = false,
     val dynamicColor: Boolean = false,
+    val showMessageInfo: Boolean = false,
 )
 
 internal class AppearanceRepository(private val store: DataStore<Preferences>) {
@@ -32,6 +33,7 @@ internal class AppearanceRepository(private val store: DataStore<Preferences>) {
                     ?: ThemeMode.System,
                 amoled = preferences[amoledKey] ?: false,
                 dynamicColor = preferences[dynamicColorKey] ?: false,
+                showMessageInfo = preferences[showMessageInfoKey] ?: false,
             )
         }
 
@@ -47,9 +49,14 @@ internal class AppearanceRepository(private val store: DataStore<Preferences>) {
         store.edit { it[dynamicColorKey] = enabled }
     }
 
+    suspend fun setShowMessageInfo(enabled: Boolean) {
+        store.edit { it[showMessageInfoKey] = enabled }
+    }
+
     private companion object {
         val themeModeKey = stringPreferencesKey("theme_mode")
         val amoledKey = booleanPreferencesKey("amoled")
         val dynamicColorKey = booleanPreferencesKey("dynamic_color")
+        val showMessageInfoKey = booleanPreferencesKey("show_message_info")
     }
 }

@@ -7,6 +7,6 @@ import org.junit.Test
 class NodAvatarClockTest {
     @Test fun onlyMovingPosesKeepTheFrameClockRunning() {
         val moving = NodState.entries.filter { it.needsClock() }.toSet()
-        assertEquals(setOf(NodState.Thinking, NodState.Working, NodState.NeedsYou, NodState.Asleep), moving)
+        assertEquals(setOf(NodState.Thinking, NodState.Working, NodState.Listening, NodState.Speaking, NodState.NeedsYou, NodState.Asleep), moving)
     }
 }

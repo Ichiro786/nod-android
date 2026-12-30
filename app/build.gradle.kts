@@ -17,8 +17,9 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.11.5"
+        versionCode = 26
+        versionName = "0.18.1"
+        if (providers.gradleProperty("nodArm64").orNull == "true") ndk.abiFilters += "arm64-v8a"
     }
 
     val keystorePath = System.getenv("NOD_KEYSTORE_PATH")
@@ -39,6 +40,18 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Screens render with the real graphics pipeline, so blur and clipping show up in the images.
+            it.maxHeapSize = "3g"
+            it.maxParallelForks = if (Runtime.getRuntime().availableProcessors() >= 4) 3 else 1
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("nod.screens", System.getenv("NOD_SCREENS") ?: "build/outputs/screens")
+        }
     }
 
     compileOptions {
@@ -72,4 +85,9 @@ dependencies {
     implementation(libs.markdown)
 
     testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -45,11 +46,30 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
                 SettingsRow("Microphone", if (settings.transcription) "Tap the microphone in Chat to record."
                     else "Nod needs a transcription provider for voice messages.", Icons.Default.Info)
                 val voice = settings.voices.find { it.id == settings.speechVoice }
-                SettingsRow("Voice", voice?.name ?: if (settings.speechVoice == null) "Automatic"
-                    else "Saved voice is unavailable", Icons.Default.Settings,
+                val named = voice?.name ?: if (settings.speechVoice == null) "Automatic · ${settings.voices.find { it.id == settings.defaultVoice }?.name ?: "server default"}" else "Saved voice is unavailable"
+                SettingsRow("Voice", if (settings.voices.isEmpty()) "$named · your voice provider lists no other voices" else named.orOffline(online),
+                    io.github.ichiro786.nodandroid.ui.components.NodIcons.Speak,
                     { editor = "Voice" }.takeIf { canEdit && settings.voices.isNotEmpty() })
-                SettingsRow("Spoken replies", replyModes[settings.speechReply] ?: "Automatic", Icons.Default.Settings,
+                SettingsRow("Spoken replies", (replyModes[settings.speechReply] ?: "Automatic").orOffline(online), androidx.compose.material.icons.Icons.Outlined.PlayArrow,
                     { editor = "Spoken replies" }.takeIf { canEdit })
+            }
+            if (settings.localInput != null || settings.local != null) Panel(Modifier.padding(top = 12.dp)) {
+                Text("Local audio on your computer", style = MaterialTheme.typography.titleMedium)
+                Text("Preparing a model can download files and use storage on the computer running Nod.")
+                listOf(true to settings.localInput, false to settings.local).forEach { (inputOnly, status) ->
+                    if (status != null) {
+                        val name = if (inputOnly) "transcription" else "speech"
+                        Text("Local $name · ${status.label()}")
+                        if (status.state in setOf("not_downloaded", "failed")) FilledTonalButton({
+                            audio.stop()
+                            action.perform("Couldn’t confirm preparation. Refresh voices to check the download.") {
+                                read.value = repository.prepareSpeech(inputOnly)
+                            }
+                        }, enabled = canEdit) { Text("Prepare $name") }
+                    }
+                }
+                if (action.busy) WorkLoading()
+                if (settings.transcriptionFormat == "wav") Text("Microphone format · WAV")
             }
             if (!settings.synthesis) {
                 Panel(Modifier.padding(top = 12.dp)) {
@@ -84,7 +104,7 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
                     settings.voices.forEach { voice ->
                         Panel {
                             Text(voice.name, style = MaterialTheme.typography.titleMedium)
-                            Text(listOf(voice.engine, voice.description).filter { it.isNotBlank() }.joinToString(" · "))
+                            Text(listOfNotNull(voice.engine, voice.source, voice.language, voice.description).distinctBy { it.lowercase() }.filter { it.isNotBlank() }.joinToString(" · "))
                             if (audio.errorFor == voice.id) WorkError("Couldn’t play this voice preview.")
                             WorkActions {
                                 FilledTonalButton({ audio.stop(); save("speechVoice", voice.id) }, enabled = online && !action.busy &&

@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.data
 
+import android.graphics.Bitmap
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,11 +75,11 @@ internal class LibraryRepository(
             if (additional) put("newAccount", true)
         })
 
-    suspend fun setupProgress(url: String, hash: String): SetupProgress = read<AppSetup>("apps/setup-status",
+    suspend fun setupProgress(url: String, hash: String, onApp: (AppSetupLink?) -> Unit = {}): SetupProgress = read<AppSetup>("apps/setup-status",
         buildJsonObject {
             putJsonArray("hashes") { add(hash) }
             put("pairingUrl", url)
-        }).progress(hash)
+        }).also { setup -> onApp(setup.apps.find { it.hash == hash }) }.progress(hash)
 
     suspend fun returnToDesktop(url: String, hash: String): SetupProgress {
         require(hash == setupHash(url))
@@ -104,22 +105,26 @@ internal class LibraryRepository(
                 cachedApps = cachedApps?.filterNot { it.connectionId == id }
             }
 
+    private val publicLogos by lazy { ProviderLogos() }
+    private val icons = LibraryIconCache<Bitmap> { path ->
+        if (isSafeAppIconPath(path)) api.appIcon(path) else publicLogos.fetch(path)
+    }
+    fun cachedIcon(paths: List<String>) = icons.peek(paths)
+    internal fun iconRetryDelayMs(paths: List<String>) = icons.retryDelayMs(paths)
+    suspend fun icon(paths: List<String>) = icons.load(paths)
+
     suspend fun renameMcp(slug: String, name: String) {
         read<JsonObject>("apps/mcp/${segment(slug)}", buildJsonObject { put("name", name) }, "PATCH")
     }
 
     suspend fun addMcp(name: String, endpoint: String, auth: String, clientIdRequired: Boolean): McpProposal =
-        read("apps/mcp", buildJsonObject {
-            put("name", name)
-            put("endpoint", endpoint)
-            put("auth", auth)
-            if (clientIdRequired) put("clientIdRequired", true)
-        })
+        read("apps/mcp", mcpProposalPayload(name, endpoint, auth, clientIdRequired))
 
     suspend fun discovery(id: String): Discovery = read("apps/discovery/${segment(id)}")
     suspend fun discoveryAction(id: String, action: String, body: JsonObject): AppLaunch =
         read("apps/discovery/${segment(id)}/$action", body)
 
+    suspend fun channels(): ChannelsStatus = read("channels")
     suspend fun channelSettings(): ChannelSettings = read("channel-settings")
     suspend fun configureChannel(provider: String, body: JsonObject): ChannelResult =
         read("channel-settings/$provider", body, "PUT")

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 /** One explicitly selected reply. Never send chat text to a preview endpoint. */
 @Composable
 internal fun ChatSpeech(text: String?, complete: Boolean, stop: () -> Unit) {
+    val pose = io.github.ichiro786.nodandroid.ui.components.LocalVoicePose.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -33,7 +34,7 @@ internal fun ChatSpeech(text: String?, complete: Boolean, stop: () -> Unit) {
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); tts.stop(); tts.shutdown() }
+        onDispose { pose.speaking = false; lifecycle.removeObserver(observer); tts.stop(); tts.shutdown() }
     }
     // A delta marked done can retire the stream before the saved reply reaches the phone.
     LaunchedEffect(text == null) {
@@ -53,8 +54,8 @@ internal fun ChatSpeech(text: String?, complete: Boolean, stop: () -> Unit) {
         var completed by mutableIntStateOf(0)
         var pending = 0
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) { scope.launch { completed = id?.toIntOrNull() ?: return@launch } }
+            override fun onStart(id: String?) { scope.launch { pose.speaking = true } }
+            override fun onDone(id: String?) { scope.launch { pose.speaking = false; completed = id?.toIntOrNull() ?: return@launch } }
             override fun onError(id: String?) { scope.launch { failed() } }
         })
         var previous = ""
