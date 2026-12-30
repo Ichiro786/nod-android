@@ -1,4 +1,23 @@
-# PR #20 · Android 0.16.0 (23)
+# PR #20 · Android 0.17.0 (24)
+
+Target: Nod `nod-v0.11.4` (`06ac45b`). Install the `nod-signed-arm64-apk` artifact from [the PR checks](https://github.com/Ichiro786/nod-android/pull/20/checks) on a 64-bit ARM phone. The universal `nod-signed-apk` and bundle remain available. Same package and release key. No host deployment or merge.
+
+### What to try
+
+1. Record a voice message. The 16 kHz PCM microphone feeds a single peak envelope shared by the mic morph, scrolling waveform and listening pose. The 64 ms sample cadence is independent of frame rate. A bounded circular history interpolates in drawing, not layout. Silence keeps its baseline. With animation scale zero, the recording shows elapsed time and a static hint instead. Cancel and Send remain separate.
+2. Open the frosted sidebar. Search, filters, pinning, long-press previews and the machine footer work from existing local data. Recent chats now reflects visits, not the whole directory. The **Workspace** shortcuts are Apps (including channels) and Artifacts. Neither is in the bottom pill. Tasks, Activity and Trust stay in the pill only.
+3. Tap the top-right profile, then edit the profile or use Server → Machine name. Clear the alias to restore the hostname. Choosing a picture stores a private crop, not a link to a file or a remote upload. See [local identity and the proposed Google contract](PROFILE.md). Stock Nod has no Google owner login. No integration or model-provider login is used as a substitute.
+4. Use **Bots → View all**. Drag a handle or use its Move up/down accessibility actions. The encrypted drawer record stores IDs on drop. The order ignores stale and duplicate IDs, appends new bots, and stays independent of pins and visits. Lift the center chat avatar about 20 dp to move through that order and back to Nod. Reverse before release to cancel. Tap still opens the agent sheet. A recording or attachment tray disables the shortcut. Text drafts stay in memory per pairing, bot and thread.
+5. Check Apps, channels, setup and discovery. Sixteen stock service marks ship offline. Other icons come from validated paths on the paired host or the two Composio logo endpoints allowed by the host, with bounded decoding, coalesced requests and per-pairing cache entries. The separate provider client never receives a pairing token, cookies or referrer and follows no redirects. It accepts slug-matched logo URLs and a limited static SVG subset. Missing, invalid or unsupported images fall through to a connection icon, server mark or initial.
+6. Interrupt a reply, switch networks, then resume. The host writes a keepalive comment every 15 seconds. Android isolates SSE, pings HTTP/2, bounds silent reads, backs off with jitter, and rechecks state independently when events fail. A slow task list no longer holds the next chat snapshot. Only successful snapshots establish connection health. An authorization rejection does not enter the retry loop. No automatic transport replay of mutations.
+
+### Evidence and limits
+
+- Regressions: `VoiceMeterTest`, `ListeningShots`, `HomeShots`, `BotOrderTest`, `BotSwitchShots`, `ProfilePreferencesTest`, `ProfileShots`, `HostExtensionsTest`, `LibraryIconTest`, `AppImageTest`, `ProviderLogosTest`, `EventTransportTest`, `HostRecoveryTest`, `OfflineSendTest` and `ReopenTest`. The screen artifact uses a fake host. Check `listening`, `voice-listening`, `drawer-amoled`, `drawer-order`, `drawer-peek`, `local-profile`, `apps` and `reply-dots-task`.
+- **Animation deletion check from `9b0a8a8`:** inspected removed lines in `git diff 9b0a8a8 -- '*.kt'`. The header keeps the same `NodAvatar` and agent clock inside the sliding handoff. The frosted recording row moved to `RecordingPill`, and mic interpolation still uses the motion scheme. The navigation pill, predictive shrink, swipe reply, blur popout, reactions, three dancing dots, orbit and nine pose implementations are intact. Tool progress assertions now read accessibility descriptions rather than requiring text in the dots pill.
+- Physical checks remain: install over build 23, microphone levels and latency, 120 Hz frame pacing, large fonts and TalkBack, photo picker grants, and Wi-Fi/mobile handover on a real paired host. Screens and simulated events cannot establish these results.
+
+## Historical review · Android 0.16.0 (23)
 
 See [the feature register](PARITY.md), [the host API inventory](HOST-ROUTES.md), [card targets](CARDS.md) and [browser controls](BROWSER.md). Build 23 uses the existing app ID and release workflow. No change to keystore configuration.
 
