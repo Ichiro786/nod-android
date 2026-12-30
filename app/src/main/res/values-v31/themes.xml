@@ -1,0 +1,38 @@
+<resources>
+    <style name="NodSplashBase" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">?attr/windowSplashScreenBackground</item>
+    </style>
+
+    <!-- Android persists the style name, not a resolved color. System variants must
+         still respond to night mode and wallpaper changes while Nod isn't running. -->
+    <color name="nod_system_amoled">@color/nod_launch_light</color>
+    <color name="nod_dynamic">@android:color/system_neutral1_200</color>
+    <color name="nod_dynamic_amoled">@color/nod_dynamic</color>
+
+    <style name="Theme.Nod.Starting.SystemAmoled">
+        <item name="windowSplashScreenBackground">@color/nod_system_amoled</item>
+    </style>
+    <style name="Theme.Nod.Starting.Dynamic">
+        <item name="windowSplashScreenBackground">@color/nod_dynamic</item>
+    </style>
+    <style name="Theme.Nod.Starting.DynamicAmoled">
+        <item name="windowSplashScreenBackground">@color/nod_dynamic_amoled</item>
+    </style>
+    <style name="Theme.Nod.Starting.Light">
+        <item name="windowSplashScreenBackground">@color/nod_launch_light</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/nod_mark_light</item>
+    </style>
+    <style name="Theme.Nod.Starting.Light.Dynamic">
+        <item name="windowSplashScreenBackground">@android:color/system_neutral1_200</item>
+    </style>
+    <style name="Theme.Nod.Starting.Dark">
+        <item name="windowSplashScreenBackground">@color/nod_launch_dark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/nod_mark_dark</item>
+    </style>
+    <style name="Theme.Nod.Starting.Dark.Dynamic">
+        <item name="windowSplashScreenBackground">@android:color/system_neutral1_900</item>
+    </style>
+    <style name="Theme.Nod.Starting.Dark.Amoled">
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+    </style>
+</resources>

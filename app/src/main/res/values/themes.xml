@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Nod" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FFF8F8</item>
+        <item name="android:windowBackground">@color/nod_icon</item>
     </style>
-    <style name="Theme.Nod.Starting" parent="Theme.SplashScreen">
+
+    <!-- Keep AndroidX's windowBackground layer list on 26-30: it draws the mark. -->
+    <style name="NodSplashBase" parent="Theme.SplashScreen" />
+    <style name="Theme.Nod.Starting" parent="NodSplashBase">
         <item name="windowSplashScreenBackground">@color/nod_icon</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/nod_mark</item>
+        <item name="windowSplashScreenAnimationDuration">0</item>
         <item name="postSplashScreenTheme">@style/Theme.Nod</item>
     </style>
 </resources>

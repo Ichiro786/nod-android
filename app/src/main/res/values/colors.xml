@@ -1,5 +1,9 @@
 <resources>
     <color name="nod_ink">#191919</color>
     <color name="nod_pink">#FF91AC</color>
-    <color name="nod_icon">#F1F1F1</color>
+    <!-- Muted even on a day-mode phone opening a dark install for the first time. -->
+    <color name="nod_launch_light">#C5A6B1</color>
+    <color name="nod_launch_dark">#171214</color>
+    <color name="nod_icon">@color/nod_launch_light</color>
+    <item name="nod_mark" type="drawable">@drawable/nod_mark_light</item>
 </resources>

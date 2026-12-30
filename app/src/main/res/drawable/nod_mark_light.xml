@@ -3,8 +3,8 @@
     android:viewportWidth="640" android:viewportHeight="640">
     <group android:translateX="120" android:translateY="120">
         <path android:strokeColor="@color/nod_ink" android:strokeWidth="53"
-            android:pathData="M52,201 a133,133 0,1 0,266,0 a133,133 0,1 0,-266,0" />
+            android:pathData="@string/nod_ring_path" />
         <path android:fillColor="@color/nod_pink"
-            android:pathData="M261,74 a55,55 0,1 0,110,0 a55,55 0,1 0,-110,0" />
+            android:pathData="@string/nod_dot_path" />
     </group>
 </vector>

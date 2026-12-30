@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nod</string>
+    <!-- Shared by both contrast variants of the launcher and starting window. -->
+    <string name="nod_ring_path" translatable="false">M52,201 a133,133 0,1 0,266,0 a133,133 0,1 0,-266,0</string>
+    <string name="nod_dot_path" translatable="false">M261,74 a55,55 0,1 0,110,0 a55,55 0,1 0,-110,0</string>
 </resources>

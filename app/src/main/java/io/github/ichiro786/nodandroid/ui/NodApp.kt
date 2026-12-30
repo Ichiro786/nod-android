@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +132,7 @@ internal fun NodApp(
     onAmoledChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onShowMessageInfoChange: (Boolean) -> Unit = {},
+    onContentReady: () -> Unit = {},
 ) {
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
@@ -141,6 +143,7 @@ internal fun NodApp(
     pairLink?.let { PairLinkPrompt(it, home, repository) }
     if (home.origin == null) {
         PairScreen(home, repository)
+        SideEffect(onContentReady)
         return
     }
     val models = repository.models ?: return
@@ -155,10 +158,12 @@ internal fun NodApp(
                 onExit = { models.deferSetup { repository.finishSetup(defer = true) } },
                 onFinish = { models.finishSetup { repository.finishSetup() } })
         }
+        SideEffect(onContentReady)
         return
     }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
+    if (entry != null) SideEffect(onContentReady)
     val inSkills = entry?.destination?.hasRoute<NodRoute.Skills>() == true
     val selected = if (inSkills) NodTab.Trust else NodTab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
     val inTask = entry?.destination?.hasRoute<NodRoute.TaskDetail>() == true

@@ -5,6 +5,6 @@
         <path android:strokeColor="#FFFFFF" android:strokeWidth="53"
             android:pathData="M208,70 A133,133 0,1 0,317,183" />
         <path android:fillColor="#FFFFFF"
-            android:pathData="M261,74 a55,55 0,1 0,110,0 a55,55 0,1 0,-110,0" />
+            android:pathData="@string/nod_dot_path" />
     </group>
 </vector>
