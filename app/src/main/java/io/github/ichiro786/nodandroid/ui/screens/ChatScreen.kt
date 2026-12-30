@@ -112,7 +112,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val links = remember(systemLinks, origin, linkApi) {
         object : UriHandler {
             override fun openUri(uri: String) {
-                val trimmed = uri.trim()
+                // Bare www. and protocol-relative addresses become https; unsafe schemes never open.
+                val trimmed = openableChatUrl(uri) ?: return
                 if (!repository.safeInput(trimmed)) return
                 origin?.let { artifactLinkId(trimmed, it) }?.let { openFile(Attachment(it, "Artifact")); return }
                 origin?.let { preparedId(trimmed, it) }?.let { showPrepared(it); return }
@@ -131,7 +132,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         null -> Unit
                         else -> showPage(page)
                     }
-                    if (path.startsWith("/")) return
+                    if (path.startsWith("/")) {
+                        // A path on Nod's own host that is not an app page (a sign-in or connect
+                        // page, say) opens in the browser instead of dying silently.
+                        val base = origin?.takeIf { it.startsWith("https://") }
+                        if (base != null) runCatching { systemLinks.openUri(base.trimEnd('/') + trimmed) }
+                        return
+                    }
                 }
                 val parsed = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return
                 val scheme = parsed.scheme?.lowercase() ?: return
@@ -549,8 +556,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                                         Text("Voice message", style = MaterialTheme.typography.labelMedium)
                                                         if (transcript.isNotBlank()) Text(transcript, style = MaterialTheme.typography.bodyLarge)
                                                         else message.displayText?.takeIf { it.isNotBlank() }?.let { Text(it) }
-                                                    } else if (text.isNotBlank() || message.attachments.isEmpty())
+                                                    } else if (text.isNotBlank() || message.attachments.isEmpty()) {
                                                         Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
+                                                        ChatLinkChips(text, links)
+                                                    }
                                                 }
                                             }
                                             ChatAttachments(message.attachments, repository, audio, openFile)
