@@ -81,10 +81,13 @@ class RunStateTest {
         assertEquals("but gets its own time to answer", 500_000L, found.chatRun?.movedAt)
     }
 
-    @Test fun copyEscalatesAndTheClockWaits() {
+    @Test fun replyDescriptionsStayStableUntilRecovery() {
         val live = idle.copy(turns = setOf("u"))
-        assertEquals(listOf("Thinking", "Waiting for the model", "Still waiting for the model", "The model is taking longer than usual"),
-            listOf(0L, 12_000L, 40_000L, 100_000L).map { live.runLabel(it) })
+        assertEquals("Thinking", live.at(0).at(119_000).replyLabel())
+        assertEquals("Queued", live.copy(latestTurn = turn("queued")).at(0).at(119_000).replyLabel())
+    }
+
+    @Test fun stalledClockFormatsMinutesAndHours() {
         assertNull(elapsedLabel(3_000))
         assertEquals("0:12", elapsedLabel(12_400))
         assertEquals("1:02:09", elapsedLabel(3_729_000))

@@ -2,7 +2,6 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,48 +24,42 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.components.*
-import io.github.ichiro786.nodandroid.ui.theme.NodMono
 import kotlinx.coroutines.delay
 
-/** A reply on its way: dancing dots from the moment of sending until the first words, what Nod is doing, and the steps so far on request. */
+/** The waiting pill never grows a label or a clock, even on long or queued turns. */
+@Composable
+internal fun ReplyPill(label: String) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.background(colors.surfaceContainerHigh, CircleShape).height(40.dp)
+        .padding(horizontal = 16.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        NodDots(colors.primary, dot = 6.dp)
+    }
+}
+
+/** The steps are still available on demand, including a single tool now that it isn't printed in the pill. */
 @Composable
 internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
     val steps = remember(home.current, home.delegated) { home.chatTimeline() }
     var expanded by remember(home.current.ifEmpty { home.delegated }.firstOrNull()?.turnId) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val elapsed = runElapsed(home.chatRun)
+    val hasDetails = steps.size > 1 || (steps.isNotEmpty() && (home.phase == RunPhase.Tool || !home.working))
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large).then(
-            if (steps.size < 2) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide steps" else "Show steps") {
+            if (!hasDetails) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide steps" else "Show steps") {
                 expanded = !expanded
             }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(40.dp)) { NodAvatar(home.state, Modifier.size(30.dp), animated = false) }
-            val label = home.replyLabel(elapsed)
-            val plain = label in quietLabels
-            Row(Modifier.weight(1f, fill = false).clip(CircleShape).background(colors.surfaceContainerHigh)
-                .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
-                .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp)
-                .semantics(mergeDescendants = true) { if (plain) contentDescription = label },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NodDots(colors.primary, dot = 6.dp)
-                // The dots say "a moment" by themselves. Words join them once there is something to say.
-                if (!plain) Text(label, Modifier.weight(1f, fill = false), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            elapsedLabel(elapsed)?.let {
-                Text(it, Modifier.padding(start = 8.dp).semantics { contentDescription = "Running for $it" }, color = colors.onSurfaceVariant, style = NodMono)
-            }
-            if (steps.size > 1) {
+            ReplyPill(home.replyLabel())
+            if (hasDetails) {
                 val turn by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Steps")
                 Icon(Icons.Default.KeyboardArrowDown, null, Modifier.padding(start = 4.dp).graphicsLayer { rotationZ = turn }, tint = colors.onSurfaceVariant)
             }
         }
         val motion = MaterialTheme.motionScheme
-        AnimatedVisibility(expanded && steps.size > 1, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+        AnimatedVisibility(expanded && hasDetails, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
             exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
             Column(Modifier.padding(start = ReplyGutter, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 steps.forEachIndexed { index, label ->
@@ -84,9 +77,6 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
         }
     }
 }
-
-/** Labels the dots already say. */
-private val quietLabels = setOf("Sending", "Queued", "Thinking", "Working", "Writing")
 
 /** Ms since [run] started, ticking once a second only while the row that shows it is on screen. */
 @Composable

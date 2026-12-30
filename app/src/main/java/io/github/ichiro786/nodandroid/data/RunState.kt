@@ -103,20 +103,15 @@ internal val Home.pose get() = when {
 }
 
 /** The run's own words, or the task's when the host moved this request into one. */
-internal fun Home.replyLabel(elapsed: Long = 0): String =
-    if (working) runLabel(elapsed) else delegated.firstOrNull()?.displayLabel ?: "Working"
+internal fun Home.replyLabel(): String =
+    if (working) runLabel() else delegated.firstOrNull()?.displayLabel ?: "Working"
 
-/** What is happening, in the owner's words. [elapsed] escalates the copy as a wait drags on. */
-internal fun Home.runLabel(elapsed: Long = 0): String = when (phase) {
+/** What is happening, in the owner's words. */
+internal fun Home.runLabel(): String = when (phase) {
     RunPhase.Sending -> "Sending"
-    RunPhase.Queued -> if (elapsed < 20_000) "Queued" else "Waiting for its turn"
+    RunPhase.Queued -> "Queued"
     RunPhase.Connecting -> if (online) "Waiting for your computer" else "Reconnecting"
-    RunPhase.Thinking -> when {
-        elapsed < 6_000 -> "Thinking"
-        elapsed < 30_000 -> "Waiting for the model"
-        elapsed < 75_000 -> "Still waiting for the model"
-        else -> "The model is taking longer than usual"
-    }
+    RunPhase.Thinking -> "Thinking"
     RunPhase.Tool -> current.firstOrNull()?.displayLabel ?: "Working"
     RunPhase.Streaming -> current.firstOrNull()?.takeIf { it.doing == "tool" }?.displayLabel ?: "Writing"
     else -> "Working"

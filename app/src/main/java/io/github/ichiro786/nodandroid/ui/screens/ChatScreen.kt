@@ -1,6 +1,5 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import io.github.ichiro786.nodandroid.ui.components.NodLoading
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -431,10 +430,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         .padding(top = if (older) 8.dp else 20.dp)
                         .background(tint, MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(6.dp)) row@{
                         if (entry.streaming) {
-                            Bubble(available) {
-                                val rendered = flowingText(streamText(repository, message).orEmpty())
-                                if (rendered.isBlank()) ThinkingIndicator() else ReplyText(rendered, links, streaming = true)
-                            }
+                            val rendered = flowingText(streamText(repository, message).orEmpty())
+                            if (rendered.isBlank()) ReplyPill("Writing")
+                            else Bubble(available) { ReplyText(rendered, links, streaming = true) }
                             if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
                                 TextButton({ read(entry) }, Modifier.padding(start = ReplyGutter - 12.dp)) { Text("Read live reply") }
                             }
@@ -881,9 +879,4 @@ private fun Bubble(
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable private fun ThinkingIndicator() {
-    NodLoading(Modifier.size(24.dp))
 }

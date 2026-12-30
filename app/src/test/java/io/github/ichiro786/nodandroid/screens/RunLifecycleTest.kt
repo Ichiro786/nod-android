@@ -10,7 +10,6 @@ class RunLifecycleTest : ScreenRig() {
     private fun start() {
         launch(); await("On it.")
         host.messages += Fixtures.user(30, "Hi", 0, ""","turnId":"${uuid(530)}"""")
-        // Other screen tests can have loaded Fixtures more than 75 s ago, past the second escalation.
         host.turns = "[${Fixtures.turn(530, "running", createdAt = java.time.Instant.now().toString())}]"
         host.emit("""{"type":"refresh"}""")
         pump { repository.home.value.phase == RunPhase.Thinking }
@@ -27,10 +26,13 @@ class RunLifecycleTest : ScreenRig() {
         assertFalse(repository.home.value.stoppable)
     }
 
-    @Test fun aHungRunShowsItsAgeThenOffersAWayOut() {
+    @Test fun aHungRunShowsOnlyDotsThenOffersAWayOut() {
         start()
         settle(12_000); shot("run-waiting")
-        rule.onAllNodesWithText("waiting for the model", substring = true, ignoreCase = true).assertCountEquals(1)
+        rule.onNodeWithContentDescription("Thinking", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Thinking").assertDoesNotExist()
+        rule.onNodeWithText("waiting for the model", substring = true, ignoreCase = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Running for", substring = true).assertDoesNotExist()
         settle(112_000)
         pump { repository.home.value.phase == RunPhase.TimedOut }
         shot("run-stalled")
