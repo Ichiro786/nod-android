@@ -22,17 +22,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import io.github.ichiro786.nodandroid.ui.NodTab
@@ -67,7 +71,12 @@ internal fun FloatingPillNav(
                 label = "Tab width",
             )
             Box(
-                modifier = Modifier.size(width, 48.dp).clip(CircleShape).background(fill)
+                // Read animated values in measure and draw, not in the row's composition.
+                modifier = Modifier.layout { measurable, constraints ->
+                    val target = Constraints.fixed(width.roundToPx(), 48.dp.roundToPx())
+                    val child = measurable.measure(constraints.constrain(target))
+                    layout(child.width, child.height) { child.placeRelative(0, 0) }
+                }.clip(CircleShape).drawBehind { drawRect(fill) }
                     .selectable(selected = selected, role = Role.Tab, onClick = {
                         if (!selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                         onSelectTab(tab)
