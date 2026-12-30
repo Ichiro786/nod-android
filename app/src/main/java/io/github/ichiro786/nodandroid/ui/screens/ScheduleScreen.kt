@@ -375,7 +375,7 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
     var cron by remember { mutableStateOf(default.cron) }
     var watched by remember { mutableStateOf(base?.watch.orEmpty()) }
     val library = repository.library
-    val accounts = workRead(library, home.chromeRevision) { library?.apps().orEmpty() }
+    val accounts = workRead(library ?: repository, home.online) { library?.apps().orEmpty() }
     var preview by remember { mutableStateOf<Pair<ScheduleTiming, String>?>(null) }
     val timing = ScheduleTiming(frequency, time, zone, date, day, cron)
     val action = rememberWorkAction()

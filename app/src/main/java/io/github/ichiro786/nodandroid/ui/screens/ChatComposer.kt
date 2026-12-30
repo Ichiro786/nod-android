@@ -4,8 +4,6 @@ import android.Manifest
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import android.content.pm.PackageManager
-import android.media.MediaRecorder
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -78,7 +76,7 @@ internal fun ChatComposer(
     val plus = remember { GrowSpot() }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recorder by remember { mutableStateOf<VoiceClip?>(null) }
     var clip by remember { mutableStateOf<File?>(null) }
     var resumed by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
@@ -127,33 +125,14 @@ internal fun ChatComposer(
         }
         error = null
         try {
-            val file = File.createTempFile("voice-", ".m4a", context.cacheDir)
+            val file = File.createTempFile("voice-", ".wav", context.cacheDir)
             clip = file
-            @Suppress("DEPRECATION")
-            val mic = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-            recorder = mic
-            mic.apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setOutputFile(file.absolutePath)
-                setMaxFileSize(24L * 1024 * 1024)
-                setOnInfoListener { source, what, _ ->
-                    if (source == recorder && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                        discard()
-                        error = "Recording too long. Try a shorter voice message."
-                    }
-                }
-                setOnErrorListener { source, _, _ ->
-                    if (source == recorder) {
-                        discard()
-                        error = "Recording stopped. Check microphone access."
-                    }
-                }
-                prepare()
-                start()
-                haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+            val mic = VoiceClip(file) { reason ->
+                if (clip == file) { discard(); error = reason }
             }
+            recorder = mic
+            mic.start()
+            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
         } catch (_: Exception) {
             discard()
             error = "Couldn’t start recording. Check microphone access and available storage."
@@ -191,7 +170,6 @@ internal fun ChatComposer(
             }
         }
     }
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
     val showMic = draft.text.isBlank() && files.isEmpty() && recorder == null
     // An empty composer stops the running turn; typing turns it back into Send, which queues.
     val showStop = showMic && home.stoppable
@@ -312,7 +290,7 @@ internal fun ChatComposer(
                         exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
                         repository.models?.let { ChatModels(it, repository.health.collectAsState().value) }
                     }
-                    if (!compact && !showMic) IconButton(::startRecording, enabled = available && files.isEmpty()) {
+                    if (!showMic && files.isEmpty()) IconButton(::startRecording, enabled = available && files.isEmpty()) {
                         ComposerIcon(ComposerAction.Record)
                     }
                 }
@@ -367,7 +345,7 @@ private fun RecordingLabel(modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ComposerIcon(action: ComposerAction, recorder: MediaRecorder? = null, pressed: Boolean = false) {
+private fun ComposerIcon(action: ComposerAction, recorder: VoiceClip? = null, pressed: Boolean = false) {
     val color = LocalContentColor.current
     val mic = action == ComposerAction.Record
     val listening = mic && recorder != null

@@ -188,7 +188,8 @@ internal fun NodApp(
     var taskSegment by remember(work) { mutableStateOf<TaskSegment?>(null) }
     var chatPanel by remember(models, home.botId) { mutableStateOf<String?>(null) }
     var searchTerm by remember(models, home.botId) { mutableStateOf("") }
-    val openSettings: () -> Unit = { nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
+    var targetSection by remember(home.origin) { mutableStateOf<SettingsSection?>(null) }
+    val openSettings: () -> Unit = { targetSection = null; nav.navigate(NodRoute.Settings) { launchSingleTop = true } }
     val openApps: () -> Unit = { nav.navigate(NodRoute.Apps()) { launchSingleTop = true } }
     val openArtifacts: () -> Unit = { nav.navigate(NodRoute.Artifacts) { launchSingleTop = true } }
     fun switchTab(tab: NodTab) {
@@ -349,6 +350,26 @@ internal fun NodApp(
                             }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
                                 { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } },
                                 showMessageInfo = appearance.showMessageInfo,
+                                openPage = { page ->
+                                    when (page) {
+                                        "/" -> switchTab(NodTab.Chat)
+                                        "/apps", "/channels" -> openApps()
+                                        "/vault", "/settings/memory" -> {
+                                            val segment = if (page == "/vault") TrustSegment.Vault else TrustSegment.Memory
+                                            nav.navigate(NodRoute.TrustPage(segment.name)) { launchSingleTop = true }
+                                        }
+                                        "/settings/voice" -> nav.navigate(NodRoute.Voice) { launchSingleTop = true }
+                                        "/settings/notifications" -> nav.navigate(NodRoute.Notifications) { launchSingleTop = true }
+                                        "/settings", "/settings/privacy", "/settings/computer-use" -> {
+                                            targetSection = when (page) {
+                                                "/settings/privacy" -> SettingsSection.Privacy
+                                                "/settings/computer-use" -> SettingsSection.ComputerUse
+                                                else -> null
+                                            }
+                                            nav.navigate(NodRoute.Settings) { launchSingleTop = true }
+                                        }
+                                    }
+                                },
                                 openPrepared = { id -> nav.navigate(NodRoute.Prepared(id)) { launchSingleTop = true } })
                         }
                     }
@@ -405,6 +426,7 @@ internal fun NodApp(
                                 it.describe(it.selection) ?: "No chat model selected"
                             },
                             onOpenModels = { nav.navigate(NodRoute.Models) { launchSingleTop = true } },
+                            section = targetSection,
                             onOpenApps = openApps,
                             onOpenNotifications = { nav.navigate(NodRoute.Notifications) { launchSingleTop = true } },
                             onOpenVoice = { nav.navigate(NodRoute.Voice) { launchSingleTop = true } },

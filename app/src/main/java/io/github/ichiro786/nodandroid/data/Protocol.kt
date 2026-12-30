@@ -138,6 +138,7 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     val mentions: List<BotMention>? = null,
     val cardAnswer: Boolean = false, val cardChoice: Boolean = false,
     val scheduleId: String? = null, val revision: Long? = null,
+    val audioCaption: String? = null,
     val seenMessageId: String? = null, val afterTurn: Boolean = false,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
@@ -162,6 +163,15 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     }
     // What a reply bubble shows: the server's text, verbatim.
     /** The words to quote, speak, copy or preview. A failure reads as its plain cause, never the provider's payload. */
+    // An empty caption still identifies a voice message. Never reveal text hidden by displayText.
+    val transcript get() = audioCaption?.let { caption ->
+        val visible = displayText ?: text
+        when {
+            caption.isEmpty() -> visible
+            visible == caption -> ""
+            else -> visible.removePrefix("$caption\n\n")
+        }
+    }
     val replyText get() = failure()?.let { "${it.title}. ${it.cause()}" } ?: text.ifBlank { suggestions?.intro.orEmpty() }
 }
 

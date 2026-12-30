@@ -95,8 +95,6 @@ private val appPages = setOf("/", "/tasks", "/apps", "/channels", "/usage", "/va
     "/settings/notifications", "/settings/models", "/settings/voice", "/settings/memory",
     "/settings/computer-use", "/settings/privacy")
 
-internal val phoneAppPages = setOf("/tasks", "/artifacts", "/settings/models", "/usage")
-
 internal fun appPagePath(raw: String): String? {
     val path = raw.trim()
     return when {
@@ -108,7 +106,7 @@ internal fun appPagePath(raw: String): String? {
     }
 }
 
-internal fun phoneAppRoute(raw: String): Boolean = appPagePath(raw)?.let { it in phoneAppPages } == true
+internal fun phoneAppRoute(raw: String): Boolean = appPagePath(raw) != null
 
 private val urlControlChars = Regex("""[\u0000-\u0020\u007F\\]""")
 private val blockedHostPattern = Regex("""^(?:auth|login|accounts)\.""")

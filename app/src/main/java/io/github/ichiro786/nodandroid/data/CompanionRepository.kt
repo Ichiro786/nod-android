@@ -37,7 +37,12 @@ internal class CompanionRepository(private val api: NodApi) {
     suspend fun chooseSpeech(field: String, value: String?) =
         wire.decodeFromString<SpeechSettingsPatch>(api.request("preferences", buildJsonObject { put(field, value) }, "PATCH"))
 
-    suspend fun preview(voice: String?) = api.speechPreview(buildJsonObject { put("voice", voice) })
+    suspend fun prepareSpeech(inputOnly: Boolean): SpeechSettings {
+        val result = wire.decodeFromString<SpeechSettings>(api.request("speech/prepare", speechRequest(inputOnly)))
+        check(result.transcription)
+        return speech()
+    }
+    suspend fun preview(voice: String?) = api.speechPreview(speechRequest(voice = voice))
     suspend fun audio(id: String) = api.artifactBytes(id, range = false)
     suspend fun prepared(id: String): PreparedWork {
         require(wireUuid.matches(id))

@@ -69,6 +69,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
     openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {}, showMessageInfo: Boolean = false,
     openPrepared: (String) -> Unit = {},
+    openPage: (String) -> Unit = {},
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -99,6 +100,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val showArtifacts by rememberUpdatedState(openArtifacts)
     val showModels by rememberUpdatedState(openModels)
     val showUsage by rememberUpdatedState(openUsage)
+    val showPage by rememberUpdatedState(openPage)
     val showPrepared by rememberUpdatedState(openPrepared)
     val linkApi = repository.remote
     var openedSite by remember(linkApi) { mutableStateOf<String?>(null) }
@@ -117,11 +119,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
                 val path = trimmed.substringBefore('?').substringBefore('#')
                 if (!trimmed.contains("://")) {
-                    when (appPagePath(path)) {
+                    when (val page = appPagePath(path)) {
                         "/tasks" -> showTasks()
                         "/artifacts" -> showArtifacts()
                         "/settings/models" -> showModels()
                         "/usage" -> showUsage()
+                        null -> Unit
+                        else -> showPage(page)
                     }
                     if (path.startsWith("/")) return
                 }
@@ -523,7 +527,15 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                             if (text.isNotBlank() || message.attachments.isEmpty() || quote != null) {
                                                 Bubble(available, older, newer, mine = true) {
                                                     quoteBlock()
-                                                    if (text.isNotBlank() || message.attachments.isEmpty())
+                                                    val transcript = message.transcript
+                                                    if (transcript != null) {
+                                                        if (message.displayText == null) message.audioCaption?.takeIf { it.isNotBlank() }?.let {
+                                                            Text(it, style = MaterialTheme.typography.bodyLarge)
+                                                        }
+                                                        Text("Voice message", style = MaterialTheme.typography.labelMedium)
+                                                        if (transcript.isNotBlank()) Text(transcript, style = MaterialTheme.typography.bodyLarge)
+                                                        else message.displayText?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                                                    } else if (text.isNotBlank() || message.attachments.isEmpty())
                                                         Text(text.ifBlank { unsupportedMessage }, style = MaterialTheme.typography.bodyLarge)
                                                 }
                                             }

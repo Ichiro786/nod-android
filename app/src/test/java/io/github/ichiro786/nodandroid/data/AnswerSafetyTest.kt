@@ -142,9 +142,9 @@ class AnswerSafetyTest {
         assertEquals("/prepared/$uuid1", appPagePath("/prepared/$uuid1"))
         assertTrue(phoneAppRoute("/tasks"))
         assertTrue(phoneAppRoute("/trust"))
-        assertFalse(phoneAppRoute("/apps"))
-        assertFalse(phoneAppRoute("/vault"))
-        assertFalse(phoneAppRoute("/settings/memory"))
+        assertTrue(phoneAppRoute("/apps"))
+        assertTrue(phoneAppRoute("/vault"))
+        assertTrue(phoneAppRoute("/settings/memory"))
 
         listOf(
             "http://example.com/",

@@ -408,7 +408,8 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         val requestBody = body?.toString()?.toRequestBody("application/json".toMediaType())
             ?: if (method == "POST" || method == "PUT") ByteArray(0).toRequestBody() else null
         val request = Request.Builder().url(pair.origin + "/api/" + path).method(method, requestBody)
-        client.newCall(request.build()).execute().use { response ->
+        val transport = if (path == "speech/prepare") client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build() else client
+        transport.newCall(request.build()).execute().use { response ->
             val json = response.body?.takeIf { it.contentType()?.subtype == "json" }
             if (response.code in allowStatuses) {
                 val raw = if (json != null) runCatching { response.peekBody(16L * 1024).string() }.getOrNull() else null
@@ -494,7 +495,7 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
         if (file.length() !in 1L..25L * 1024 * 1024) throw HttpFailure(413)
         wire.decodeFromString<JsonObject>(multipart("messages/audio", MultipartBody.Builder()
             .addFormDataPart("message", message.toString())
-            .addFormDataPart("file", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))))
+            .addFormDataPart("file", "voice.wav", file.asRequestBody("audio/wav".toMediaType()))))
     }
 
     suspend fun appIcon(path: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {

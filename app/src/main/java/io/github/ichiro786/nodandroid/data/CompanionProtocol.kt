@@ -60,9 +60,32 @@ internal data class SpeechSettings(
     val speechReply: String = "auto",
     val voices: List<SpeechVoice> = emptyList(),
     val voicesError: String? = null,
+    val defaultVoice: String? = null,
+    val transcriptionFormat: String? = null,
+    val localInput: SpeechDownload? = null,
+    val local: SpeechDownload? = null,
 )
 
-@Serializable internal data class SpeechVoice(val id: String, val name: String, val engine: String, val description: String = "")
+@Serializable internal data class SpeechVoice(val id: String, val name: String, val engine: String, val description: String = "",
+    val language: String? = null, val source: String? = null)
+
+@Serializable internal data class SpeechDownload(val state: String, val progress: Double? = null) {
+    fun label() = when (state) {
+        "downloading" -> progress?.takeIf { it in 0.0..100.0 }?.let { "Downloading · ${it.toInt()}%" } ?: "Downloading"
+        "not_downloaded" -> "Not downloaded"
+        "failed" -> "Download failed"
+        "ready" -> "Ready"
+        else -> "Unavailable"
+    }
+}
+
+internal fun speechRequest(inputOnly: Boolean? = null, voice: String? = null, locale: String = java.util.Locale.getDefault().toLanguageTag()) = buildJsonObject {
+    if (inputOnly != null) put("inputOnly", inputOnly) else {
+        require(voice == null || voice.length <= 128)
+        put("voice", voice)
+    }
+    if (locale.isNotBlank() && locale.length <= 35) put("locale", locale)
+}
 
 @Serializable
 internal data class PreparedWork(

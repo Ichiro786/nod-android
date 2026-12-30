@@ -359,4 +359,3 @@ internal fun FeedbackSheet(repository: CompanionRepository, api: NodApi?, close:
         }
     }
 }
-
