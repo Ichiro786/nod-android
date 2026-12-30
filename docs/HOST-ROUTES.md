@@ -2,22 +2,22 @@
 
 Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory counts direct get/post/put/patch/delete registrations with a literal `/api/` path, not helper objects, computed paths, web callbacks outside `/api`, or tool-only actions. One method per row. Host line numbers refer to that tag. Client names are Kotlin basenames or representative suites for the family, not a claim that each endpoint has an independent integration test.
 
-127 Done, 29 Shallow, 24 Missing. Done means the principal operation has a client path. Shallow means a subset of fields, modes or UI. Missing means no direct client call, including redirects handled by the host, optional diagnostics and intentionally computer-only actions. Features requiring a new route cannot appear in this denominator. See [the feature matrix](PARITY.md) for those gaps.
+**177 Android principal paths, 3 host-owned, 180 total.** Recounted from the complete method/path set on 2026-12-30. The previous 127 Done, 29 Shallow and 24 Missing included the three web-only flows as missing. Host-owned means the native app must not impersonate the browser callback or request an access cookie. Done describes the Android operation, not every external provider, media format or host policy. Non-raster icons use a local fallback. Client contracts absent from this tag are listed separately in [the feature matrix](PARITY.md).
 
 | Method and path | Status | Host | Client evidence |
 |---|---|---|---|
-| `POST /api/access` | Missing | `access.ts:186` | No direct Android call |
-| `PATCH /api/account` | Shallow | `account.ts:266` | CompanionRepository / CompanionWireTest |
+| `POST /api/access` | Host-owned | `access.ts:186` | Web access-key exchange for a browser cookie. Native pairing authenticates with a bearer token. |
+| `PATCH /api/account` | Done | `account.ts:266` | OnboardingCampaigns / OnboardingCampaignsTest |
 | `POST /api/account/model-setup` | Done | `account.ts:242` | CompanionRepository / CompanionWireTest |
-| `POST /api/account/survey-seen` | Missing | `account.ts:359` | No direct Android call |
-| `POST /api/account/welcome` | Missing | `account.ts:369` | No direct Android call |
+| `POST /api/account/survey-seen` | Done | `account.ts:359` | OnboardingCampaigns / OnboardingCampaignsTest |
+| `POST /api/account/welcome` | Done | `account.ts:369` | OnboardingCampaigns / OnboardingCampaignsTest |
 | `GET /api/apps` | Done | `integrations.ts:2715` | LibraryRepository / LibraryWireTest |
-| `GET /api/apps/:id/icon` | Shallow | `integrations.ts:2832` | LibraryRepository / LibraryWireTest |
+| `GET /api/apps/:id/icon` | Done | `integrations.ts:2832` | LibraryRepository / AppMark / LibraryWireTest |
 | `POST /api/apps/:slug/accounts/:connectionId/disconnect` | Done | `integrations.ts:3066` | LibraryRepository / LibraryWireTest |
 | `POST /api/apps/:slug/connect` | Done | `integrations.ts:2868` | LibraryRepository / LibraryWireTest |
-| `GET /api/apps/callback` | Missing | `integrations.ts:3065` | No direct Android call |
+| `GET /api/apps/callback` | Host-owned | `integrations.ts:3065` | OAuth redirect handled by integrations.ts. Phone checks the sign-in outcome. |
 | `GET /api/apps/catalog` | Done | `integrations.ts:2720` | LibraryRepository / LibraryWireTest |
-| `GET /api/apps/catalog/:slug/icon` | Shallow | `integrations.ts:2818` | LibraryRepository / LibraryWireTest |
+| `GET /api/apps/catalog/:slug/icon` | Done | `integrations.ts:2818` | LibraryRepository / AppMark / LibraryWireTest |
 | `GET /api/apps/discovery/:id` | Done | `discovered-connections.ts:1913` | LibraryRepository / LibraryWireTest |
 | `POST /api/apps/discovery/:id/authorize` | Done | `discovered-connections.ts:2005` | LibraryRepository / LibraryWireTest |
 | `POST /api/apps/discovery/:id/complete` | Done | `discovered-connections.ts:2012` | LibraryRepository / LibraryWireTest |
@@ -37,8 +37,8 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `DELETE /api/bots/:id` | Done | `bots.ts:414` | NodRepository / TeamTest |
 | `PATCH /api/bots/:id` | Done | `bots.ts:404` | NodRepository / TeamTest |
 | `GET /api/bots/:id/messages` | Done | `app.ts:747` | NodRepository / TeamTest |
-| `GET /api/browser` | Shallow | `app.ts:1438` | AgentSheet / Handoff / BrowserAgentTest / HandoffTest |
-| `POST /api/browser-handoff` | Shallow | `app.ts:1636` | AgentSheet / Handoff / BrowserAgentTest / HandoffTest |
+| `GET /api/browser` | Done | `app.ts:1438` | BrowserAgentTest / AgentSheet |
+| `POST /api/browser-handoff` | Done | `app.ts:1636` | Handoff / BrowserAgentTest |
 | `POST /api/browser-handoff/done` | Done | `app.ts:1667` | AgentSheet / Handoff / BrowserAgentTest / HandoffTest |
 | `POST /api/browser-handoff/frame-ack` | Done | `app.ts:1623` | AgentSheet / Handoff / BrowserAgentTest / HandoffTest |
 | `POST /api/browser-handoff/navigate` | Done | `app.ts:1710` | AgentSheet / Handoff / BrowserAgentTest / HandoffTest |
@@ -54,7 +54,7 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `GET /api/channel-settings/whatsapp/pairing` | Done | `channel-settings.ts:711` | LibraryRepository / LibraryWireTest |
 | `POST /api/channel-settings/whatsapp/pairing` | Done | `channel-settings.ts:719` | LibraryRepository / LibraryWireTest |
 | `POST /api/channel-settings/whatsapp/phone` | Done | `channel-settings.ts:747` | LibraryRepository / LibraryWireTest |
-| `GET /api/channels` | Missing | `channels.ts:2324` | No direct Android call |
+| `GET /api/channels` | Done | `channels.ts:2324` | LibraryRepository / ChannelsScreen / LibraryWireTest |
 | `GET /api/chrome-browser` | Done | `chrome-browser.ts:651` | ComputerSheet / ComputerAccessTest |
 | `PATCH /api/chrome-browser` | Done | `chrome-browser.ts:653` | ComputerSheet / ComputerAccessTest |
 | `DELETE /api/chrome-browser/allow-host` | Done | `chrome-browser.ts:768` | ComputerSheet / ComputerAccessTest |
@@ -66,22 +66,22 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `PATCH /api/computer-use` | Done | `computer-use.ts:1044` | ComputerSheet / ComputerAccessTest |
 | `DELETE /api/computer-use/keep-out` | Done | `computer-use.ts:1079` | ComputerSheet / ComputerAccessTest |
 | `POST /api/computer-use/permission` | Done | `computer-use.ts:1063` | ComputerSheet / ComputerAccessTest |
-| `GET /api/configuration` | Missing | `app.ts:540` | No direct Android call |
-| `POST /api/conversation/reset` | Missing | `app.ts:797` | No direct Android call |
-| `POST /api/conversation/restart-context` | Missing | `app.ts:1110` | No direct Android call |
-| `GET /api/desktop/status` | Missing | `app.ts:494` | No direct Android call |
-| `GET /api/events` | Shallow | `app.ts:1273` | NodRepository / ChatLifecycleTest / HostContractTest |
+| `GET /api/configuration` | Done | `app.ts:540` | CompanionRepository / HostDiagnostics |
+| `POST /api/conversation/reset` | Done | `app.ts:797` | Conversation / ConversationTest |
+| `POST /api/conversation/restart-context` | Done | `app.ts:1110` | Conversation / ConversationTest |
+| `GET /api/desktop/status` | Done | `app.ts:494` | HostDiagnostics / HostDiagnosticsSheet |
+| `GET /api/events` | Done | `app.ts:1273` | NodRepository / ConversationTest |
 | `POST /api/feedback` | Done | `feedback.ts:384` | CompanionRepository / CompanionWireTest |
 | `GET /api/feedback/:id` | Done | `feedback.ts:413` | CompanionRepository / CompanionWireTest |
-| `POST /api/feedback/:id/retry` | Missing | `feedback.ts:441` | No direct Android call |
+| `POST /api/feedback/:id/retry` | Done | `feedback.ts:441` | FeedbackProtocol / DraftReview / FeedbackDraftTest |
 | `GET /api/feedback/context` | Done | `feedback.ts:150` | CompanionRepository / CompanionWireTest |
-| `GET /api/feedback/drafts/:id` | Missing | `feedback.ts:392` | No direct Android call |
-| `POST /api/feedback/drafts/:id/send` | Missing | `feedback.ts:404` | No direct Android call |
+| `GET /api/feedback/drafts/:id` | Done | `feedback.ts:392` | FeedbackProtocol / DraftReview / FeedbackDraftTest |
+| `POST /api/feedback/drafts/:id/send` | Done | `feedback.ts:404` | FeedbackProtocol / DraftReview / FeedbackDraftTest |
 | `POST /api/feedback/report` | Done | `feedback.ts:158` | CompanionRepository / CompanionWireTest |
-| `GET /api/health` | Missing | `app.ts:489` | No direct Android call |
+| `GET /api/health` | Done | `app.ts:489` | HostDiagnostics / HostDiagnosticsTest |
 | `POST /api/interactions/:id/dismiss` | Done | `app.ts:1060` | NodRepository / ChatLifecycleTest / HostContractTest |
-| `POST /api/interactions/:id/select` | Shallow | `app.ts:815` | NodRepository / ChatLifecycleTest / HostContractTest |
-| `POST /api/link-preview/opened` | Missing | `link-previews.ts:6` | No direct Android call |
+| `POST /api/interactions/:id/select` | Done | `app.ts:815` | NodRepository / AnswerSafetyTest |
+| `POST /api/link-preview/opened` | Done | `link-previews.ts:6` | HostDiagnostics / HostDiagnosticsTest |
 | `DELETE /api/local-files/keep-out` | Done | `local-files.ts:862` | LocalFiles / LocalFilesTest |
 | `GET /api/local-files/keep-out` | Done | `local-files.ts:858` | LocalFiles / LocalFilesTest |
 | `GET /api/memory` | Done | `personal.ts:425` | TrustRepository / TrustWireTest |
@@ -106,13 +106,13 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `PATCH /api/memory/skills/:name` | Done | `personal.ts:506` | TrustRepository / TrustWireTest |
 | `GET /api/memory/skills/:name/history` | Done | `personal.ts:460` | TrustRepository / TrustWireTest |
 | `POST /api/memory/skills/:name/restore` | Done | `personal.ts:475` | TrustRepository / TrustWireTest |
-| `GET /api/messages` | Shallow | `app.ts:718` | NodRepository / ChatLifecycleTest / HostContractTest |
-| `POST /api/messages` | Shallow | `app.ts:1117` | NodRepository / ChatLifecycleTest / HostContractTest |
+| `GET /api/messages` | Done | `app.ts:718` | NodRepository / ConversationTest |
+| `POST /api/messages` | Done | `app.ts:1117` | NodRepository / ConversationTest |
 | `POST /api/messages/:id/dismiss` | Done | `app.ts:899` | NodRepository / ChatLifecycleTest / HostContractTest |
 | `POST /api/messages/:id/pass` | Done | `app.ts:943` | NodRepository / ChatLifecycleTest / HostContractTest |
 | `POST /api/messages/:id/reaction` | Done | `app.ts:781` | NodRepository / ChatLifecycleTest / HostContractTest |
 | `GET /api/messages/around/:id` | Done | `app.ts:688` | NodRepository / ChatLifecycleTest / HostContractTest |
-| `POST /api/messages/audio` | Shallow | `audio-messages.ts:89` | NodRepository / ChatLifecycleTest / HostContractTest |
+| `POST /api/messages/audio` | Done | `audio-messages.ts:89` | VoiceClip / Connection / VoiceParityTest |
 | `GET /api/messages/search` | Done | `app.ts:645` | NodRepository / ChatLifecycleTest / HostContractTest |
 | `GET /api/models` | Done | `models.ts:2072` | ModelsRepository / ModelsTest |
 | `GET /api/models/azure` | Done | `models.ts:2078` | ModelsRepository / ModelsTest |
@@ -122,57 +122,57 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `POST /api/models/connections/:id/refresh` | Done | `models.ts:2128` | ModelsRepository / ModelsTest |
 | `POST /api/models/endpoints` | Done | `models.ts:2084` | ModelsRepository / ModelsTest |
 | `POST /api/models/keys` | Done | `models.ts:2073` | ModelsRepository / ModelsTest |
-| `POST /api/models/oauth` | Shallow | `models.ts:2135` | ModelsRepository / ModelsTest |
+| `POST /api/models/oauth` | Done | `models.ts:2135` | ModelsRepository / ModelsTest (Claude plan is desktop-only) |
 | `DELETE /api/models/oauth/:attempt` | Done | `models.ts:2157` | ModelsRepository / ModelsTest |
-| `GET /api/models/oauth/callback` | Missing | `models.ts:2178` | No direct Android call |
+| `GET /api/models/oauth/callback` | Host-owned | `models.ts:2178` | OAuth redirect handled by models.ts. Phone uses complete and status. |
 | `POST /api/models/oauth/complete` | Done | `models.ts:2170` | ModelsRepository / ModelsTest |
 | `GET /api/models/oauth/status/:attempt` | Done | `models.ts:2145` | ModelsRepository / ModelsTest |
 | `PUT /api/models/routes` | Done | `models.ts:2105` | ModelsRepository / ModelsTest |
 | `PUT /api/models/selection` | Done | `models.ts:2096` | ModelsRepository / ModelsTest |
-| `POST /api/onboarding/profile` | Missing | `onboarding-profile.ts:156` | No direct Android call |
-| `POST /api/onboarding/suggestions` | Missing | `onboarding-suggestions.ts:1292` | No direct Android call |
-| `POST /api/onboarding/updates-email` | Missing | `onboarding-profile.ts:182` | No direct Android call |
+| `POST /api/onboarding/profile` | Done | `onboarding-profile.ts:156` | OnboardingCampaigns / OnboardingCampaignsTest |
+| `POST /api/onboarding/suggestions` | Done | `onboarding-suggestions.ts:1292` | OnboardingCampaigns / OnboardingCampaignsTest |
+| `POST /api/onboarding/updates-email` | Done | `onboarding-profile.ts:182` | OnboardingCampaigns / OnboardingCampaignsTest |
 | `GET /api/payment-requests/:id` | Done | `payments.ts:451` | VaultActions / VaultWriteTest |
-| `POST /api/payment-requests/:id` | Missing | `payments.ts:466` | No direct Android call |
+| `POST /api/payment-requests/:id` | Done | `payments.ts:466` | PaymentClient / VaultPaymentTest |
 | `GET /api/payment-requests/:id/status` | Done | `payments.ts:418` | VaultActions / VaultWriteTest |
 | `POST /api/phone-offer` | Done | `phone-offer.ts:189` | NodRepository / TeamTest |
-| `GET /api/preferences` | Shallow | `triage.ts:82` | CompanionRepository / CompanionWireTest |
-| `PATCH /api/preferences` | Shallow | `triage.ts:83` | CompanionRepository / CompanionWireTest |
-| `GET /api/prepared/:id` | Shallow | `proactivity.ts:367` | CompanionRepository / CompanionWireTest |
+| `GET /api/preferences` | Done | `triage.ts:82` | CompanionRepository / CompanionWireTest |
+| `PATCH /api/preferences` | Done | `triage.ts:83` | CompanionRepository / CompanionWireTest |
+| `GET /api/prepared/:id` | Done | `proactivity.ts:367` | CompanionRepository / CompanionWireTest |
 | `GET /api/privacy` | Done | `privacy.ts:29` | CompanionRepository / CompanionWireTest |
-| `GET /api/schedule-runs` | Shallow | `schedules.ts:1842` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/schedules` | Shallow | `schedules.ts:1793` | WorkRepository / WorkWireTest / WorkTest |
-| `POST /api/schedules` | Shallow | `schedules.ts:1821` | WorkRepository / WorkWireTest / WorkTest |
-| `DELETE /api/schedules/:id` | Shallow | `schedules.ts:1839` | WorkRepository / WorkWireTest / WorkTest |
-| `PATCH /api/schedules/:id` | Shallow | `schedules.ts:1826` | WorkRepository / WorkWireTest / WorkTest |
+| `GET /api/schedule-runs` | Done | `schedules.ts:1842` | WorkRepository / WorkWireTest |
+| `GET /api/schedules` | Done | `schedules.ts:1793` | ScheduleScreen / WorkTest |
+| `POST /api/schedules` | Done | `schedules.ts:1821` | ScheduleScreen / WorkTest |
+| `DELETE /api/schedules/:id` | Done | `schedules.ts:1839` | ScheduleScreen / WorkTest |
+| `PATCH /api/schedules/:id` | Done | `schedules.ts:1826` | ScheduleScreen / WorkTest |
 | `PUT /api/schedules/:id/model` | Done | `schedules.ts:1832` | WorkRepository / WorkWireTest / WorkTest |
 | `POST /api/schedules/:id/preview` | Done | `schedules.ts:1801` | WorkRepository / WorkWireTest / WorkTest |
 | `POST /api/schedules/:id/run` | Done | `schedules.ts:1794` | WorkRepository / WorkWireTest / WorkTest |
 | `POST /api/schedules/:id/runs/:turnId/stop` | Done | `schedules.ts:1797` | WorkRepository / WorkWireTest / WorkTest |
 | `GET /api/schedules/ideas` | Done | `schedule-ideas.ts:157` | WorkRepository / WorkWireTest / WorkTest |
 | `GET /api/session` | Done | `account.ts:214` | CompanionRepository / CompanionWireTest |
-| `POST /api/sleep-notice` | Missing | `sleep-notice.ts:29` | No direct Android call |
-| `GET /api/speech` | Shallow | `speech-settings.ts:69` | CompanionRepository / CompanionWireTest |
-| `POST /api/speech/prepare` | Missing | `speech-settings.ts:76` | No direct Android call |
-| `POST /api/speech/preview` | Shallow | `speech-settings.ts:104` | CompanionRepository / CompanionWireTest |
+| `POST /api/sleep-notice` | Done | `sleep-notice.ts:29` | Conversation / ConversationTest |
+| `GET /api/speech` | Done | `speech-settings.ts:69` | CompanionRepository / VoiceScreen / VoiceParityTest |
+| `POST /api/speech/prepare` | Done | `speech-settings.ts:76` | CompanionRepository / VoiceScreen / VoiceParityTest |
+| `POST /api/speech/preview` | Done | `speech-settings.ts:104` | CompanionRepository / VoiceScreen / VoiceParityTest |
 | `POST /api/speech/voices/refresh` | Done | `speech-settings.ts:70` | CompanionRepository / CompanionWireTest |
-| `GET /api/state` | Shallow | `app.ts:643` | NodRepository / ChatLifecycleTest / HostContractTest |
+| `GET /api/state` | Done | `app.ts:643` | NodRepository / ConversationTest / VoiceParityTest |
 | `GET /api/tasks` | Done | `tasks.ts:1252` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/tasks/:id` | Shallow | `tasks.ts:1276` | WorkRepository / WorkWireTest / WorkTest |
-| `PATCH /api/tasks/:id` | Shallow | `tasks.ts:1253` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/tasks/:id/commands` | Shallow | `tasks.ts:1318` | WorkRepository / WorkWireTest / WorkTest |
+| `GET /api/tasks/:id` | Done | `tasks.ts:1276` | WorkRepository / TaskDetailTest |
+| `PATCH /api/tasks/:id` | Done | `tasks.ts:1253` | WorkRepository / TaskDetailTest |
+| `GET /api/tasks/:id/commands` | Done | `tasks.ts:1318` | WorkRepository / TaskDetailTest |
 | `PUT /api/tasks/:id/model` | Done | `tasks.ts:1267` | WorkRepository / WorkWireTest / WorkTest |
 | `GET /api/tasks/:id/schedule-draft` | Done | `tasks.ts:1346` | WorkRepository / WorkWireTest / WorkTest |
 | `POST /api/tasks/:id/stop` | Done | `tasks.ts:1335` | WorkRepository / WorkWireTest / WorkTest |
-| `POST /api/thread/stop` | Shallow | `app.ts:1213` | NodRepository / ChatLifecycleTest / HostContractTest |
-| `GET /api/traces` | Missing | `turn-traces.ts:53` | No direct Android call |
+| `POST /api/thread/stop` | Done | `app.ts:1213` | NodRepository / ConversationTest |
+| `GET /api/traces` | Done | `turn-traces.ts:53` | HostDiagnostics / HostDiagnosticsTest |
 | `GET /api/trust` | Done | `ledger.ts:1384` | WorkRepository / WorkWireTest / WorkTest |
 | `GET /api/trust/commands/:id` | Done | `ledger.ts:1412` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/trust/entries` | Shallow | `ledger.ts:1385` | WorkRepository / WorkWireTest / WorkTest |
+| `GET /api/trust/entries` | Done | `ledger.ts:1385` | ActivityScreen / WorkWireTest |
 | `GET /api/trust/entries/:id/steps` | Done | `ledger.ts:1400` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/trust/export` | Shallow | `activity-log.ts:288` | WorkRepository / WorkWireTest / WorkTest |
+| `GET /api/trust/export` | Done | `activity-log.ts:288` | ActivityScreen / WorkWireTest |
 | `PUT /api/trust/limit` | Done | `ledger.ts:1422` | WorkRepository / WorkWireTest / WorkTest |
-| `GET /api/turns/:id/trace` | Missing | `turn-traces.ts:54` | No direct Android call |
+| `GET /api/turns/:id/trace` | Done | `turn-traces.ts:54` | HostDiagnostics / HostDiagnosticsTest |
 | `POST /api/uploads` | Done | `app.ts:1310` | Connection / UploadTrayTest |
 | `POST /api/uploads/renew` | Done | `app.ts:1315` | Connection / UploadTrayTest |
 | `GET /api/usage/work` | Done | `ledger.ts:1423` | WorkRepository / WorkWireTest / WorkTest |
@@ -182,7 +182,7 @@ Source: `n8n-io/nod@06ac45b1`, `src/server`, excluding tests. The inventory coun
 | `PATCH /api/vault/:id` | Done | `vault.ts:1147` | TrustRepository / VaultCardsTest / VaultWriteTest |
 | `POST /api/vault/:id/card-number` | Done | `vault.ts:1199` | TrustRepository / VaultCardsTest / VaultWriteTest |
 | `POST /api/vault/:id/details` | Done | `vault.ts:1159` | TrustRepository / VaultCardsTest / VaultWriteTest |
-| `GET /api/vault/:id/icon` | Missing | `vault.ts:1215` | No direct Android call |
+| `GET /api/vault/:id/icon` | Done | `vault.ts:1215` | VaultPayment / VaultPaymentTest |
 | `POST /api/vault/:id/password` | Done | `vault.ts:1183` | TrustRepository / VaultCardsTest / VaultWriteTest |
-| `GET /api/vault/activity` | Shallow | `vault-access.ts:345` | TrustRepository / VaultCardsTest / VaultWriteTest |
+| `GET /api/vault/activity` | Done | `vault-access.ts:345` | VaultPayment / VaultPaymentTest |
 | `POST /api/vault/import` | Done | `vault.ts:1136` | TrustRepository / VaultCardsTest / VaultWriteTest |

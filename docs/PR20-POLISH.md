@@ -1,4 +1,16 @@
-# PR #20 review draft · Nod 0.14.0 (20)
+# PR #20 · Android 0.16.0 (23)
+
+See [the feature register](PARITY.md), [the host API inventory](HOST-ROUTES.md), [card targets](CARDS.md) and [browser controls](BROWSER.md). Build 23 uses the existing app ID and release workflow. No change to keystore configuration.
+
+![Optional campaigns, conversation controls and gated features at phone width](screens/pr20-parity.webp)
+
+These are Robolectric fixture captures, not a live Nod account. `SecondaryShots` covers the three panels. Review device-only checks separately. `HostExtensionsTest` and `BrowserAgentTest` supply capability-positive and capability-negative cases without claiming server availability.
+
+**Motion compared with `e49a315`:** The spend breakdown now opens for additional receipt data with the same spatial and effect specs. The microphone reads real levels from PCM instead of the previous AAC encoder and retains the same morph and haptic transitions. No deletions of the navigation pill, frosted chrome, predictive back, swipe reply, long-press blur, reactions, avatar orbit, poses or dancing dots. The supplied adaptive ring and dot, high-contrast backing, reduced-motion behavior and pose previews are retained.
+
+## Historical review, superseded by build 23
+
+### Android 0.14.0 (20)
 
 Continues `c368d4f` on `claude/gifted-dirac-6fudb3`. No application ID or signing configuration change. No merge or deployment.
 

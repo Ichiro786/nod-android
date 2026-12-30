@@ -11,16 +11,16 @@ Nod's source, not yet against a live v0.11.4 server (see `docs/PARITY.md`).
 ## Features
 
 - Main and bot chats with streaming Markdown, swipe to reply, long-press reactions,
-  ordered sends, retry, attachments, audio messages and offline read-aloud.
+  quote selection, queued follow-ups, steering, retry, attachments, captioned audio and offline read-aloud.
 - Pick a bot with @, review delegated tasks and jump to the question or result in chat.
   Use **+ → Clear chat** in the main conversation to start fresh.
 - Approve supported actions, answer questions, and take control of the browser
-  when Nod requests it. Add logins through a biometric vault form. Finish payments
-  and sensitive or ambiguous actions on your computer.
+  when Nod requests it. Add logins through a biometric vault form. Review eligible payment checks in a secure biometric sheet.
+  Finish unsupported or ambiguous requests on your computer. Never send codes in chat.
 - Manage model connections and reasoning, apps, channels, tasks, schedules, memory,
   skills and alert preferences. Review spending and pending decisions in Activity.
 - Preview artifacts and save new versions of supported CSV, TSV and XLSX sheets.
-- A six-pose avatar, floating navigation, system, light, dark and AMOLED themes,
+- A nine-pose avatar, floating navigation, system, light, dark and AMOLED themes,
   and Material You on Android 12 or newer.
 
 Live updates use SSE. Optional background checks use Android JobScheduler. See [compatibility and release checks](docs/PARITY.md).
