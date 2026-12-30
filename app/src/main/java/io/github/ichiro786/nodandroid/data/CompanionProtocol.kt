@@ -42,9 +42,33 @@ internal data class PreparedWork(
     val state: String,
     val unknowns: List<String> = emptyList(),
     val sources: List<PreparedSource> = emptyList(),
+    val id: String = "",
+    val url: String? = null,
+    val category: String? = null,
+    val summary: String? = null,
+    val benefit: String? = null,
+    val delayCost: String? = null,
+    val impact: String? = null,
+    val deadline: String? = null,
+    val nextCheck: String? = null,
+    val snoozedUntil: String? = null,
+    val notifiedAt: String? = null,
+    val feedback: String? = null,
 )
 
-@Serializable internal data class PreparedSource(val label: String, val url: String? = null)
+@Serializable internal data class PreparedSource(
+    val label: String,
+    val url: String? = null,
+    val sourceId: String? = null,
+    val checkedAt: String? = null,
+)
+
+internal data class PreparedLink(
+    val id: String,
+    val title: String,
+    val at: String,
+    val messageId: String? = null,
+)
 
 @Serializable
 internal data class FeedbackContext(
@@ -103,6 +127,61 @@ internal fun preparedId(link: String, origin: String): String? {
         url.rawPath
     }
     return path.takeIf { it.startsWith("/prepared/") }?.removePrefix("/prepared/")?.takeIf(wireUuid::matches)
+}
+
+private val preparedLinkCandidate = Regex("""(?<![/\w.-])(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"')\]]*)?/prepared/[0-9a-fA-F-]{36}(?:[?#][^\s<>"')\]]*)?""")
+private val markdownPreparedLink = Regex("""\[([^\]\r\n]{1,120})]\(((?:[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"')\]]*)?/prepared/[0-9a-fA-F-]{36}(?:[?#][^\s<>"')\]]*)?)\)""")
+
+internal fun extractPreparedLinks(text: String, origin: String): List<Pair<String, String?>> {
+    val labeled = linkedMapOf<String, String?>()
+    markdownPreparedLink.findAll(text).forEach { match ->
+        val id = preparedId(match.groupValues[2], origin) ?: return@forEach
+        val label = match.groupValues[1].trim().takeIf { it.isNotEmpty() }
+        labeled.putIfAbsent(id, label)
+    }
+    preparedLinkCandidate.findAll(text).forEach { match ->
+        val id = preparedId(match.value, origin) ?: return@forEach
+        labeled.putIfAbsent(id, null)
+    }
+    return labeled.entries.map { it.key to it.value }
+}
+
+internal fun Home.preparedLinks(extraRuns: List<Run> = emptyList()): List<PreparedLink> {
+    val base = origin ?: return emptyList()
+    val found = linkedMapOf<String, PreparedLink>()
+    messages.asReversed().forEach { message ->
+        if (message.botId != botId || message.role != "assistant" || message.id in hidden ||
+            message.turnId in verification || message.computerOnly || message.unsupported
+        ) return@forEach
+        message.card()?.links?.forEach { link ->
+            val id = preparedId(link.url, base) ?: return@forEach
+            val label = link.label.trim().takeIf { it.isNotEmpty() && !it.equals("Details", ignoreCase = true) }
+            found.putIfAbsent(id, PreparedLink(id, label ?: "Prepared work", message.createdAt, message.id))
+        }
+        val content = listOfNotNull(message.text, message.displayText).joinToString("\n")
+        extractPreparedLinks(content, base).forEach { (id, label) ->
+            found.putIfAbsent(id, PreparedLink(id, label ?: "Prepared work", message.createdAt, message.id))
+        }
+    }
+    val scheduleIds = schedules.map { it.id }.toSet()
+    val messageIds = messages.map { it.id }.toSet()
+    (extraRuns + runs).sortedByDescending { it.createdAt }.forEach { run ->
+        val scoped = run.scheduleId in scheduleIds || (run.messageId != null && run.messageId in messageIds)
+        if (!scoped) return@forEach
+        val content = listOfNotNull(run.messageText, run.messagePreview).joinToString("\n")
+        extractPreparedLinks(content, base).forEach { (id, label) ->
+            found.putIfAbsent(
+                id,
+                PreparedLink(
+                    id,
+                    label ?: run.title.ifBlank { "Prepared work" },
+                    run.createdAt,
+                    run.messageId?.takeIf { it in messageIds },
+                ),
+            )
+        }
+    }
+    return found.values.sortedByDescending { it.at }
 }
 
 private fun URI.httpsPort() = if (port == -1) 443 else port

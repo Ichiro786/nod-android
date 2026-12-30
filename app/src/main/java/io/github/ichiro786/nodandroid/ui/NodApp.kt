@@ -88,6 +88,7 @@ internal sealed interface NodRoute {
     /** Spending and activity pushed from Settings, rather than switching to the Activity tab. */
     @Serializable data object Usage : NodRoute
     @Serializable data object Notifications : NodRoute
+    @Serializable data class Prepared(val id: String) : NodRoute
 }
 
 internal fun trustSegment(name: String?): TrustSegment? = TrustSegment.entries.firstOrNull { it.name == name }
@@ -167,6 +168,7 @@ internal fun NodApp(
     val settingsChrome = settings || inApps || trustPage != null || inUsage || inNotifications
     val inVoice = entry?.destination?.hasRoute<NodRoute.Voice>() == true
     val inModels = entry?.destination?.hasRoute<NodRoute.Models>() == true
+    val inPrepared = entry?.destination?.hasRoute<NodRoute.Prepared>() == true
     val haze = rememberHazeState()
     val headerScrollBlur = remember { HeaderScrollBlur() }
     val agent = io.github.ichiro786.nodandroid.ui.components.rememberAgentSheetState()
@@ -346,7 +348,8 @@ internal fun NodApp(
                                 nav.navigate(NodRoute.Apps(it)) { launchSingleTop = true }
                             }, { nav.navigate(NodRoute.Models) { launchSingleTop = true } }, openUsage,
                                 { taskOrigin = null; nav.navigate(NodRoute.TaskDetail(it)) { launchSingleTop = true } },
-                                showMessageInfo = appearance.showMessageInfo)
+                                showMessageInfo = appearance.showMessageInfo,
+                                openPrepared = { id -> nav.navigate(NodRoute.Prepared(id)) { launchSingleTop = true } })
                         }
                     }
                     place<NodRoute.Tasks>(gate) {
@@ -372,7 +375,8 @@ internal fun NodApp(
                             val rails = ActivityRails(made,
                                 openTask = { id, origin -> taskOrigin = origin; nav.navigate(NodRoute.TaskDetail(id)) },
                                 openTasks = { taskSegment = it; switchTab(NodTab.Tasks) },
-                                openArtifacts = openArtifacts, openHistory = openUsage)
+                                openArtifacts = openArtifacts, openHistory = openUsage,
+                                openPrepared = { id -> nav.navigate(NodRoute.Prepared(id)) { launchSingleTop = true } })
                             ActivityScreen(home, repository, currentWork, padding, rails) { switchTab(NodTab.Chat) }
                         }
                     }
@@ -460,6 +464,11 @@ internal fun NodApp(
                             ModelsScreen(currentModels, currentModelState, onboarding = false, health = repository.health.collectAsStateWithLifecycle().value, onExit = { nav.popBackStack() })
                         }
                     }
+                    place<NodRoute.Prepared>(gate) { page ->
+                        key(currentCompanion) {
+                            PreparedScreen(page.toRoute<NodRoute.Prepared>().id, home, currentCompanion, padding)
+                        }
+                    }
                 }
             }
 
@@ -472,7 +481,7 @@ internal fun NodApp(
                     Chrome.Settings -> SettingsHeader(haze, onBack = { nav.popBackStack() }, title = headerTitle[0])
                     Chrome.None -> Spacer(Modifier.fillMaxWidth())
                     Chrome.Floating -> FloatingHeader(haze, if (selected == NodTab.Chat) voice.over(home.state) else home.state, null, ::openDrawer, openSettings,
-                        onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice) ({ nav.popBackStack() }) else null,
+                        onBack = if (inTask || inChannel || inArtifacts || inSkills || inVoice || inPrepared) ({ nav.popBackStack() }) else null,
                         chat = home.bot?.name?.takeIf { selected == NodTab.Chat }, onChat = { chatPanel = "Chats" },
                         scrollBlur = headerScrollBlur, agent = agent)
                 }

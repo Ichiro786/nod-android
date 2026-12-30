@@ -61,6 +61,8 @@ internal class WorkRepository(
     suspend fun ideas() = client.get<ScheduleIdeas>("schedules/ideas")
     suspend fun history(id: String, cursor: String? = null) = client.get<Runs>(query("schedule-runs",
         "scheduleId" to id.pathId(), "cursor" to cursor))
+    suspend fun allRuns(limit: Int = 40, cursor: String? = null) = client.get<Runs>(query("schedule-runs",
+        "limit" to limit.coerceIn(1, 100).toString(), "cursor" to cursor))
     suspend fun preview(id: String, timing: JsonObject) = wire.decodeFromString<SchedulePreview>(
         client.request("schedules/${id.pathId()}/preview", JsonObject(timing - "kind")))
     suspend fun saveSchedule(id: String?, body: JsonObject) = change(

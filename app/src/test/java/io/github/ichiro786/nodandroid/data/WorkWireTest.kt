@@ -196,4 +196,39 @@ class WorkWireTest {
         assertTrue(seen[2].contains("to=2026-12-15"))
         assertTrue(seen[2].contains("session=$session"))
     }
+
+    @Test fun parsesScheduleObservationsActiveRunDetailsAndQuietRuns() {
+        val schedule = wire.decodeFromString<Schedule>("""{
+            "id":"s1","title":"Check fare","prompt":"Check train fare","enabled":true,
+            "revision":3,"timeZone":"UTC","cron":"0 8 * * *",
+            "baselineObservation":{"status":"verified","sourceUrl":"https://rail.example/fare","summary":"Base fare","checkedAt":"2026-12-14T08:00:00Z","value":"$42"},
+            "activeRun":{"runId":"run-1","turnId":"turn-1","status":"waiting","questionMessageId":"11111111-1111-4111-8111-111111111111"}
+        }""")
+        assertEquals("verified", schedule.baselineObservation?.status)
+        assertEquals("$42", schedule.baselineObservation?.value)
+        assertEquals("run-1", schedule.activeRun?.runId)
+        assertEquals("11111111-1111-4111-8111-111111111111", schedule.activeRun?.questionMessageId)
+
+        val history = wire.decodeFromString<Runs>("""{
+            "runs":[
+                {"id":"r1","scheduleId":"s1","turnId":"t1","scheduledFor":"2026-12-15T07:55:00Z","timeZone":"UTC","status":"succeeded","createdAt":"2026-12-15T08:00:00Z","quiet":true,"attachmentMessageId":"22222222-2222-4222-8222-222222222222","observation":{"status":"unavailable","sourceUrl":"https://rail.example/fare","summary":"Timed out","checkedAt":"2026-12-15T08:00:00Z","value":null}},
+                {"id":"r2","scheduleId":"s1","status":"succeeded","createdAt":"2026-12-14T08:00:00Z"}
+            ],
+            "nextCursor":null
+        }""")
+        val first = history.runs[0]
+        assertEquals("t1", first.turnId)
+        assertEquals("2026-12-15T07:55:00Z", first.scheduledFor)
+        assertTrue(first.quiet)
+        assertEquals("22222222-2222-4222-8222-222222222222", first.attachmentMessageId)
+        assertEquals("unavailable", first.observation?.status)
+        assertNull(first.observation?.value)
+
+        val legacy = history.runs[1]
+        assertNull(legacy.turnId)
+        assertNull(legacy.scheduledFor)
+        assertFalse(legacy.quiet)
+        assertNull(legacy.observation)
+        assertNull(legacy.attachmentMessageId)
+    }
 }

@@ -350,6 +350,13 @@ internal data class Streams(
             Instant.parse(updatedAt).atZone(zone).toLocalDate() == day
         }.getOrDefault(false)
 }
+@Serializable internal data class ScheduleObservation(
+    val status: String,
+    val sourceUrl: String,
+    val summary: String,
+    val checkedAt: String,
+    val value: String? = null,
+)
 @Serializable internal data class Schedule(
     val id: String, val title: String, val enabled: Boolean, val nextRun: String? = null,
     val lastRun: Run? = null, val botId: String? = null, val prompt: String = "",
@@ -357,12 +364,16 @@ internal data class Streams(
     val timeZone: String = "UTC", val revision: Int? = null, val activeRun: ActiveRun? = null,
     val monthlyUsd: Double? = null, val runUsd: Double? = null, val watch: List<String>? = null,
     val model: ModelSelection? = null, val needsInstruction: Boolean = false,
+    val baselineObservation: ScheduleObservation? = null,
 )
 @Serializable internal data class Run(
     val scheduleId: String, val status: String, val createdAt: String, val messagePreview: String? = null,
     val messageId: String? = null, val messageText: String? = null, val title: String = "",
     val id: String = "", val costUsd: Double? = null, val error: String? = null,
     val modelFailed: Boolean = false, val delivery: RunDelivery? = null,
+    val turnId: String? = null, val scheduledFor: String? = null, val timeZone: String? = null,
+    val observation: ScheduleObservation? = null, val attachmentMessageId: String? = null,
+    val quiet: Boolean = false,
 )
 @Serializable internal data class Runs(val runs: List<Run>, val nextCursor: String? = null)
 

@@ -138,7 +138,12 @@ internal data class TokenBand(
     }
 }
 
-@Serializable internal data class ActiveRun(val turnId: String, val status: String)
+@Serializable internal data class ActiveRun(
+    val turnId: String,
+    val status: String,
+    val runId: String? = null,
+    val questionMessageId: String? = null,
+)
 @Serializable internal data class SchedulePreview(val nextRun: String? = null)
 @Serializable internal data class ScheduleIdeas(val ideas: List<ScheduleIdea>)
 @Serializable internal data class ScheduleIdea(val title: String, @kotlinx.serialization.SerialName("when") val timingLabel: String,
@@ -247,16 +252,26 @@ internal fun Schedule.timing(): ScheduleTiming {
     )
 }
 
-internal fun scheduleBody(title: String, prompt: String, saved: Schedule?, timing: ScheduleTiming, now: Instant, botId: String? = null): JsonObject? {
+internal fun scheduleBody(
+    title: String,
+    prompt: String,
+    saved: Schedule?,
+    timing: ScheduleTiming,
+    now: Instant,
+    botId: String? = null,
+    clearWatch: Boolean = false,
+): JsonObject? {
     if (title.isBlank() || prompt.isBlank() || (saved != null && saved.revision == null)) return null
     val original = saved?.timing()
     val comparable = timing.fields(Instant.MIN)
     val sameTiming = original == timing || (comparable != null && comparable == original?.fields(Instant.MIN))
     val fields = if (sameTiming) null else timing.fields(now) ?: return null
+    val dropWatch = clearWatch && saved != null && !saved.watch.isNullOrEmpty() && timing.frequency != Frequency.Once
     val body = buildJsonObject {
         if (saved?.title != title.trim()) put("title", title.trim())
         if (saved?.prompt != prompt.trim()) put("prompt", prompt.trim())
         fields?.forEach { (key, value) -> put(key, value) }
+        if (dropWatch) put("watch", JsonNull)
     }
     if (body.isEmpty()) return null
     return buildJsonObject {

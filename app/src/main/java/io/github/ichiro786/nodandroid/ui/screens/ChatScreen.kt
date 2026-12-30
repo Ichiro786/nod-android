@@ -66,6 +66,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     consumed: () -> Unit, tasks: () -> Unit, chats: () -> Unit,
     openArtifacts: () -> Unit, requestedFile: Attachment?, consumedFile: () -> Unit, openChannel: (String) -> Unit, openDiscovery: (String) -> Unit,
     openModels: () -> Unit, openUsage: () -> Unit, openTask: (String) -> Unit = {}, showMessageInfo: Boolean = false,
+    openPrepared: (String) -> Unit = {},
 ) {
     var handoff by remember(repository.remote, home.botId) { mutableStateOf<String?>(null) }
     handoff?.let { HandoffViewer(it, repository) { handoff = null } }
@@ -94,10 +95,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val chosen = remember(home.bot, snapshot) { repository.chatModel() }
     val showModels by rememberUpdatedState(openModels)
     val showUsage by rememberUpdatedState(openUsage)
+    val showPrepared by rememberUpdatedState(openPrepared)
     val links = remember(systemLinks, origin) {
         object : UriHandler {
             override fun openUri(uri: String) {
                 origin?.let { artifactLinkId(uri, it) }?.let { openFile(Attachment(it, "Artifact")); return }
+                origin?.let { preparedId(uri, it) }?.let { showPrepared(it); return }
                 val id = origin?.let { discoveryId(uri, it) }
                 if (id != null) {
                     openProposal(id)

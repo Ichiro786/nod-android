@@ -4,13 +4,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
 import java.time.Instant
@@ -53,15 +58,146 @@ internal fun ScheduleTiming.cadence(): String {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, models: ModelsRepository?, close: () -> Unit, edit: () -> Unit) {
+internal fun ObservationBlock(
+    title: String,
+    observation: ScheduleObservation,
+    onLinkError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            StatusPill(
+                if (observation.status == "verified") "Verified" else "Unavailable",
+                warning = observation.status != "verified",
+                quiet = observation.status == "verified",
+            )
+        }
+        observation.value?.takeIf { it.isNotBlank() }?.let {
+            SelectionContainer { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        }
+        if (observation.summary.isNotBlank()) {
+            Text(observation.summary, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Caption("Checked ${local(observation.checkedAt)}")
+        val url = observation.sourceUrl.takeIf { httpsAddress(it) != null && !it.contains("nodpair:", ignoreCase = true) }
+        if (url != null) {
+            TextButton({
+                if (!openModelLink(context, url)) onLinkError("Couldn’t open observation source.")
+            }, Modifier.heightIn(min = 48.dp)) { Text("Open source") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RunRowCard(
+    run: Run,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onLinkError: (String) -> Unit,
+    showTitle: Boolean = false,
+    origin: String? = null,
+    online: Boolean = true,
+    openMessage: ((String) -> Unit)? = null,
+    openPrepared: ((String) -> Unit)? = null,
+) {
+    Panel {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(
+                run.status.statusLabel(),
+                warning = run.status == "failed" || run.modelFailed,
+                quiet = run.quiet,
+            )
+            if (run.quiet) StatusPill("Quiet check", quiet = true)
+            run.delivery?.label()?.takeIf { it.isNotBlank() }?.let { StatusPill(it, quiet = true) }
+        }
+        if (showTitle && run.title.isNotBlank()) {
+            Text(run.title, style = MaterialTheme.typography.titleMedium)
+        }
+        val timingLine = listOfNotNull(
+            run.scheduledFor?.takeIf { it.isNotBlank() && it != run.createdAt }?.let { "Due ${local(it)}" },
+            "Started ${local(run.createdAt)}",
+        ).joinToString(" · ")
+        Caption(timingLine)
+        run.costUsd?.let { Caption(dollars(it)) }
+        if (run.modelFailed) {
+            Text(
+                "The model couldn’t finish this run",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        val preview = if (run.modelFailed) run.error ?: run.messagePreview else run.messagePreview ?: run.error
+        when {
+            !preview.isNullOrBlank() -> Text(preview)
+            run.quiet -> Text(
+                "Finished quietly without sending a message.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        run.observation?.let { obs -> ObservationBlock("Observation", obs, onLinkError) }
+        val text = run.messageText?.takeUnless { it == run.messagePreview }
+        val jumpId = run.messageId?.takeIf(wireUuid::matches) ?: run.attachmentMessageId?.takeIf(wireUuid::matches)
+        val prepared = remember(run.messageText, run.messagePreview, origin) {
+            if (origin == null) emptyList()
+            else extractPreparedLinks(listOfNotNull(run.messageText, run.messagePreview).joinToString("\n"), origin)
+        }
+        if (expanded && text != null) {
+            SelectionContainer { Text(text) }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (text != null) {
+                FilledTonalButton(onToggleExpand, Modifier.heightIn(min = 48.dp)) {
+                    Text(if (expanded) "Hide result" else "Read result")
+                }
+            }
+            if (openMessage != null && jumpId != null) {
+                OutlinedButton({ openMessage(jumpId) }, Modifier.heightIn(min = 48.dp), enabled = online) {
+                    Text(if (run.messageId == null && run.attachmentMessageId != null) "Open files in chat" else "Show in chat")
+                }
+            }
+            if (openPrepared != null) {
+                prepared.forEach { (id, label) ->
+                    FilledTonalButton({ openPrepared(id) }, Modifier.heightIn(min = 48.dp)) {
+                        Text(label ?: "Open prepared work")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ScheduleInfo(
+    schedule: Schedule,
+    home: Home,
+    work: WorkRepository,
+    models: ModelsRepository?,
+    close: () -> Unit,
+    edit: () -> Unit,
+    openMessage: ((String) -> Unit)? = null,
+    openPrepared: ((String) -> Unit)? = null,
+) {
     val history = workRead(work to schedule.id, home.refreshCount) { work.history(schedule.id) }
     val action = rememberWorkAction()
     val first = history.value
     var extra by remember(schedule.id, first?.nextCursor) { mutableStateOf<List<Run>>(emptyList()) }
     var cursor by remember(schedule.id, first?.nextCursor) { mutableStateOf<String?>(null) }
+    var loadingMore by remember(schedule.id) { mutableStateOf(false) }
     var expanded by rememberSaveable(schedule.id) { mutableStateOf<String?>(null) }
     var stopTarget by remember { mutableStateOf<String?>(null) }
+    var linkError by remember(schedule.id) { mutableStateOf<String?>(null) }
     val rows = (first?.runs.orEmpty() + extra).distinctBy { it.id }
     val next = if (extra.isEmpty()) first?.nextCursor else cursor
     val enabled = home.online && !action.busy
@@ -91,17 +227,38 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                     Caption(if (timing.frequency == Frequency.Custom) "${timing.cron} · ${timing.zone}" else "${timing.cadence()} · ${timing.zone}")
                     schedule.monthlyUsd?.let { Caption("${dollars(it)} estimated monthly") }
                     schedule.runUsd?.let { Caption("${dollars(it)} estimated per run") }
+                    val watchCount = schedule.watch?.size ?: 0
+                    if (watchCount > 0) {
+                        Caption("Watching $watchCount connected ${if (watchCount == 1) "account" else "accounts"} to skip unchanged runs")
+                    }
                     Text(schedule.prompt)
-                    if (schedule.needsInstruction) Caption("Edit the instructions before resuming.")
-                    OutlinedButton({ deleting = true }, enabled = enabled && active == null) { Text("Delete schedule") }
+                    schedule.baselineObservation?.let { obs ->
+                        HorizontalDivider()
+                        ObservationBlock("Baseline observation", obs) { linkError = it }
+                    }
+                    if (schedule.needsInstruction) {
+                        Text(
+                            "Edit the instructions and save before resuming or running this schedule.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (active != null) {
+                        Caption("Stop the active run before deleting this schedule.")
+                    }
+                    OutlinedButton({ deleting = true }, Modifier.heightIn(min = 48.dp), enabled = enabled && active == null) {
+                        Text("Delete schedule")
+                    }
                     if (models != null) {
-                        FilledTonalButton({ picking = !picking; if (picking) models.load() }, enabled = enabled) { Text("Change schedule model") }
+                        FilledTonalButton({ picking = !picking; if (picking) models.load() }, Modifier.heightIn(min = 48.dp), enabled = enabled) {
+                            Text("Change schedule model")
+                        }
                         if (picking) {
                             val state by models.state.collectAsState()
                             val save: (ModelSelection?) -> Unit = { choice ->
                                 action.perform("Couldn’t change model.") { work.scheduleModel(schedule.id, choice); picking = false }
                             }
-                            FilledTonalButton({ save(null) }, enabled = enabled) { Text("Use default model") }
+                            FilledTonalButton({ save(null) }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Use default model") }
                             state.snapshot?.let {
                                 ModelPicker(it, ModelTarget.Chat, Modifier.heightIn(max = 400.dp), null, enabled,
                                     { save(it) }, {}, botChoice = schedule.model, taskPicker = true)
@@ -112,22 +269,30 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                 }
             }
             item {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorkError(action.error)
+                    WorkError(linkError)
+                    if (active?.status == "waiting" && active.questionMessageId != null && openMessage != null && wireUuid.matches(active.questionMessageId)) {
+                        Button(
+                            { openMessage(active.questionMessageId) },
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = home.online,
+                        ) { Text("Review question in chat") }
+                    }
                     WorkActions {
                         if (active != null) {
-                            Button({ stopTarget = active.turnId }, enabled = enabled) { Text("Stop run") }
+                            Button({ stopTarget = active.turnId }, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text("Stop run") }
                         } else {
                             Button({
                                 action.perform("Couldn’t start the run. Check its history before retrying.") {
                                     work.runNow(schedule.id, checkNotNull(revision))
                                     history.retry++
                                 }
-                            }, enabled = enabled && revision != null && !starting && !schedule.needsInstruction) {
+                            }, Modifier.heightIn(min = 48.dp), enabled = enabled && revision != null && !starting && !schedule.needsInstruction) {
                                 Text(if (starting) "Run requested" else "Run now")
                             }
                         }
-                        OutlinedButton(edit, enabled = enabled && revision != null) { Text("Edit") }
+                        OutlinedButton(edit, Modifier.heightIn(min = 48.dp), enabled = enabled && revision != null) { Text("Edit") }
                         val expired = schedule.kind == "once" && runCatching {
                             schedule.runAt?.let { Instant.parse(it) <= Instant.now() } == true
                         }.getOrDefault(false)
@@ -135,45 +300,43 @@ internal fun ScheduleInfo(schedule: Schedule, home: Home, work: WorkRepository, 
                             action.perform("Couldn’t update this schedule.") {
                                 work.setScheduleEnabled(schedule.id, checkNotNull(revision), !schedule.enabled)
                             }
-                        }, enabled = enabled && revision != null && (schedule.enabled || !schedule.needsInstruction)) {
+                        }, Modifier.heightIn(min = 48.dp), enabled = enabled && revision != null && (schedule.enabled || !schedule.needsInstruction)) {
                             Text(if (schedule.enabled) "Pause" else "Resume")
                         }
                     }
                 }
             }
-            item { Text("Run history", style = MaterialTheme.typography.titleMedium) }
+            item { Text("Run history", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
             if (history.error) item { WorkError("Couldn’t load run history.") { history.retry++ } }
             if (first == null && !history.error) item { WorkLoading() }
             if (first != null && rows.isEmpty()) item { EmptyPanel("This schedule hasn’t run yet.") }
             items(rows, key = { it.id }) { run ->
-                Panel {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusPill(run.status)
-                        Caption(local(run.createdAt))
-                    }
-                    listOfNotNull(run.costUsd?.let(::dollars), run.delivery?.label()).takeIf { it.isNotEmpty() }
-                        ?.let { Caption(it.joinToString(" · ")) }
-                    if (run.modelFailed) Text("The model couldn’t finish this run", style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.error)
-                    val preview = if (run.modelFailed) run.error ?: run.messagePreview else run.messagePreview ?: run.error
-                    preview?.let { Text(it) }
-                    val text = run.messageText?.takeUnless { it == run.messagePreview }
-                    if (text != null) {
-                        if (expanded == run.id) Text(text)
-                        FilledTonalButton({ expanded = if (expanded == run.id) null else run.id }) {
-                            Text(if (expanded == run.id) "Hide result" else "Read result")
-                        }
-                    }
-                }
+                RunRowCard(
+                    run = run,
+                    expanded = expanded == run.id,
+                    onToggleExpand = { expanded = if (expanded == run.id) null else run.id },
+                    onLinkError = { linkError = it },
+                    origin = home.origin,
+                    online = home.online,
+                    openMessage = openMessage,
+                    openPrepared = openPrepared,
+                )
             }
             if (next != null) item {
                 FilledTonalButton({
+                    loadingMore = true
                     action.perform("Couldn’t load earlier runs.") {
-                        val page = work.history(schedule.id, next)
-                        extra = extra + page.runs
-                        cursor = page.nextCursor
+                        try {
+                            val page = work.history(schedule.id, next)
+                            extra = (extra + page.runs).distinctBy { it.id }
+                            cursor = page.nextCursor
+                        } finally {
+                            loadingMore = false
+                        }
                     }
-                }, enabled = enabled) { Text("Earlier runs") }
+                }, Modifier.heightIn(min = 48.dp), enabled = enabled && !loadingMore) {
+                    Text(if (loadingMore) "Loading…" else "Earlier runs")
+                }
             }
         }
     }
@@ -210,11 +373,12 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
     var date by remember { mutableStateOf(default.date) }
     var day by remember { mutableStateOf(default.day) }
     var cron by remember { mutableStateOf(default.cron) }
+    var clearWatch by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Pair<ScheduleTiming, String>?>(null) }
     val timing = ScheduleTiming(frequency, time, zone, date, day, cron)
     val action = rememberWorkAction()
     val now = Instant.now()
-    val body = scheduleBody(title, prompt, base, timing, now, home.botId)
+    val body = scheduleBody(title, prompt, base, timing, now, home.botId, clearWatch = clearWatch)
     val timingFields = timing.fields(now)
     val stale = base != null && base.revision != saved?.revision
     val safe = repository.safeInput(title) && repository.safeInput(prompt) &&
@@ -236,12 +400,22 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
                 if (frequency == Frequency.Monthly && day.toIntOrNull() !in 1..31) day = "1"
                 if (frequency == Frequency.Weekly && day.toIntOrNull() !in 0..6) day = "1"
             }
+            val baseWatchCount = base?.watch?.size ?: 0
             if (frequency == Frequency.Once) {
                 WorkField(date, { date = it }, "Date (YYYY-MM-DD)", enabled)
-                if (!base?.watch.isNullOrEmpty()) {
+                if (baseWatchCount > 0) {
                     Text("Switching to Once removes the connected-account trigger.",
                         style = MaterialTheme.typography.bodySmall)
                 }
+            } else if (baseWatchCount > 0) {
+                SwitchRow(
+                    title = "Skip unchanged runs",
+                    detail = if (clearWatch) "Saving turns off watching for $baseWatchCount connected ${if (baseWatchCount == 1) "account" else "accounts"}."
+                    else "Watching $baseWatchCount connected ${if (baseWatchCount == 1) "account" else "accounts"} for changes.",
+                    checked = !clearWatch,
+                    onChange = { keep -> clearWatch = !keep },
+                    enabled = enabled,
+                )
             }
             if (frequency == Frequency.Custom) WorkField(cron, { cron = it }, "Cron (five fields)", enabled)
             else WorkField(time, { time = it }, "Time (24-hour HH:MM)", enabled)
@@ -271,7 +445,7 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
                     }
                     preview = timing to label
                 }
-            }, Modifier.fillMaxWidth(), enabled = enabled && !stale && (timingFields != null || base?.timing() == timing) &&
+            }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled && !stale && (timingFields != null || base?.timing() == timing) &&
                 (!mayPreviewRemotely || home.online)) { Text("Preview next run") }
             preview?.takeIf { it.first == timing }?.let { Caption(it.second) }
             Button({
@@ -292,7 +466,7 @@ internal fun ScheduleEditor(saved: Schedule?, home: Home, repository: NodReposit
 private fun TimingMenu(label: String, selected: String, values: List<String>, enabled: Boolean, change: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton({ open = true }, Modifier.fillMaxWidth(), enabled = enabled) {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled) {
             Text("$label · $selected", Modifier.weight(1f))
             Icon(Icons.Default.ArrowDropDown, null)
         }
@@ -302,22 +476,71 @@ private fun TimingMenu(label: String, selected: String, values: List<String>, en
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ScheduleIdeasSheet(home: Home, work: WorkRepository, close: () -> Unit, choose: (ScheduleIdea) -> Unit) {
-    val data = workRead(work, Unit) { work.ideas() }
-    val ideas = data.value?.ideas?.filter { !it.sensitive }
+internal fun ScheduleIdeasSheet(
+    home: Home,
+    work: WorkRepository,
+    close: () -> Unit,
+    choose: (ScheduleIdea) -> Unit,
+    onCreate: ((ScheduleDraft) -> Unit)? = null,
+    safeInput: (String) -> Boolean = { true },
+) {
+    val data = workRead(work, home.refreshCount) { work.ideas() }
+    val allIdeas = data.value?.ideas.orEmpty()
+    val ideas = if (data.value == null) null else allIdeas.filter { !it.sensitive && safeInput(it.title) }
+    val hiddenSensitive = allIdeas.any { it.sensitive }
     WorkSheet("Schedule ideas", close) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Caption("Suggestions from recent chats when memory is on.")
+            TextButton({ data.retry++ }, Modifier.heightIn(min = 48.dp), enabled = home.online) {
+                Text("Refresh")
+            }
+        }
         WorkError("Couldn’t load ideas.".takeIf { data.error }) { data.retry++ }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ideas == null && !data.error) item { WorkLoading() }
-            if (ideas?.isEmpty() == true) item { EmptyPanel("No schedule ideas to show.") }
-            items(ideas.orEmpty()) { idea ->
+            if (ideas?.isEmpty() == true) item {
+                EmptyPanel(
+                    "No schedule ideas to show.",
+                    "Ideas appear after recurring requests show up in recent chats with memory enabled.",
+                )
+            }
+            items(ideas.orEmpty(), key = { "${it.title}:${it.timingLabel}:${it.app.orEmpty()}" }) { idea ->
                 Panel {
-                    Text(idea.title, style = MaterialTheme.typography.titleMedium)
-                    Caption(listOfNotNull(idea.timingLabel, idea.app).joinToString(" · "))
-                    FilledTonalButton({ choose(idea) }) { Text("Discuss in Chat") }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        idea.app?.takeIf { it.isNotBlank() }?.let { AppMark(it, it) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(idea.title, style = MaterialTheme.typography.titleMedium)
+                            Caption(listOfNotNull(idea.timingLabel, idea.app).joinToString(" · "))
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton({ choose(idea) }, Modifier.heightIn(min = 48.dp), enabled = home.online) {
+                            Text("Discuss in Chat")
+                        }
+                        if (onCreate != null) {
+                            OutlinedButton(
+                                { onCreate(ScheduleDraft(idea.title, idea.title)) },
+                                Modifier.heightIn(min = 48.dp),
+                                enabled = home.online,
+                            ) {
+                                Text("Create schedule")
+                            }
+                        }
+                    }
                 }
+            }
+            if (hiddenSensitive) item {
+                Caption("Sensitive schedule ideas stay on your computer.")
             }
         }
     }

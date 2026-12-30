@@ -58,4 +58,23 @@ class WorkTest {
         assertNull(scheduleBody("Check", schedule.prompt, schedule.copy(revision = null), schedule.timing(), now))
     }
 
+    @Test fun clearingWatchSendsNullOnlyForRecurringWatchedSchedules() {
+        val now = Instant.parse("2026-12-15T00:00:00Z")
+        val watched = Schedule("id", "Inbox digest", true, prompt = "Summarize mail",
+            cron = "0 9 * * *", timeZone = "UTC", revision = 4, watch = listOf("conn-1"))
+        val timing = watched.timing()
+
+        assertNull(scheduleBody(watched.title, watched.prompt, watched, timing, now, clearWatch = false))
+        val cleared = scheduleBody(watched.title, watched.prompt, watched, timing, now, clearWatch = true)!!
+        assertEquals(setOf("watch", "expectedRevision"), cleared.keys)
+        assertEquals(JsonNull, cleared["watch"])
+        assertEquals(JsonPrimitive(4), cleared["expectedRevision"])
+
+        val onceTiming = ScheduleTiming(Frequency.Once, "10:00", "UTC", date = "2026-12-20")
+        val switchedToOnce = scheduleBody(watched.title, watched.prompt, watched, onceTiming, now, clearWatch = true)!!
+        assertFalse("watch" in switchedToOnce)
+
+        assertNull(scheduleBody(watched.title, watched.prompt, watched.copy(watch = null), timing, now, clearWatch = true))
+    }
+
 }

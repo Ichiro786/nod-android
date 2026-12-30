@@ -200,7 +200,9 @@ internal fun ActivityScreen(
                     }
                 }
             }
-            if (rails != null && home.inboxItems().any { it.pending }) item(key = "inbox") { Inbox(home, repository, rails.openTask, openChat) }
+            if (rails != null && home.inboxItems().any { it.pending }) item(key = "inbox") {
+                Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+            }
             if (view != null) item(key = "spend") {
                 SpendCard(view, home, usage = usage.value, usageError = usage.error, retryUsage = { usage.retry++ }) { editing = true }
             }
@@ -268,7 +270,9 @@ internal fun ActivityScreen(
                     FilledTonalButton(rails.openHistory, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = pressMorph()) { Text("View all activity") }
                 }
                 activityRails(home, rails)
-                if (home.inboxItems().none { it.pending }) item(key = "inbox") { Inbox(home, repository, rails.openTask, openChat) }
+                if (home.inboxItems().none { it.pending }) item(key = "inbox") {
+                    Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+                }
             }
             if (rails == null && ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null))) item {
                 FilledTonalButton({
@@ -309,6 +313,7 @@ private const val RailCount = 8
 internal class ActivityRails(
     val artifacts: WorkRead<ArtifactPage>, val openTask: (String, Rect?) -> Unit, val openTasks: (TaskSegment) -> Unit,
     val openArtifacts: () -> Unit, val openHistory: () -> Unit,
+    val openPrepared: ((String) -> Unit)? = null,
 )
 
 /** Tasks worth a glance: what is moving first, then what finished last. The ones waiting on the owner have their own rail. */
