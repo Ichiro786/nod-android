@@ -758,7 +758,8 @@ private fun streamText(repository: NodRepository, message: Message): String? {
     val updates = remember(repository, message.streamId, message.turnId) {
         repository.home.map { text(it) }.distinctUntilChanged().throttleLatest(StreamRenderMs)
     }
-    return updates.collectAsStateWithLifecycle(text(repository.home.value)).value
+    val initial = remember(updates) { text(repository.home.value) }
+    return updates.collectAsStateWithLifecycle(initial).value
 }
 
 @Composable

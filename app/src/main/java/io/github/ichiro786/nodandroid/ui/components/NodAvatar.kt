@@ -75,7 +75,7 @@ internal fun NodAvatar(
     val motor = clock.motor
     val seconds = clock.seconds
     val angle = clock.angle
-    remember(clock) { clock.place(state) }
+    SideEffect { clock.place(state) }
     if (!motion && drives) SideEffect { motor.rest(state); angle.floatValue = motor.angle }
     val accent = remember { Animatable(0f) }
     if (motion) LaunchedEffect(state, lifecycle) {

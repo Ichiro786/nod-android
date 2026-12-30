@@ -134,7 +134,8 @@ internal fun NodApp(
 ) {
     // The shell needs stream membership and turn identity, never each incoming token.
     val shell = remember(repository) { repository.home.map { it.withoutReplyText() } }
-    val home by shell.collectAsStateWithLifecycle(repository.home.value.withoutReplyText())
+    val initial = remember(repository) { repository.home.value.withoutReplyText() }
+    val home by shell.collectAsStateWithLifecycle(initial)
     if (home.connection == Connection.Loading) return
     val pairLink by repository.pairLink.collectAsStateWithLifecycle()
     pairLink?.let { PairLinkPrompt(it, home, repository) }
@@ -279,7 +280,7 @@ internal fun NodApp(
     val voice = remember { VoicePose() }
     val tray = repository.uploads
     val hasAttachments by remember(tray) { tray.files.map { it.isNotEmpty() } }
-        .collectAsStateWithLifecycle(tray.files.value.isNotEmpty())
+        .collectAsStateWithLifecycle(remember(tray) { tray.files.value.isNotEmpty() })
     CompositionLocalProvider(LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads,
         io.github.ichiro786.nodandroid.ui.components.LocalAgentSheet provides agent) {
     Box(Modifier.fillMaxSize()) {
