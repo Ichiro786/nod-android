@@ -3,9 +3,12 @@ package io.github.ichiro786.nodandroid.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.net.URI
+import java.time.ZoneId
 
 @Serializable
 internal data class PhonePreferences(
+    val speechVoice: String? = null,
+    val speechReply: String = "auto",
     val locale: String? = null,
     val timeZone: String? = null,
     val hourCycle: String = "auto",
@@ -13,14 +16,41 @@ internal data class PhonePreferences(
     val quietStart: String = "22:00",
     val quietEnd: String = "08:00",
     val proactivePaused: Boolean = true,
+    val localFilesEnabled: Boolean = false,
     val notificationRule: String = "",
+    val rules: String = "",
 )
 
 @Serializable internal data class OwnerSession(val settings: OwnerSettings, val capabilities: OwnerCapabilities = OwnerCapabilities(), val user: OwnerUser? = null)
-@Serializable internal data class OwnerUser(val name: String? = null)
-@Serializable internal data class OwnerSettings(val theme: String = "system", val usageData: Boolean, val traces: Boolean, val onboardingCompleted: Boolean = true,
-    val toolOutputRetentionDays: Int? = null)
-@Serializable internal data class OwnerCapabilities(val traces: Boolean = false)
+@Serializable internal data class OwnerUser(val id: String? = null, val name: String? = null, val email: String? = null, val avatarUrl: String? = null)
+@Serializable internal data class OwnerSettings(
+    val theme: String = "system",
+    val usageData: Boolean,
+    val usageDataRevision: String? = null,
+    val traces: Boolean,
+    val onboardingCompleted: Boolean = true,
+    val teamBotsNotified: Boolean = false,
+    val teamBotsDismissed: Boolean = false,
+    val botsIntroSeen: Boolean = false,
+    val toolOutputRetentionDays: Int? = null,
+)
+@Serializable internal data class OwnerCapabilities(
+    val developer: Boolean = false,
+    val turnTraces: Boolean = false,
+    val traces: Boolean = false,
+    val updatesEmail: Boolean = false,
+)
+
+@Serializable
+internal data class HostConfiguration(
+    val provider: String = "unconfigured",
+    val model: String = "Unconfigured",
+    val llmReady: Boolean = false,
+    val modelReconnect: Boolean = false,
+    val modelChecking: Boolean = false,
+    val integrationsReady: Boolean = false,
+    val conversationResetEnabled: Boolean = false,
+)
 
 @Serializable
 internal data class SpeechSettings(
@@ -109,11 +139,71 @@ internal enum class PhoneSetup {
 
 private val clockTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
+internal val allowedHourCycles = setOf("auto", "h12", "h23")
+internal val allowedAccountThemes = setOf("system", "light", "dark")
+internal val allowedRetentionDays = setOf(0, 7, 30, 90)
+
+internal fun isValidIanaZone(value: String): Boolean =
+    !value.startsWith("+") && !value.startsWith("-") && runCatching { ZoneId.of(value) }.isSuccess
+
 internal fun quietHoursPatch(start: String, end: String): JsonObject? {
     if (!clockTime.matches(start) || !clockTime.matches(end)) return null
     return buildJsonObject {
         put("quietStart", start)
         put("quietEnd", end)
+    }
+}
+
+internal fun preferencesPatch(
+    locale: String? = null,
+    updateLocale: Boolean = false,
+    timeZone: String? = null,
+    updateTimeZone: Boolean = false,
+    hourCycle: String? = null,
+    quietHoursEnabled: Boolean? = null,
+    quietStart: String? = null,
+    quietEnd: String? = null,
+    proactivePaused: Boolean? = null,
+    localFilesEnabled: Boolean? = null,
+    notificationRule: String? = null,
+    rules: String? = null,
+): JsonObject? {
+    if (updateLocale && locale != null && locale.trim().length < 2) return null
+    if (updateTimeZone && timeZone != null && !isValidIanaZone(timeZone)) return null
+    if (hourCycle != null && hourCycle !in allowedHourCycles) return null
+    if (quietStart != null && !clockTime.matches(quietStart)) return null
+    if (quietEnd != null && !clockTime.matches(quietEnd)) return null
+    if (notificationRule != null && notificationRule.length > 4000) return null
+    if (rules != null && rules.length > 4000) return null
+    return buildJsonObject {
+        if (updateLocale) put("locale", locale?.trim()?.let(::JsonPrimitive) ?: JsonNull)
+        if (updateTimeZone) put("timeZone", timeZone?.let(::JsonPrimitive) ?: JsonNull)
+        if (hourCycle != null) put("hourCycle", hourCycle)
+        if (quietHoursEnabled != null) put("quietHoursEnabled", quietHoursEnabled)
+        if (quietStart != null) put("quietStart", quietStart)
+        if (quietEnd != null) put("quietEnd", quietEnd)
+        if (proactivePaused != null) put("proactivePaused", proactivePaused)
+        if (localFilesEnabled != null) put("localFilesEnabled", localFilesEnabled)
+        if (notificationRule != null) put("notificationRule", notificationRule)
+        if (rules != null) put("rules", rules)
+    }
+}
+
+internal fun accountPatch(
+    theme: String? = null,
+    toolOutputRetentionDays: Int? = null,
+    teamBotsNotified: Boolean = false,
+    teamBotsDismissed: Boolean = false,
+    botsIntroSeen: Boolean = false,
+): JsonObject? {
+    if (theme != null && theme !in allowedAccountThemes) return null
+    if (toolOutputRetentionDays != null && toolOutputRetentionDays !in allowedRetentionDays) return null
+    return buildJsonObject {
+        if (theme != null) put("theme", theme)
+        if (toolOutputRetentionDays != null) put("toolOutputRetentionDays", toolOutputRetentionDays)
+        if (teamBotsNotified) put("teamBotsNotified", true)
+        if (teamBotsDismissed) put("teamBotsDismissed", true)
+        if (botsIntroSeen) put("botsIntroSeen", true)
     }
 }
 

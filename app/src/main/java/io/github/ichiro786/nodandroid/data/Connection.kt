@@ -497,6 +497,31 @@ internal class NodApi(val pair: Pairing, transport: Interceptor? = null) {
             .addFormDataPart("file", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))))
     }
 
+    suspend fun appIcon(path: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        require(isSafeAppIconPath(path))
+        val request = Request.Builder().url(pair.origin + "/api/" + path).build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 404 || response.code == 204 || !response.isSuccessful) return@use null
+            val body = response.body ?: return@use null
+            val mime = body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() } ?: return@use null
+            if (mime !in setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp")) return@use null
+            val limit = 256L * 1024
+            val source = body.source()
+            if (source.request(limit + 1)) return@use null
+            val bytes = source.readByteArray()
+            if (bytes.isEmpty()) return@use null
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            val edge = maxOf(options.outWidth, options.outHeight)
+            if (options.outWidth <= 0 || options.outHeight <= 0 || edge > 2048) return@use null
+            options.inJustDecodeBounds = false
+            while (edge / options.inSampleSize.coerceAtLeast(1) > 256) {
+                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
+    }
+
     suspend fun picture(id: String) = withContext(Dispatchers.IO) {
         require(artifactId.matches(id))
         val request = Request.Builder().url(pair.origin + "/api/artifacts/" + id).build()

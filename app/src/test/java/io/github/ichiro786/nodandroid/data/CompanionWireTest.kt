@@ -131,4 +131,77 @@ class CompanionWireTest {
         assertEquals("Renewal draft", links.last().title)
         assertEquals("m1", links.last().messageId)
     }
+
+    @Test fun phonePreferencesDecodesAllHostFieldsAndDefaults() {
+        val prefs = wire.decodeFromString<PhonePreferences>(
+            """{"speechVoice":"openai:alloy","speechReply":"always","locale":"en-GB","timeZone":"Europe/London","hourCycle":"h23","quietHoursEnabled":false,"quietStart":"23:00","quietEnd":"07:00","proactivePaused":false,"localFilesEnabled":true,"notificationRule":"Urgent only","rules":"Always ask"}""",
+        )
+        assertEquals("openai:alloy", prefs.speechVoice)
+        assertEquals("always", prefs.speechReply)
+        assertEquals("en-GB", prefs.locale)
+        assertEquals("Europe/London", prefs.timeZone)
+        assertEquals("h23", prefs.hourCycle)
+        assertFalse(prefs.quietHoursEnabled)
+        assertTrue(prefs.localFilesEnabled)
+        assertEquals("Urgent only", prefs.notificationRule)
+        assertEquals("Always ask", prefs.rules)
+    }
+
+    @Test fun preferencesPatchValidatesAndMatchesStrictHostSchema() {
+        assertEquals(
+            wire.parseToJsonElement("""{"locale":null,"timeZone":"UTC","hourCycle":"h12","quietHoursEnabled":true,"rules":"Ask first"}"""),
+            preferencesPatch(
+                locale = null,
+                updateLocale = true,
+                timeZone = "UTC",
+                updateTimeZone = true,
+                hourCycle = "h12",
+                quietHoursEnabled = true,
+                rules = "Ask first",
+            ),
+        )
+        assertNull(preferencesPatch(timeZone = "+02:00", updateTimeZone = true))
+        assertNull(preferencesPatch(timeZone = "Invalid/Zone", updateTimeZone = true))
+        assertNull(preferencesPatch(locale = "x", updateLocale = true))
+        assertNull(preferencesPatch(hourCycle = "h24"))
+        assertNull(preferencesPatch(quietStart = "9:00"))
+        assertNull(preferencesPatch(rules = "a".repeat(4001)))
+        assertNull(preferencesPatch(notificationRule = "a".repeat(4001)))
+    }
+
+    @Test fun ownerSessionAndAccountPatchDecodeAndRestrictFields() {
+        val session = wire.decodeFromString<OwnerSession>(
+            """{"user":{"id":"u1","name":"Owner","email":"owner@example.test","avatarUrl":null},"settings":{"theme":"dark","usageData":false,"usageDataRevision":"2","traces":false,"onboardingCompleted":true,"teamBotsNotified":true,"teamBotsDismissed":false,"botsIntroSeen":true,"toolOutputRetentionDays":30},"capabilities":{"developer":true,"turnTraces":false,"traces":true,"updatesEmail":true}}""",
+        )
+        assertEquals("u1", session.user?.id)
+        assertEquals("owner@example.test", session.user?.email)
+        assertEquals("2", session.settings.usageDataRevision)
+        assertTrue(session.settings.teamBotsNotified)
+        assertTrue(session.settings.botsIntroSeen)
+        assertEquals(30, session.settings.toolOutputRetentionDays)
+        assertTrue(session.capabilities.developer)
+        assertTrue(session.capabilities.updatesEmail)
+
+        val patch = requireNotNull(accountPatch(theme = "dark", toolOutputRetentionDays = 7, teamBotsDismissed = true))
+        assertEquals(
+            wire.parseToJsonElement("""{"theme":"dark","toolOutputRetentionDays":7,"teamBotsDismissed":true}"""),
+            patch,
+        )
+        assertFalse(patch.containsKey("usageData"))
+        assertFalse(patch.containsKey("traces"))
+        assertFalse(patch.containsKey("onboardingCompleted"))
+        assertNull(accountPatch(theme = "amoled"))
+        assertNull(accountPatch(toolOutputRetentionDays = 14))
+    }
+
+    @Test fun hostConfigurationDecodesReadinessFields() {
+        val config = wire.decodeFromString<HostConfiguration>(
+            """{"provider":"anthropic","model":"claude-sonnet-4","llmReady":true,"modelReconnect":false,"modelChecking":false,"integrationsReady":true,"conversationResetEnabled":false}""",
+        )
+        assertEquals("anthropic", config.provider)
+        assertEquals("claude-sonnet-4", config.model)
+        assertTrue(config.llmReady)
+        assertTrue(config.integrationsReady)
+        assertFalse(config.conversationResetEnabled)
+    }
 }

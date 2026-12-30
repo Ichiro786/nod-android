@@ -123,6 +123,7 @@ internal fun SettingsScreen(
     val rules = workRead(trust, home.online, keep = "rules") { trust.preferences() }
     val spend = workRead(work, home.online, keep = "trust") { work.trust() }
     val apps = workRead(library, home.online, keep = "apps") { library.apps() }
+    val config = workRead(companion, home.online, keep = "configuration") { companion.configuration() }
     val account = workRead(companion, home.online, keep = "account") { companion.account() }
     val owner = account.value?.user?.name?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -158,7 +159,9 @@ internal fun SettingsScreen(
                     SettingsBlock.Nod -> SettingsGroup("Nod") {
                         SettingsRow("Model", modelSummary ?: "Choose the model Nod uses", NodIcons.Spark, onOpenModels)
                         SettingsDivider()
-                        SettingsRow("Apps and channels", apps.value?.let(::appsSummary) ?: "Accounts, Telegram and WhatsApp",
+                        SettingsRow("Apps and channels", apps.value?.let(::appsSummary)
+                            ?: if (config.value?.integrationsReady == false) "App connections aren’t configured on this server"
+                            else "Accounts, Telegram and WhatsApp",
                             NodIcons.Apps, onOpenApps)
                         SettingsDivider()
                         SettingsRow("Artifacts", "Browse files Nod created", NodIcons.Document, onOpenArtifacts)
@@ -226,6 +229,17 @@ internal fun SettingsScreen(
                         SettingsDivider()
                         SettingsRow("Host controls", "Check available features and permissions", Icons.Outlined.Lock, { tools = true })
                         SettingsDivider()
+                        config.value?.let { cfg ->
+                            val modelStatus = when {
+                                cfg.modelChecking -> "Checking model"
+                                cfg.modelReconnect -> "Model reconnect required"
+                                cfg.llmReady -> "${cfg.model} ready"
+                                else -> "No model configured"
+                            }
+                            val appsStatus = if (cfg.integrationsReady) "Apps ready" else "Apps not configured"
+                            SettingsRow("Server status", "$modelStatus · $appsStatus", Icons.Outlined.Info)
+                            SettingsDivider()
+                        }
                         SettingsRow("Server address", home.origin.orEmpty(), Icons.Outlined.Home, {
                             repository.clearPairErrors()
                             onReconnect()

@@ -1,8 +1,11 @@
 package io.github.ichiro786.nodandroid.data
 
+import android.graphics.Bitmap
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -104,22 +107,40 @@ internal class LibraryRepository(
                 cachedApps = cachedApps?.filterNot { it.connectionId == id }
             }
 
+    private data class CachedIcon(val bitmap: Bitmap?, val expiresAt: Long)
+    private val iconLock = Mutex()
+    private val iconCache = object : LinkedHashMap<String, CachedIcon>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedIcon>) = size > 64
+    }
+
+    suspend fun icon(paths: List<String>, now: Long = System.currentTimeMillis()): Bitmap? {
+        for (path in paths.distinct()) {
+            if (!isSafeAppIconPath(path)) continue
+            val key = "$origin/$path"
+            val cached = iconLock.withLock { iconCache[key]?.takeIf { it.expiresAt > now } }
+            if (cached != null) {
+                if (cached.bitmap != null) return cached.bitmap
+                continue
+            }
+            val loaded = runCatching { api.appIcon(path) }.getOrNull()
+            iconLock.withLock { iconCache[key] = CachedIcon(loaded, now + 300_000L) }
+            if (loaded != null) return loaded
+        }
+        return null
+    }
+
     suspend fun renameMcp(slug: String, name: String) {
         read<JsonObject>("apps/mcp/${segment(slug)}", buildJsonObject { put("name", name) }, "PATCH")
     }
 
     suspend fun addMcp(name: String, endpoint: String, auth: String, clientIdRequired: Boolean): McpProposal =
-        read("apps/mcp", buildJsonObject {
-            put("name", name)
-            put("endpoint", endpoint)
-            put("auth", auth)
-            if (clientIdRequired) put("clientIdRequired", true)
-        })
+        read("apps/mcp", mcpProposalPayload(name, endpoint, auth, clientIdRequired))
 
     suspend fun discovery(id: String): Discovery = read("apps/discovery/${segment(id)}")
     suspend fun discoveryAction(id: String, action: String, body: JsonObject): AppLaunch =
         read("apps/discovery/${segment(id)}/$action", body)
 
+    suspend fun channels(): ChannelsStatus = read("channels")
     suspend fun channelSettings(): ChannelSettings = read("channel-settings")
     suspend fun configureChannel(provider: String, body: JsonObject): ChannelResult =
         read("channel-settings/$provider", body, "PUT")
