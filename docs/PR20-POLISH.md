@@ -1,4 +1,19 @@
-# PR #20 · Android 0.17.0 (24)
+# PR #20 · Android 0.18.0 (25)
+
+### Launch and motion
+
+- The supplied 5.52 s recording shows two openings. Sampling at 10 fps, the full-frame mean RGB level (0–255) reaches 230 and 226 around 0.7 s and 3.9 s, then settles at 23 in chat. Both flashes start while the launcher is expanding the mark, before Compose. The old splash used `#F1F1F1` day and night.
+- The launcher and default starting window now use a muted rose or dark backdrop, a contrast-matched Nod ring and the same pink dot. On Android 12+ Nod asks Android to remember the launch theme, including explicit Light/Dark, AMOLED and wallpaper neutrals. System variants still change with the device while the process is stopped. The first start after upgrading from 24, and pre-12 platform starting windows, use device day/night resources before the app can read preferences. A launcher can also cache or recolor the adaptive icon independently.
+- The app window takes the resolved Compose background, including true black. Launch waits for a committed pairing, setup or navigation screen, not a server round-trip. The mark eases back with a 220 ms fade over the app. Animation scale zero skips this exit. Tab width and fill now update in measurement and drawing without recomposing the row every tick.
+- **Animation deletion check from `8ced84b`:** the pill still uses both existing springs, selection haptics, glass and slide/fade. Predictive back, swipe reply, long-press blur, reaction controls, composer morph, dots pill, pink orbit and all nine avatar poses are intact.
+
+### Verification
+
+`LaunchThemeTest` resolves and draws the actual Android resources. In `launch-day.png` and `launch-night.png` rows are System, Light and Dark. Columns are default, AMOLED, dynamic and dynamic + AMOLED. The phone fixtures also check that each startup path releases the gate. These are not device launch recordings.
+
+On a phone, upgrade over build 24, then try force-stop and relaunch, Recents, a pairing link and offline resume. Test opposite device/app modes, toggle device night mode while Nod is stopped in System, repeat with AMOLED and Material You, then disable animations. Check the status and navigation bars and first chat frame at high refresh. Also try rapid tabs, cancelled predictive back, swipe reply and reactions under the frosted chrome.
+
+## Previous build · Android 0.17.0 (24)
 
 Target: Nod `nod-v0.11.4` (`06ac45b`). Install the `nod-signed-arm64-apk` artifact from [the PR checks](https://github.com/Ichiro786/nod-android/pull/20/checks) on a 64-bit ARM phone. The universal `nod-signed-apk` and bundle remain available. Same package and release key. No host deployment or merge.
 

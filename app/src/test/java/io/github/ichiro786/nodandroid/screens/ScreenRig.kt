@@ -3,6 +3,7 @@ package io.github.ichiro786.nodandroid.screens
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.graphics.Insets
@@ -49,16 +50,21 @@ abstract class ScreenRig {
             store.save(null, newPairing = false)
             if (paired) store.save(pair, newPairing = setup)
         }
-        repository = NodRepository(store) { NodApi(it, host) }
+        var contentReady = false
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
         val owner = resultOwner ?: rule.activity
         rule.setContent {
+            // Compose the initial Loading state before the main-thread restore can run.
+            val repo = remember { NodRepository(store) { NodApi(it, host) }.also { repository = it } }
             NodTheme(appearance, dark) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     io.github.ichiro786.nodandroid.ui.picker.LocalPhoneMedia provides media,
                     androidx.activity.compose.LocalActivityResultRegistryOwner provides owner,
                 ) {
-                    NodApp(null, {}, repository, appearance, {}, {}, {})
+                    NodApp(null, {}, repo, appearance, {}, {}, {}, onContentReady = {
+                        check(repo.home.value.connection != Connection.Loading) { "Content ready while loading" }
+                        contentReady = true
+                    })
                 }
             }
         }
@@ -72,7 +78,9 @@ abstract class ScreenRig {
         pump({ "Not connected: ${repository.home.value.connection} ${host.requests.map { it.first }}" }) {
             if (paired) repository.home.value.online && repository.home.value.refreshCount > 0 else repository.home.value.connection == io.github.ichiro786.nodandroid.data.Connection.Unpaired
         }
-        rule.waitForIdle()
+        rule.runOnIdle {
+            check(contentReady) { "No content ready callback for paired=$paired, setup=$setup" }
+        }
     }
 
     internal fun shot(name: String) {
