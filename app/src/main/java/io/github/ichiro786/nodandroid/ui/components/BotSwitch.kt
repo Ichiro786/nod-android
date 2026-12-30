@@ -49,7 +49,17 @@ internal fun BotSwitch(
         reveal = 0f
         preview = null
     }
-    val swipe = if (next == null) Modifier else Modifier.semantics {
+    // While switching is locked a lift does nothing. Consume it so the avatar doesn't read it as a tap.
+    val swipe = if (next == null) Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val start = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                val moved = change.position - down.position
+                if (startsBotLift(moved.x, moved.y)) change.consume()
+            } ?: return@awaitEachGesture
+            verticalDrag(start.id) { it.consume() }
+        }
+    } else Modifier.semantics {
         customActions = listOf(CustomAccessibilityAction("Switch to ${next.name}") { latest(next.id); true })
     }.pointerInput(next.id, motion) {
         awaitEachGesture {
@@ -65,8 +75,10 @@ internal fun BotSwitch(
                 }
             }
             try {
-                val start = awaitTouchSlopOrCancellation(down.id) { change, over ->
-                    if (startsBotLift(over.x, over.y)) {
+                val start = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                    // Total travel, because the distance past slop is zero when a frame lands exactly on it.
+                    val moved = change.position - down.position
+                    if (startsBotLift(moved.x, moved.y)) {
                         change.consume()
                         settling?.cancel()
                         reset()

@@ -2,7 +2,7 @@
 
 Fixes from the review of `d8a23d3`.
 
-- **Voice sends:** the avatar swipe stays locked while a clip records, uploads or transcribes, not just while the meter runs. The check repeats at release, so a send started mid-gesture is safe too.
+- **Voice sends:** the avatar swipe stays locked while a clip records, uploads or transcribes, not just while the meter runs. The check repeats at release, so a send started mid-gesture is safe too. A locked swipe no longer counts as a tap that opens the agent sheet.
 - **Slow links:** chat, message and task snapshots no longer have a 12 s total limit. They fail after 12 s without any data, with the same 6 s connect limit and recovery.
 - **App logos:** Jira, Asana, Trello, Zoom, ClickUp, Supabase and GitHub marks ship offline. Other provider SVGs can use linear gradients, inline fill styles, basic transforms and short hex colors. Art that can't be drawn is cached as a miss and tried again when that expires. Mostly dark logos get a light plate on dark themes.
 - **Motion and feedback:** a reordered bot springs from where it was dropped into its slot. The swipe haptic fires on crossing the commit point, once per gesture.

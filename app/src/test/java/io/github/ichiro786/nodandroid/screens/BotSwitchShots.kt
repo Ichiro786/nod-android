@@ -1,5 +1,6 @@
 package io.github.ichiro786.nodandroid.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -80,6 +81,20 @@ class BotSwitchShots : ScreenRig() {
         node.performTouchInput { moveBy(Offset(0f, -height * .05f)); up() }
         assertEquals(1, signals)
         assertEquals(1, selections)
+    }
+
+    @Test fun lockedLiftIsNotATapButATapStillIs() {
+        var taps = 0
+        rule.setContent {
+            Box(Modifier.size(80.dp).testTag("switch").clickable { taps++ }) {
+                BotSwitch(null, motion = false, select = { fail("Nothing to switch to") }) { }
+            }
+        }
+        val node = rule.onNodeWithTag("switch")
+        node.performTouchInput { swipe(center, center - Offset(0f, height * .4f), durationMillis = 320) }
+        rule.runOnIdle { assertEquals(0, taps) }
+        node.performClick()
+        rule.runOnIdle { assertEquals(1, taps) }
     }
 
     @Test fun dragOrderDrivesGentleSwipeAndWrap() {
