@@ -27,6 +27,20 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import io.github.ichiro786.nodandroid.ui.components.Dock
+import io.github.ichiro786.nodandroid.ui.components.LocalDock
+import io.github.ichiro786.nodandroid.ui.components.followDock
+import io.github.ichiro786.nodandroid.ui.components.rememberDockScroll
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
@@ -68,7 +82,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
 ) {
     val list = rememberLazyListState()
     val haze = rememberHazeState()
-    val audio = rememberNodAudio()
+    val dock = LocalDock.current
+    val call = LocalVoice.current
+    val audio = rememberNodAudio(blocked = call.active)
     var openedFile by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     val openFile: (Attachment) -> Unit = remember {
         { openedFile = arrayListOf(it.id, it.name, it.mimeType.orEmpty()) }
@@ -190,6 +206,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     SideEffect { if (browserVisible) lastBrowser = home else if (!browserRow) lastBrowser = null }
     val offset = (if (browserRow) 1 else 0) + (if (runRow != null) 1 else 0) + (if (home.phoneOffer != null) 1 else 0) + (if (home.failedTurn != null) 1 else 0) + (if (home.verification.isNotEmpty()) 1 else 0)
     val atBottom by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    val scrollDock = rememberDockScroll(dock, list, openedFile != null || confirmClear || switching != null ||
+        call.showSetup || call.configure || call.prompting)
+    LaunchedEffect(dock, atBottom) { if (atBottom) dock.reveal() }
     // At the bottom, stay there as rows arrive. Reading history, the list keeps its place: rows are keyed.
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(list) {
@@ -200,7 +219,10 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     SideEffect {
         if (lastRow[0] != newestRow) {
             lastRow[0] = newestRow
-            if (follow && home.jump == null) list.requestScrollToItem(0)
+            if (follow && home.jump == null) {
+                dock.reveal()
+                list.requestScrollToItem(0)
+            }
         }
     }
     var unread by rememberSaveable(home.cleared) { mutableStateOf<String?>(null) }
@@ -251,7 +273,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
         return newer != null && older != null && eligible(newer) && eligible(older) && newer.joinsBubble(older)
     }
     val textEnabled = (home.canQueue || home.canHold) && !mediaBusy
-    val canRead = home.verification.isEmpty() && !mediaBusy && handoff == null
+    val canRead = !call.active && home.verification.isEmpty() && !mediaBusy && handoff == null
     fun read(entry: ChatEntry) {
         if (!canRead) {
             Toast.makeText(context, "Reading is unavailable right now.", Toast.LENGTH_SHORT).show()
@@ -282,11 +304,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     // The dock floats over the timeline. The scaffold measures it in the same pass as the list, so the keyboard and a
     // growing draft move the last message with them, never a frame behind.
-    Scaffold(Modifier.widthIn(max = 640.dp).fillMaxSize(), containerColor = Color.Transparent,
+    Scaffold(Modifier.widthIn(max = Dock.MaxWidth).fillMaxSize(), containerColor = Color.Transparent,
         contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0), bottomBar = {
         // Fade scrolling text before it reaches the floating controls, including the gaps beside the pill.
         // Draw outside the measured dock instead of adding height or another live blur.
-        Column(Modifier.fillMaxWidth().dockShade(colors.surface).bottomPadding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().followDock(dock).dockShade(colors.background).bottomPadding(dock.reservation),
+            horizontalAlignment = Alignment.CenterHorizontally) {
             speaking?.let { target ->
                 val current = entries.firstOrNull { it.key == target.key }
                 val message = current?.message
@@ -311,77 +334,97 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
                 } else LaunchedEffect(target) { speaking = null }
             }
-            pinned?.let { id ->
-                val index = entries.indexOfFirst { it.message.id == id }
-                if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({
-                        scope.launch { list.animateScrollToItem(offset + index); highlight = id }
-                    }, Modifier.weight(1f)) {
-                        val message = entries[index].message
-                        Text("Pinned · " + (message.displayText ?: message.replyText).ifBlank { "Attachment" },
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                    TextButton({ pinned = null }) { Text("Unpin") }
-                }
-            }
             val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
             val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
             val waitingTasks = home.tasks.count { it.status == "needs_you" }
             // Only what waits on the owner. Work in progress shows where it happens: in the chat, and behind the avatar.
             val needs = waiting + waitingTasks
             val motion = MaterialTheme.motionScheme
-            // Once the computer is gone this count is only what was true before.
-            AnimatedVisibility(home.awake && needs > 0, Modifier.align(Alignment.CenterHorizontally),
-                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
-                // Hold the last count while it leaves.
-                val shown = remember { mutableIntStateOf(needs) }.apply { if (needs > 0) intValue = needs }.intValue
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true, blur = false)
-                    .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChatMark()
-                    Text("$shown ${if (shown == 1) "needs" else "need"} you", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
-                    Button({
-                        if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
-                        else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
-                        else tasks()
-                    }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Review") }
-                }
-            }
-            ConversationNotices(home, repository)
-            ComposerLine(reply, "Reply quote") { id ->
-                val target = messages.find { it.id == id }
-                val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
-                Surface(Modifier.padding(horizontal = 12.dp), shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
-                    Row(Modifier.heightIn(min = 40.dp).padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.width(3.dp).height(20.dp).background(colors.primary, RoundedCornerShape(2.dp)))
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text("Replying to $author", style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            (quote ?: target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
+            val warning = remember(snapshot, chosen, health) { snapshot?.warning(chosen, health) }
+            val notices = home.context
+            val rows = listOf(call.active || call.ended, pinned != null, home.awake && needs > 0,
+                home.botId == null && notices.planning != null,
+                home.botId == null && (notices.recovery != null || notices.sleepNotice),
+                reply != null, warning != null && home.online).count { it }
+            // Measure the bar first so a crowded stack can never push Send off screen.
+            val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val cap = if (rows >= 3 && window < 640.dp) window * .4f else window
+            Column(Modifier.weight(1f, fill = false).heightIn(max = cap).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                CallStage(draft.text, list.isScrollInProgress)
+                pinned?.let { id ->
+                    val index = entries.indexOfFirst { it.message.id == id }
+                    if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({
+                            scope.launch { list.animateScrollToItem(offset + index); highlight = id }
+                        }, Modifier.weight(1f)) {
+                            val message = entries[index].message
+                            Text("Pinned · " + (message.displayText ?: message.replyText).ifBlank { "Attachment" },
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
-                        if (target != null && target.quotable.isNotBlank()) QuoteButton(target) { quote = it }
-                        IconButton({ reply = null }, Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, "Cancel reply", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                        TextButton({ pinned = null }) { Text("Unpin") }
+                    }
+                }
+                // Once the computer is gone this count is only what was true before.
+                AnimatedVisibility(home.awake && needs > 0, Modifier.align(Alignment.CenterHorizontally),
+                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+                    // Hold the last count while it leaves.
+                    val shown = remember { mutableIntStateOf(needs) }.apply { if (needs > 0) intValue = needs }.intValue
+                    Row(Modifier.padding(start = Dock.Side, end = Dock.Side, bottom = 6.dp).frosted(haze, androidx.compose.foundation.shape.CircleShape, sheet = true, blur = false)
+                        .heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChatMark()
+                        Text("$shown ${if (shown == 1) "needs" else "need"} you", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
+                        Button({
+                            if (home.verification.isNotEmpty()) scope.launch { list.animateScrollToItem(0) }
+                            else if (pending >= 0) scope.launch { list.animateScrollToItem(offset + pending) }
+                            else tasks()
+                        }, colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Review") }
+                    }
+                }
+                ConversationNotices(home, repository)
+                ComposerLine(reply, "Reply quote") { id ->
+                    val target = messages.find { it.id == id }
+                    val author = if (target?.role == "user") "yourself" else target?.speakerName ?: home.bot?.name ?: "Nod"
+                    Surface(Modifier.padding(horizontal = Dock.Side), shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerHigh) {
+                        Row(Modifier.heightIn(min = 40.dp).padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.width(3.dp).height(20.dp).background(colors.primary, RoundedCornerShape(2.dp)))
+                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                Text("Replying to $author", style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                (quote ?: target?.displayText ?: target?.replyText)?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (target != null && target.quotable.isNotBlank()) QuoteButton(target) { quote = it }
+                            IconButton({ reply = null }, Modifier.size(48.dp)) {
+                                Icon(Icons.Default.Close, "Cancel reply", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                            }
                         }
                     }
                 }
+                ComposerLine(warning?.takeIf { home.online }, "Model warning") {
+                    ModelWarningRow(it, modelState?.busy == true, use = { choice -> repository.switchModel(choice, null) {} },
+                        choose = { switching = ModelSwitch(null, null, null) })
+                }
             }
-            val warning = remember(snapshot, chosen, health) { snapshot?.warning(chosen, health) }
-            ComposerLine(warning?.takeIf { home.online }, "Model warning") {
-                ModelWarningRow(it, modelState?.busy == true, use = { choice -> repository.switchModel(choice, null) {} },
-                    choose = { switching = ModelSwitch(null, null, null) })
-            }
-            ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply,
-                quote = quote, openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
-                draft = TextFieldValue()
-                reply = null
-                scope.launch { list.scrollToItem(0) }
+            Box(Modifier.onFocusChanged { if (it.hasFocus) dock.reveal() }.focusGroup().pointerInput(dock) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    dock.reveal()
+                }
+            }) {
+                ChatComposer(home, repository, haze, focus, draft, { draft = it }, reply,
+                    quote = quote, hasRows = rows > 0, openArtifacts = openArtifacts, confirmClear = { confirmClear = true }) {
+                    dock.reveal()
+                    draft = TextFieldValue()
+                    reply = null
+                    scope.launch { list.scrollToItem(0) }
+                }
             }
         }
     }) { inner ->
@@ -389,8 +432,8 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
             val gutter = if (maxWidth < 350.dp) 12.dp else 16.dp
             val available = maxWidth - gutter * 2
             LazyColumn(
-                Modifier.fillMaxSize().hazeSource(haze), state = list, reverseLayout = true,
-                contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, 12.dp) },
+                Modifier.fillMaxSize().then(scrollDock).hazeSource(haze), state = list, reverseLayout = true,
+                contentPadding = remember(padding, inner, gutter) { DockPadding(padding, inner, gutter, Dock.ListGap) },
                 verticalArrangement = Arrangement.Bottom,
             ) {
                 if (browserRow) item(key = "browser-activity") {
@@ -720,12 +763,13 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                 }
             }
             val motion = MaterialTheme.motionScheme
-            AnimatedVisibility(!atBottom || unreadIndex >= 0, Modifier.align(Alignment.BottomEnd).padding(inner).padding(end = 12.dp, bottom = 8.dp),
+            AnimatedVisibility(!atBottom || unreadIndex >= 0, Modifier.align(Alignment.BottomEnd).followDock(dock).padding(inner).padding(end = 12.dp, bottom = 8.dp),
                 enter = scaleIn(motion.fastSpatialSpec(), .8f) + fadeIn(motion.fastEffectsSpec()),
                 exit = scaleOut(motion.fastSpatialSpec(), .8f) + fadeOut(motion.fastEffectsSpec())) {
                 val count = unreadIndex + 1
                 val fill by animateColorAsState(if (count > 0) colors.primary else colors.surfaceContainerHigh, motion.fastEffectsSpec(), label = "Jump")
                 Surface({
+                    dock.reveal()
                     scope.launch {
                         if (count > 0) list.animateScrollToItem(offset + unreadIndex)
                         else { list.animateScrollToItem(0); unread = null }

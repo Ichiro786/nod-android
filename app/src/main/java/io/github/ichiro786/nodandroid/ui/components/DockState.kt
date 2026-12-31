@@ -3,7 +3,6 @@ package io.github.ichiro786.nodandroid.ui.components
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,16 +55,22 @@ internal class DockState(
     var policy by mutableStateOf(DockPolicy.Tracking)
         private set
     var sheet by mutableStateOf(false)
-    val tracking get() = policy == DockPolicy.Tracking && !sheet
+    var modelSheet by mutableStateOf(false)
+    val tracking get() = policy == DockPolicy.Tracking && !sheet && !modelSheet
     private var motion: Job? = null
     private var model = DockModel()
     private var moved = false
+
+    fun freeze() {
+        motion?.cancel()
+        moved = false
+    }
 
     fun configure(next: DockPolicy) {
         policy = next
         when (next) {
             DockPolicy.Shown -> reveal()
-            DockPolicy.Frozen -> motion?.cancel()
+            DockPolicy.Frozen -> freeze()
             DockPolicy.Tracking -> Unit
         }
     }
@@ -94,7 +99,7 @@ internal class DockState(
     }
 
     fun reveal() {
-        if (policy == DockPolicy.Frozen || sheet) return
+        if (!tracking && policy != DockPolicy.Shown) return
         moved = false
         move(0f, 0f)
     }
@@ -103,8 +108,15 @@ internal class DockState(
         motion?.cancel()
         if (reduced) {
             position = target
+            if (opacityLoss == target) return
+            // MotionDurationScale is zero here. Keep just the short opacity transition.
             motion = scope.launch {
-                animate(opacityLoss, target, animationSpec = tween(150)) { value, _ -> opacityLoss = value }
+                val from = opacityLoss
+                val start = withFrameNanos { it }
+                do {
+                    val fraction = withFrameNanos { (it - start) / 150_000_000f }.coerceIn(0f, 1f)
+                    opacityLoss = from + (target - from) * fraction
+                } while (fraction < 1f)
             }
         } else if (position != target) {
             motion = scope.launch {
@@ -119,7 +131,7 @@ internal class DockState(
 @Composable
 internal fun rememberDock(bars: PaddingValues, keyboard: PaddingValues, chat: Boolean, overlay: Boolean): DockState {
     val scope = rememberCoroutineScope()
-    val dock = remember(scope, bars, keyboard) { DockState(scope, bars, keyboard) }
+    val dock = remember(scope, LocalDensity.current) { DockState(scope, bars, keyboard) }
     val accessibility = LocalContext.current.getSystemService(AccessibilityManager::class.java)
     var exploration by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
     DisposableEffect(accessibility) {
@@ -128,7 +140,10 @@ internal fun rememberDock(bars: PaddingValues, keyboard: PaddingValues, chat: Bo
         onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
     }
     val policy = dockPolicy(chat, exploration, dock.navFocus, overlay)
-    LaunchedEffect(dock, policy) { dock.configure(policy) }
+    LaunchedEffect(dock, policy, dock.sheet, dock.modelSheet) {
+        dock.configure(policy)
+        if (policy == DockPolicy.Tracking && !dock.tracking) dock.freeze()
+    }
     return dock
 }
 

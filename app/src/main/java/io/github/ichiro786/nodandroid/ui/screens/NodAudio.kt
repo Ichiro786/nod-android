@@ -9,9 +9,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 
 @Composable
-internal fun rememberNodAudio(): NodAudio {
+internal fun rememberNodAudio(blocked: Boolean = false): NodAudio {
     val scope = rememberCoroutineScope()
     val audio = remember(scope) { NodAudio(scope) }
+    SideEffect {
+        audio.blocked = blocked
+        if (blocked && audio.active != null) audio.stop()
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(audio, lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -27,6 +31,7 @@ internal fun rememberNodAudio(): NodAudio {
 }
 
 internal class NodAudio(private val scope: CoroutineScope) {
+    var blocked = false
     private var loading: Job? = null
     private var player: MediaPlayer? = null
     private var display: android.view.SurfaceHolder? = null
@@ -66,6 +71,7 @@ internal class NodAudio(private val scope: CoroutineScope) {
     }
 
     fun toggle(id: String, load: suspend () -> ByteArray) {
+        if (blocked) return
         val wasActive = active == id
         stop()
         errorFor = null
