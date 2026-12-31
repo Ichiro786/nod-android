@@ -37,9 +37,9 @@ class ChatCompletenessTest {
         val excerpt = Message("r", "user", "ok", replyToMessageId = "l").replyQuote(listOf(long), "Ada")!!.excerpt!!
         assertEquals(140, excerpt.length)
         assertTrue(excerpt.endsWith("…"))
-        val approval = Message("p", "assistant", "", approval = Approval("ap", "done", "Send email", "Gmail", "gmail",
+        val approval = Message(messageUuid, "assistant", "", approval = Approval(approvalUuid, "done", "Send email", "Gmail", "gmail",
             listOf(Field("To", "team@example.test")), "Here are the plans"))
-        assertEquals("Send email", Message("q", "user", "Send", replyToMessageId = "p").replyQuote(listOf(approval), "Nod")?.excerpt)
+        assertEquals("Send email", Message("q", "user", "Send", replyToMessageId = messageUuid).replyQuote(listOf(approval), "Nod")?.excerpt)
     }
 
     @Test fun quotesCanUseTheServerReferenceBeforeHistoryLoads() {
@@ -48,12 +48,12 @@ class ChatCompletenessTest {
     }
 
     @Test fun answeredAndHiddenQuestionsDoNotKeepTheNeedsYouIndicator() {
-        val question = Message("a", "assistant", answerChoices = Choices(listOf(Option("yes", "Yes")), false),
+        val question = Message(messageUuid, "assistant", answerChoices = Choices(listOf(Option(optionUuid(0), "Yes")), false),
             answerChoicesPending = true)
         val home = Home(messages = listOf(question))
         assertTrue(home.needsYou)
-        assertFalse(home.copy(answered = mapOf("a" to "Yes")).needsYou)
-        assertFalse(home.copy(hidden = setOf("a")).needsYou)
+        assertFalse(home.copy(answered = mapOf(messageUuid to "Yes")).needsYou)
+        assertFalse(home.copy(hidden = setOf(messageUuid)).needsYou)
     }
 
     @Test fun tryAgainResendsOnlyTheMessageThatStartedTheFailedTurn() {
@@ -68,11 +68,11 @@ class ChatCompletenessTest {
         assertNull(retryMessage(failed, listOf(earlier, reply)))
         assertNull(retryMessage(null, listOf(started)))
         // Approval and question answers carry structured fields a plain resend would drop.
-        val ask = Message("a2", "assistant", "Send it?", approval = Approval("ap", "pending", "Send email", "Gmail", "gmail",
+        val ask = Message(messageUuid, "assistant", "Send it?", approval = Approval(approvalUuid, "pending", "Send email", "Gmail", "gmail",
             listOf(Field("To", "team@example.test")), "Here are the plans"))
-        assertNull(retryMessage(failed, listOf(ask, Message("u4", "user", "Send", turnId = "t2", replyToMessageId = "a2"))))
-        val question = Message("a3", "assistant", "Which?", answerChoices = Choices(listOf(Option("o", "One")), false))
-        assertNull(retryMessage(failed, listOf(question, Message("u5", "user", "One", turnId = "t2", replyToMessageId = "a3"))))
+        assertNull(retryMessage(failed, listOf(ask, Message("u4", "user", "Send", turnId = "t2", replyToMessageId = messageUuid))))
+        val question = Message(messageUuid, "assistant", "Which?", answerChoices = Choices(listOf(Option(optionUuid(0), "One")), false))
+        assertNull(retryMessage(failed, listOf(question, Message("u5", "user", "One", turnId = "t2", replyToMessageId = messageUuid))))
         // An ordinary reply to an ordinary message is resent with its reply target.
         val plain = Message("u6", "user", "More?", turnId = "t2", replyToMessageId = "a1")
         assertEquals(plain, retryMessage(failed, listOf(reply, plain)))

@@ -69,19 +69,19 @@ class ProtocolTest {
         assertTrue(streams.retire(listOf("s")).active.isEmpty())
     }
 
-    private val mail = Approval("id", "pending", "Send email", "Gmail", "gmail",
+    private val mail = Approval(approvalUuid, "pending", "Send email", "Gmail", "gmail",
         fields = listOf(Field("To", "blocked@example.test")), body = "Synthetic body awaiting confirmation.")
 
     @Test fun delegatedDraftUsesItsOwningChatAndFullPreview() {
         // nod-v0.11.2 tests/approvals-application-cases.ts, server-owned draft confirmation.
-        val message = wire.decodeFromString<Message>("""{"id":"m","role":"assistant",
-            "speakerBotId":"helper","speakerName":"Ada","approval":{"id":"a","state":"pending",
+        val message = wire.decodeFromString<Message>("""{"id":"$messageUuid","role":"assistant",
+            "speakerBotId":"$botUuid","speakerName":"Ada","approval":{"id":"$approvalUuid","state":"pending",
             "app":"Gmail","slug":"gmail","title":"Save this draft","fields":[
             {"label":"To","value":"blocked@example.test"},{"label":"Subject","value":"Synthetic reviewed email"}],
             "body":"Synthetic body awaiting confirmation."}}""")
         assertEquals(ChatRow.Approval, message.row)
         assertTrue(Home(Connection.Connected).canAnswer(message))
-        assertFalse(Home(Connection.Connected, botId = "helper").canAnswer(message))
+        assertFalse(Home(Connection.Connected, botId = botUuid).canAnswer(message))
         assertTrue(mail.copy(app = "Outlook", slug = "outlook").allowed)
         assertFalse(mail.copy(app = "Outlook").allowed)
     }
@@ -115,10 +115,10 @@ class ProtocolTest {
     }
 
     @Test fun choiceTextIsCanonicalInServerOrder() {
-        val choices = Choices(listOf(Option("1", " A ", "a"), Option("2", "B", " detail ")), true)
-        assertEquals("A\nB: detail\nMore", choices.answer(listOf("2","1"), " More ")?.text)
-        assertNull(choices.copy(multiple = false).answer(listOf("1"), "More"))
-        assertNull(choices.answer(listOf("3"), ""))
+        val choices = Choices(listOf(Option(optionUuid(0), " A ", "a"), Option(optionUuid(1), "B", " detail ")), true)
+        assertEquals("A\nB: detail\nMore", choices.answer(listOf(optionUuid(1), optionUuid(0)), " More ")?.text)
+        assertNull(choices.copy(multiple = false).answer(listOf(optionUuid(0)), "More"))
+        assertNull(choices.answer(listOf(optionUuid(2)), ""))
     }
 
     @Test fun posePriority() {
@@ -147,11 +147,11 @@ class ProtocolTest {
     }
 
     @Test fun onlyPendingSafeCardsCanBeAnsweredOnce() {
-        val message = Message("m", "assistant", approval = mail)
+        val message = Message(messageUuid, "assistant", approval = mail)
         val home = Home(Connection.Connected, messages = listOf(message))
         assertTrue(home.canAnswer(message))
-        assertFalse(home.copy(submitting = setOf("m")).canAnswer(message))
-        assertFalse(home.copy(answered = mapOf("m" to "Send")).canAnswer(message))
+        assertFalse(home.copy(submitting = setOf(messageUuid)).canAnswer(message))
+        assertFalse(home.copy(answered = mapOf(messageUuid to "Send")).canAnswer(message))
         assertFalse(home.copy(connection = Connection.Offline).canAnswer(message))
         assertFalse(home.canAnswer(message.copy(approval = mail.copy(state = "done"))))
         assertFalse(home.canAnswer(message.copy(kind = "future")))
@@ -166,8 +166,8 @@ class ProtocolTest {
 
     @Test fun repositoryPoseTracksLiveActivityAndClosedQuestions() {
         val idle = Home(Connection.Connected)
-        val question = Message("m", "assistant", answerChoices = Choices(listOf(Option("1", "A")), false),
-            answerChoicesPending = true, interaction = Interaction("i", "selected"))
+        val question = Message(messageUuid, "assistant", answerChoices = Choices(listOf(Option(optionUuid(0), "A")), false),
+            answerChoicesPending = true, interaction = Interaction(interactionUuid, "selected"))
         assertEquals(NodState.Idle, idle.copy(messages = listOf(question)).state)
         assertEquals(NodState.Thinking, idle.copy(turns = setOf("t")).state)
         assertEquals(NodState.Working, idle.withActivity(listOf(Step("t", "now"))).state)
@@ -187,29 +187,30 @@ class ProtocolTest {
     }
 
     @Test fun unscopedPendingIdsAloneDoNotFlagMainChat() {
-        val home = Home(Connection.Connected, pendingQuestions = setOf("bot-question"))
+        val home = Home(Connection.Connected, pendingQuestions = setOf(messageUuid))
         assertFalse(home.needsYou)
         assertEquals(NodState.Idle, home.state)
     }
 
     @Test fun interactionOnlyForPureSelections() {
         val target = "6851639f-58da-4787-be1c-ff848b37d5a1"
-        val options = Choices(listOf(Option("1", "A"), Option("2", "B")), true)
-        val question = Message("m", "assistant", answerChoices = options, answerChoicesPending = true,
+        val options = Choices(listOf(Option(optionUuid(0), "A"), Option(optionUuid(1), "B")), true)
+        val question = Message(messageUuid, "assistant", answerChoices = options, answerChoicesPending = true,
             interaction = Interaction(target, "open"))
-        val pure = options.answer(listOf("2"), "")!!
+        val pure = options.answer(listOf(optionUuid(1)), "")!!
         assertEquals(target, question.selectionTarget(pure))
         assertNull(question.copy(interaction = Interaction("i", "open")).selectionTarget(pure))
         assertNull(question.copy(interaction = null).selectionTarget(pure))
-        assertNull(question.selectionTarget(options.answer(listOf("2"), "extra")!!))
+        assertNull(question.selectionTarget(options.answer(listOf(optionUuid(1)), "extra")!!))
         assertNull(question.selectionTarget(options.answer(emptyList(), "custom")!!))
     }
 
     @Test fun restoredAnswersLockAndRetainServerSelection() {
-        val answer = Message("m", "assistant", answerChoicesPending = true,
-            choiceAnswer = ChoiceAnswer(listOf("2"), "my note"))
+        val answer = Message(messageUuid, "assistant", answerChoicesPending = true,
+            answerChoices = Choices(listOf(Option(optionUuid(1), "B")), true),
+            choiceAnswer = ChoiceAnswer(listOf(optionUuid(1)), "my note"))
         assertFalse(answer.openQuestion)
-        assertEquals(listOf("2"), answer.selectedIds)
+        assertEquals(listOf(optionUuid(1)), answer.selectedIds)
         assertFalse(answer.copy(text = "Here is some Kotlin code").computerOnly)
         assertFalse(answer.copy(text = "Enter your one-time code").computerOnly)
     }
@@ -235,11 +236,11 @@ class ProtocolTest {
     }
 
     @Test fun approvalRetryIdIsStableAndBoundToTheDecision() {
-        val approval = Approval("a", "pending", "Send email", "Gmail", "gmail")
-        val key = approval.clientId("m", true)
-        assertEquals(key, approval.copy().clientId("m", true))
-        assertNotEquals(key, approval.clientId("m", false))
-        assertNotEquals(key, approval.copy(id = "b").clientId("m", true))
-        assertNotEquals(key, approval.clientId("other", true))
+        val approval = Approval(approvalUuid, "pending", "Send email", "Gmail", "gmail")
+        val key = approval.clientId(messageUuid, true)
+        assertEquals(key, approval.copy().clientId(messageUuid, true))
+        assertNotEquals(key, approval.clientId(messageUuid, false))
+        assertNotEquals(key, approval.copy(id = interactionUuid).clientId(messageUuid, true))
+        assertNotEquals(key, approval.clientId(botUuid, true))
     }
 }

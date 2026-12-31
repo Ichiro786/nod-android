@@ -24,15 +24,15 @@ class SpeechTextTest {
         assertEquals(4, speechEnd("One\nTwo", 0, false, 100))
     }
 
-    private val question = Message("m", "assistant", "When?", answerChoicesPending = true,
-        answerChoices = Choices(listOf(Option("a", "Now"), Option("b", "Later", "After lunch")), false))
+    private val question = Message(messageUuid, "assistant", "When?", answerChoicesPending = true,
+        answerChoices = Choices(listOf(Option(optionUuid(0), "Now"), Option(optionUuid(1), "Later", "After lunch")), false))
 
     @Test fun waitingSpeechIncludesOnlyVisibleQuestionAndCaptions() {
         assertEquals("When?\nNow\nLater: After lunch", question.questionSpeech())
         assertEquals("Now\nLater: After lunch", question.copy(text = "").questionSpeech())
-        assertNull(question.copy(choiceAnswer = ChoiceAnswer(listOf("a"), "Private answer")).questionSpeech())
-        assertNull(question.copy(interaction = Interaction("i", "closed")).questionSpeech())
-        assertNull(question.copy(approval = Approval("id", "pending", "Sign in")).questionSpeech())
+        assertNull(question.copy(choiceAnswer = ChoiceAnswer(listOf(optionUuid(0)), "Private answer")).questionSpeech())
+        assertNull(question.copy(interaction = Interaction(interactionUuid, "closed")).questionSpeech())
+        assertNull(question.copy(approval = Approval(approvalUuid, "pending", "Sign in")).questionSpeech())
         assertNull(question.copy(kind = "unknown").questionSpeech())
     }
 }

@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnswerSafetyTest {
-    private val choices = Choices(listOf(Option("a", "Yes")), true)
+    private val choices = Choices(listOf(Option(optionUuid(0), "Yes")), true)
     private val uuid1 = "efb9bb41-5bf8-4583-b521-b814ea77394d"
     private val uuid2 = "1503a815-e942-4fcd-9502-82d4daa1447f"
 
@@ -17,19 +17,19 @@ class AnswerSafetyTest {
     }
 
     @Test fun limitIncludesChosenOptionsAndSeparators() {
-        assertNotNull(choices.answer(listOf("a"), "x".repeat(99_996)))
-        assertNull(choices.answer(listOf("a"), "x".repeat(99_997)))
+        assertNotNull(choices.answer(listOf(optionUuid(0)), "x".repeat(99_996)))
+        assertNull(choices.answer(listOf(optionUuid(0)), "x".repeat(99_997)))
     }
 
     @Test fun choicesRejectDuplicateOptionsAndDuplicateSelectionIds() {
-        val dupOptions = Choices(listOf(Option("a", "One"), Option("a", "Two")), true)
-        assertNull(dupOptions.answer(listOf("a"), ""))
-        val multi = Choices(listOf(Option("a", "One"), Option("b", "Two")), true)
-        assertNull(multi.answer(listOf("a", "a"), ""))
-        assertEquals(listOf("a", "b"), multi.answer(listOf("a", "b"), "")?.ids)
-        val single = Choices(listOf(Option("a", "One"), Option("b", "Two")), false)
-        assertNull(single.answer(listOf("a", "b"), ""))
-        assertNull(single.answer(listOf("a"), "note"))
+        val dupOptions = Choices(listOf(Option(optionUuid(0), "One"), Option(optionUuid(0), "Two")), true)
+        assertNull(dupOptions.answer(listOf(optionUuid(0)), ""))
+        val multi = Choices(listOf(Option(optionUuid(0), "One"), Option(optionUuid(1), "Two")), true)
+        assertNull(multi.answer(listOf(optionUuid(0), optionUuid(0)), ""))
+        assertEquals(listOf(optionUuid(0), optionUuid(1)), multi.answer(listOf(optionUuid(0), optionUuid(1)), "")?.ids)
+        val single = Choices(listOf(Option(optionUuid(0), "One"), Option(optionUuid(1), "Two")), false)
+        assertNull(single.answer(listOf(optionUuid(0), optionUuid(1)), ""))
+        assertNull(single.answer(listOf(optionUuid(0)), "note"))
         assertEquals("note", single.answer(emptyList(), "note")?.text)
     }
 
@@ -53,14 +53,14 @@ class AnswerSafetyTest {
         assertEquals("Done", Interaction(uuid1, "fulfilled").statusLabel(now))
         assertEquals("Closed", Interaction(uuid1, "unknown_future_state").statusLabel(now))
 
-        val base = Message("q", "assistant", answerChoices = choices, answerChoicesPending = true)
+        val base = Message(messageUuid, "assistant", answerChoices = choices, answerChoicesPending = true)
         assertTrue(base.copy(interaction = future).isOpenQuestion(now))
         assertFalse(base.copy(interaction = past).isOpenQuestion(now))
-        assertEquals(listOf("a"), base.copy(interaction = Interaction(uuid1, "selected", listOf("a"))).selectedIds)
-        assertEquals(listOf("a"), base.copy(interaction = Interaction(uuid1, "fulfilled", listOf("a"))).selectedIds)
-        assertTrue(base.copy(interaction = Interaction(uuid1, "expired", listOf("a"))).selectedIds.isEmpty())
+        assertEquals(listOf(optionUuid(0)), base.copy(interaction = Interaction(uuid1, "selected", listOf(optionUuid(0)))).selectedIds)
+        assertEquals(listOf(optionUuid(0)), base.copy(interaction = Interaction(uuid1, "fulfilled", listOf(optionUuid(0)))).selectedIds)
+        assertTrue(base.copy(interaction = Interaction(uuid1, "expired", listOf(optionUuid(0)))).selectedIds.isEmpty())
 
-        val pick = requireNotNull(choices.answer(listOf("a"), ""))
+        val pick = requireNotNull(choices.answer(listOf(optionUuid(0)), ""))
         val custom = requireNotNull(choices.answer(emptyList(), "other"))
         val live = base.copy(interaction = Interaction(uuid1, "open", validUntil = "2099-01-01T00:00:00Z"))
         assertEquals(uuid1, live.selectionTarget(pick))
@@ -102,6 +102,54 @@ class AnswerSafetyTest {
         }
         assertFalse(safeApprovalText("hi\u0000there"))
         assertFalse(safeApprovalText("token: abc"))
+    }
+
+    private val monid = Approval(uuid1, "pending", "Check Monid", "Monid", "monid",
+        listOf(Field("Tool", "check_status"), Field("App", "Monid")), "Check the workspace for new posts.")
+
+    @Test fun completeToolApprovalsAreReviewableWithoutGuessingAnAction() {
+        val card = Message(uuid2, "assistant", approval = monid)
+        assertTrue(monid.allowed)
+        assertEquals(ChatRow.Approval, card.row)
+        assertTrue(Home(Connection.Connected).canAnswer(card))
+        assertEquals("Approve", monid.label(true))
+        assertEquals("Decline", monid.label(false))
+        assertTrue(monid.copy(slug = "mcp-monid", fields = listOf(Field("Tool", "Check"))).allowed)
+        assertTrue(monid.copy(fields = List(6) { Field("Detail $it", "Review") }).allowed)
+        assertFalse(Home(Connection.Connected).canAnswer(card.copy(interaction = Interaction(uuid1, "expired"))))
+        assertTrue(card.copy(text = "Sign in to continue").computerOnly)
+        assertTrue(card.copy(answerChoices = choices).computerOnly)
+    }
+
+    @Test fun missingTruncatedOrAmbiguousToolProjectionsStayBlocked() {
+        listOf(monid.copy(bodyCut = true), monid.copy(body = null), monid.copy(body = " "),
+            monid.copy(body = "x".repeat(4001)), monid.copy(state = "unrecognized"),
+            monid.copy(id = "bad/id"), monid.copy(id = ""), monid.copy(app = ""), monid.copy(slug = ""),
+            monid.copy(title = "x".repeat(161)), monid.copy(app = "x".repeat(81)),
+            monid.copy(fields = null), monid.copy(fields = emptyList()),
+            monid.copy(fields = listOf(Field("Tool", "A"), Field("tool", "B"))),
+            monid.copy(fields = listOf(Field("Tool\nAction", "Check"))),
+            monid.copy(fields = listOf(Field("Tool", ""))),
+            monid.copy(fields = listOf(Field("Tool", "v".repeat(1001)))),
+            monid.copy(fields = List(7) { Field("Field $it", "Check") }),
+            monid.copy(slug = "gmail"), monid.copy(app = "Slack"), monid.copy(app = "oUTLOOK"),
+            monid.copy(slug = "Slack", app = "Slack")
+        ).forEach { assertFalse(it.toString().take(160), it.allowed) }
+    }
+
+    @Test fun sensitiveToolMetadataNeverUnlocksAnApproval() {
+        for (bad in listOf("Sign-in", "log_in", "OAuth", "verification code", "password", "Payment",
+            "card number", "credit", "Transfer", "API_key", "Secret", "credential", "session_id=abc",
+            "[redacted]", "[truncated]", "Nod and 2 more", "Bearer abc", "Ｓｉｇｎ in", "p\u200Bassword")) {
+            assertFalse(bad, monid.copy(app = bad).allowed)
+            assertFalse(bad, monid.copy(title = bad).allowed)
+            assertFalse(bad, monid.copy(body = bad).allowed)
+            assertFalse(bad, monid.copy(fields = listOf(Field(bad, "Check"))).allowed)
+            assertFalse(bad, monid.copy(fields = listOf(Field("Tool", bad))).allowed)
+            assertFalse(bad, monid.copy(cardQuestion = bad).allowed)
+            assertFalse(bad, monid.copy(decline = bad).allowed)
+        }
+        assertFalse(monid.copy(slug = "mcp_payment").allowed)
     }
 
     @Test fun askedBecauseValidatesTrustCheckStatusAsHttpCode() {

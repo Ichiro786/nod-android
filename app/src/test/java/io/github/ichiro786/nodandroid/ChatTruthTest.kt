@@ -56,13 +56,18 @@ class ChatTruthTest {
     }
 
     @Test fun onlyStructuredApprovalsAreComputerOnly() {
-        val unknown = Message("a", "assistant", "Pay the invoice?", approval = Approval("x", "pending", "Pay invoice", "Stripe", "stripe"))
+        val unknown = Message(messageUuid, "assistant", "Pay the invoice?", approval = Approval(approvalUuid, "pending", "Pay invoice", "Stripe", "stripe"))
         assertTrue(unknown.computerOnly)
         assertEquals(ChatRow.ComputerOnly, unknown.row)
-        val mail = Message("b", "assistant", "Send the card details?", approval = Approval("y", "pending", "Send email", "Gmail", "gmail",
+        val mail = Message(messageUuid, "assistant", "Send the card details?", approval = Approval(approvalUuid, "pending", "Send email", "Gmail", "gmail",
             listOf(Field("To", "team@example.test")), "Here are the plans"))
-        assertFalse(mail.computerOnly)
-        assertEquals(ChatRow.Approval, mail.row)
+        assertTrue(mail.computerOnly)
+        assertEquals(ChatRow.ComputerOnly, mail.row)
+        assertFalse(idle.canAnswer(mail))
+        val ordinary = mail.copy(text = "Send the plans?")
+        assertFalse(ordinary.computerOnly)
+        assertEquals(ChatRow.Approval, ordinary.row)
+        assertTrue(idle.canAnswer(ordinary))
     }
 
     @Test fun backgroundWorkDoesNotSetWorking() {
@@ -101,14 +106,14 @@ class ChatTruthTest {
     }
 
     @Test fun composerStaysEnabledWithPendingComputerOnlyItems() {
-        val restricted = Message("a", "assistant", "Approve on your computer",
-            approval = Approval("x", "pending", "Use a saved sign-in", "", ""))
+        val restricted = Message(messageUuid, "assistant", "Approve on your computer",
+            approval = Approval(approvalUuid, "pending", "Use a saved sign-in", "", ""))
         assertTrue(restricted.pending && restricted.computerOnly)
         val home = idle.copy(messages = listOf(restricted))
         assertTrue(home.canSend)
         assertFalse(home.canAnswer(restricted))
-        val unsupported = home.copy(messages = listOf(Message("u", "assistant", kind = "future", answerChoicesPending = true,
-            answerChoices = Choices(listOf(Option("1", "A")), false))))
+        val unsupported = home.copy(messages = listOf(Message(messageUuid, "assistant", kind = "future", answerChoicesPending = true,
+            answerChoices = Choices(listOf(Option(optionUuid(0), "A")), false))))
         assertTrue(unsupported.canSend)
 
         // A pending payment keeps the composer open but never lets a security code through.
