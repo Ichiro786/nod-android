@@ -596,6 +596,7 @@ internal fun NodApp(
         }
     }
     }
+    io.github.ichiro786.nodandroid.ui.components.CallTransfer(agent, voice.over(home.state))
     AgentSheet(agent, home, work, if (selected == NodTab.Chat) voice.over(home.state) else home.state,
         models = models, health = repository.health.collectAsStateWithLifecycle().value,
         takeOver = { agent.close(); handoff = it }, ask = { repository.send(AskForPage); agent.close() }, stop = repository::stop,

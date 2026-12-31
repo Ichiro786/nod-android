@@ -19,6 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,6 +66,12 @@ internal fun CallStage(draft: String, scrolling: Boolean = false) {
     val motion = motionEnabled()
     val active = voice.active
     val ended = voice.ended
+    val flight = LocalAgentSheet.current?.flight
+    if (active && flight != null) {
+        val seconds = voice.seconds
+        SideEffect { flight.elapsed = seconds }
+        DisposableEffect(flight) { onDispose { flight.elapsed = null } }
+    }
     AnimatedVisibility(active || ended,
         enter = fadeIn(tween(150)) + if (motion) expandVertically() else EnterTransition.None,
         exit = fadeOut() + if (motion) shrinkVertically() else ExitTransition.None) {

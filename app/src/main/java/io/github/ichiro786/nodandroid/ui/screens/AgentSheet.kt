@@ -127,7 +127,9 @@ internal fun AgentSheet(
         val avatarPx = with(density) { SheetAvatar.toPx() }
         val target = Offset(panel.center.x, panel.top + with(density) { 16.dp.toPx() } + avatarPx / 2)
         NodAvatar(avatar, Modifier.size(SheetAvatar).graphicsLayer {
-            val at = morphCenter(from.center, target, progress.value.coerceAtLeast(0f))
+            val inCall = state.flight.elapsed != null
+            alpha = if (inCall) ((progress.value - .45f) / .4f).coerceIn(0f, 1f) else 1f
+            val at = if (inCall) target else morphCenter(from.center, target, progress.value.coerceAtLeast(0f))
             translationX = at.x - avatarPx / 2
             translationY = at.y - avatarPx / 2
             scaleX = markScale(progress.value)

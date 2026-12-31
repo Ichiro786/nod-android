@@ -28,6 +28,7 @@ internal class AgentSheetState {
     /** Track header re-placement during rotation and split-screen resize. */
     var origin by mutableStateOf(Rect.Zero)
     val clock = NodAvatarClock()
+    val flight = CallFlight()
     val progress = Animatable(0f)
     var visible by mutableStateOf(false)
         private set

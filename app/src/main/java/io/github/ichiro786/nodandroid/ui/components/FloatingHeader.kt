@@ -121,7 +121,13 @@ internal fun FloatingHeader(
                     .clickable(role = Role.Button, onClickLabel = "See what Nod is doing") { agent.show(if (browserActive) AgentTab.Browser else AgentTab.Activity) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.graphicsLayer { alpha = if (agent?.visible == true) 0f else 1f }) {
+                agent?.flight?.elapsed?.let { seconds ->
+                    Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                }
+                Box(Modifier.graphicsLayer {
+                    alpha = if (agent?.visible == true || (agent?.flight?.progress?.value ?: 0f) > 0f) 0f else 1f
+                }) {
                     BotSwitch(next, animationsEnabled, switchChat) { movement ->
                         NodAvatar(state, movement, clock = agent?.clock ?: remember { NodAvatarClock() },
                             meter = LocalVoicePose.current.recording)
