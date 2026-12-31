@@ -189,7 +189,15 @@ internal class NodRepository(private val store: PairingStore, private val connec
         private set
     private var backgroundLimit: Job? = null
     private var foreground = false
-    private val linkNeeded get() = foreground || data.syncReply
+    private var voiceLease = false
+    private val linkNeeded get() = foreground || data.syncReply || voiceLease
+
+    // The microphone FGS owns this lease, not the notification-only reply service.
+    fun keepCallLink(enabled: Boolean) {
+        if (voiceLease == enabled) return
+        voiceLease = enabled
+        if (!linkNeeded) pauseLink()
+    }
     val isVisible get() = foreground
     private var stream: Job? = null
     private var refreshJob: Job? = null
@@ -409,7 +417,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             // A delegated reply is no longer in turns. Switching to Checking here would
             // hide the reply until the resume snapshot arrives, even on a healthy host.
             reconnect(quiet = data.online && (data.replying || data.tasks.any { it.status == "working" } || liveness.fresh(now())))
-        } else if (!data.syncReply) pauseLink()
+        } else if (!linkNeeded) pauseLink()
         else backgroundLimit = scope.launch {
             delay(30 * 60_000L)
             if (!foreground && data.syncReply) data = data.copy(syncExpired = true)
