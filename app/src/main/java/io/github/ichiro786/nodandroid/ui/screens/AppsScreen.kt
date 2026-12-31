@@ -135,7 +135,11 @@ internal fun AppsScreen(
                 if (accounts == null && !apps.error || !connected && services == null && !catalog.error) {
                     WorkLoading()
                 } else if (visible.isEmpty() && !apps.error && (connected || !catalog.error)) {
-                    EmptyPanel(if (query.isBlank() && category == null && connected) "No apps connected" else "No matching apps")
+                    when {
+                        query.isNotBlank() || category != null -> EmptyPanel("No matching apps") { query = ""; category = null }
+                        connected -> EmptyPanel("No apps connected", "Choose All to browse apps you can connect.")
+                        else -> EmptyPanel("No apps available", "Your computer returned an empty catalog.")
+                    }
                 }
             }
         }

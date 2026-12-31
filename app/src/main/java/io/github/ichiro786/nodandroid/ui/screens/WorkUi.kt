@@ -21,6 +21,8 @@ import io.github.ichiro786.nodandroid.data.Connection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -151,9 +153,9 @@ internal val LocalReads = staticCompositionLocalOf<MutableMap<String, WorkRead<*
 @Composable internal fun WorkError(text: String?, retry: (() -> Unit)? = null) {
     if (text == null || (retry != null && LocalConnection.current != Connection.Connected)) return
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
-            if (retry != null) FilledTonalButton(retry) { Text("Retry") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onErrorContainer)
+            if (retry != null) FilledTonalButton(retry, Modifier.heightIn(min = 48.dp)) { Text("Retry") }
         }
     }
 }
@@ -237,16 +239,17 @@ internal fun groupShape(index: Int, count: Int): androidx.compose.ui.graphics.Sh
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable internal fun EmptyPanel(title: String, detail: String? = null) {
+@Composable internal fun EmptyPanel(title: String, detail: String? = null, clearFilters: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(Modifier.size(96.dp).clearAndSetSemantics { }, shape = MaterialShapes.Flower.toShape(), color = colors.tertiaryContainer) {
             Box(contentAlignment = Alignment.Center) { NodAvatar(NodState.Idle, Modifier.size(52.dp)) }
         }
         Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (detail != null) Text(detail, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (clearFilters != null) TextButton(clearFilters, Modifier.heightIn(min = 48.dp)) { Text("Clear search and filters") }
     }
 }
 

@@ -76,9 +76,9 @@ internal fun ArtifactsScreen(
                 WorkError(if (page.error) "Couldn’t load artifacts." else null) { page.retry++ }
                 WorkError(paging.error)
                 if (page.value == null && !page.error) WorkLoading()
-                if (page.value?.artifacts?.isEmpty() == true) {
+                if (!page.error && page.value?.artifacts?.isEmpty() == true) {
                     if (search.isEmpty() && type == null) EmptyPanel("No artifacts yet", "Files Nod creates will appear here.")
-                    else EmptyPanel("No matching artifacts")
+                    else EmptyPanel("No matching artifacts") { query = ""; search = ""; type = null }
                 }
             }
         }
