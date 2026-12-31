@@ -44,6 +44,7 @@ internal fun Home.inboxItems(): List<InboxItem> {
         val title = when {
             message.approval != null -> message.approval.title.ifBlank { "Approval requested" }
             message.openQuestion -> message.replyText.lineSequence().firstOrNull { line -> line.isNotBlank() }?.trim() ?: "Waiting for your answer"
+            message.answerChoices != null && message.pending -> "Question for your computer"
             run?.title?.isNotBlank() == true -> run.title
             run != null && scheduleTitles[run.scheduleId]?.isNotBlank() == true -> scheduleTitles.getValue(run.scheduleId)
             message.id in firstBriefIds -> "Morning brief"
