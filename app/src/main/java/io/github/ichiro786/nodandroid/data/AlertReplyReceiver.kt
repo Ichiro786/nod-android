@@ -22,12 +22,15 @@ class AlertReplyReceiver : BroadcastReceiver() {
         if (!text.safeAlertReply()) return local.status(target, "That reply wasn’t sent. Open Nod to answer.")
         local.status(target, "Sending your reply…")
         val pending = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        // Requests block their thread, so wait on them from outside. Cancelling still stops a send that has not begun.
+        val send = scope.async {
+            val pair = checkNotNull(PairingStore(app).load()).first
+            NodApi(pair).submitAlert(target, text, current = ::current)
+        }
+        scope.launch {
             try {
-                withTimeout(50_000) {
-                    val pair = checkNotNull(PairingStore(app).load()).first
-                    NodApi(pair).submitAlert(target, text, current = ::current)
-                }
+                withTimeout(40_000) { send.await() }
                 if (current()) {
                     local.status(target, "Reply sent")
                     (app as? NodApplication)?.repository?.refresh()
@@ -39,6 +42,7 @@ class AlertReplyReceiver : BroadcastReceiver() {
                 // The request may have reached the computer. Never offer an automatic resend.
                 local.status(target, "Couldn’t confirm your reply. Check the chat before trying again.")
             } finally {
+                send.cancel()
                 pending.finish()
             }
         }

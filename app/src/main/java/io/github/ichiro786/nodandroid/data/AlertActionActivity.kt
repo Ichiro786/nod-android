@@ -25,7 +25,7 @@ class AlertActionActivity : ComponentActivity() {
     private fun current() = local.enabled && local.allowed && target?.let { it.generation == local.generation } == true
 
     private suspend fun NodApi.submit(target: AlertTarget, review: AlertReview) {
-        submitAlert(target, reviewed = review.card, current = ::current)
+        submitAlert(target, reviewed = review.card, current = { current() })
         if (current()) {
             local.dismiss(target.key)
             (application as NodApplication).repository.refresh()
