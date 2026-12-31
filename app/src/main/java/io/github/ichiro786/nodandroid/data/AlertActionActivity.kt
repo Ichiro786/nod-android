@@ -66,7 +66,7 @@ class AlertActionActivity : ComponentActivity() {
                         else if (preview == null) CircularProgressIndicator()
                         else {
                             val card = preview.card
-                            Text(listOfNotNull(preview.speaker, card.speakerName, card.approval?.app).joinToString(" · "),
+                            Text(listOfNotNull(preview.speaker, card.speakerName, card.approval?.app?.ifBlank { null }).joinToString(" · "),
                                 style = MaterialTheme.typography.titleMedium)
                             Surface(shape = MaterialTheme.shapes.extraLarge,
                                 color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -76,7 +76,9 @@ class AlertActionActivity : ComponentActivity() {
                                         Text(approval.title, style = MaterialTheme.typography.titleLarge)
                                         approval.cardQuestion?.let { Text(it) }
                                         approval.fields.orEmpty().forEach { Text("${it.label} · ${it.value}") }
-                                        Text(approval.body.orEmpty())
+                                        approval.body?.let { Text(it) }
+                                        // Tool questions can arrive with nothing but this text.
+                                        card.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
                                     }
                                 }
                             }

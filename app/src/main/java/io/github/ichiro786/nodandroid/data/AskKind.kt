@@ -6,8 +6,7 @@ internal enum class AskKind { Toggle, Segmented, MultiToggle, Slider, Rows }
 
 /** Presentation only. Never reorder options or infer a response from a label. */
 internal fun Choices.askKind(): AskKind {
-    if (options.size !in 2..11 || options.any { it.id.isBlank() || !it.description.isNullOrBlank() } ||
-        options.distinctBy { it.id }.size != options.size) return AskKind.Rows
+    if (!valid || options.size < 2 || options.any { it.description != null }) return AskKind.Rows
     val labels = options.map { it.label.trim().lowercase() }
     if (labels.any { it.length !in 1..28 || it.any(Char::isISOControl) } || labels.distinct().size != labels.size) return AskKind.Rows
     if (multiple) return if (options.size <= 4) AskKind.MultiToggle else AskKind.Rows

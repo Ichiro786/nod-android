@@ -527,7 +527,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         when (message.row) {
                             ChatRow.Unsupported -> ChatNotice(unsupportedNotice)
                             ChatRow.ComputerOnly -> {
-                                if (message.text.isNotBlank()) ReplyText(message.text, links)
+                                if (message.text.length <= 4000 && safeApprovalText(message.text)) Text(message.text)
                                 val approval = message.approval
                                 val safeTitle = approval?.title?.takeIf { it.length <= 160 && safeApprovalText(it) }.orEmpty()
                                 val settled = approval?.takeIf { it.state !in setOf("pending", "working") }
@@ -635,7 +635,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                         if (canRead && speaking?.key != entry.key && remember(message) { message.questionSpeech() != null }) {
                                             TextButton({ read(entry) }) { Text("Read question aloud") }
                                         }
-                                        TextButton({ repository.dismiss(message.id) }) { Text("Dismiss question") }
+                                        TextButton({ repository.dismiss(message) }) { Text("Dismiss question") }
                                     }
                                 }
                                 message.passBot()?.takeIf { message.turnId !in home.verification && message.id !in home.answered && message.id !in home.hidden }?.let { bot ->

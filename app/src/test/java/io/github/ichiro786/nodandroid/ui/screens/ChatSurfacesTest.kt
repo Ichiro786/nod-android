@@ -25,9 +25,9 @@ class ChatSurfacesTest {
     }
 
     @Test fun noticesSayWhatToDoAndWhy() {
-        assertEquals("This approval needs your computer", approvalNotice("Pay invoice").title)
-        assertEquals("Pay invoice", approvalNotice("Pay invoice").reason)
-        assertEquals("An action Nod can’t confirm here.", approvalNotice(" ").reason)
+        assertEquals("Check Monid", approvalNotice("Check Monid").title)
+        assertTrue(approvalNotice("Check Monid").reason!!.contains("sensitive"))
+        assertEquals("Review this approval on your computer", approvalNotice(" ").title)
         assertEquals("This payment needs your computer", paymentNotice.title)
         assertEquals("Open this on your computer", unsupportedNotice.title)
     }

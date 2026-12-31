@@ -123,6 +123,7 @@ internal data class Home(
 
     fun canAnswer(message: Message) = online && message.botId == botId && verification.isEmpty() && message.pending &&
         message.role == "assistant" && !message.unsupported && !message.computerOnly &&
+        (message.approval != null || message.openQuestion) && message.interaction?.open != false &&
         message.id !in hidden && message.id !in submitting && message.id !in answered
 
     // src/web/pages/chat.tsx offers Continue only on the latest host-authorized failure.
@@ -810,7 +811,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
         keepUnsent()
         if (ended) {
-            if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context)
+            if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context, s, old, data.tasks)
             doneJob?.cancel()
             doneJob = session.launch {
                 delay(3000)
@@ -878,8 +879,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun consumedJump() { data = data.copy(jump = null) }
 
-    fun dismiss(id: String) {
-        val m = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
+    fun dismiss(m: Message) {
+        if (!data.currentCard(m) || !m.openQuestion) return
+        val id = m.id
         val target = m.interaction?.let {
             if (wireUuid.matches(it.id)) "interactions/${it.id}" else return
         } ?: if (wireUuid.matches(id)) "messages/$id" else return
@@ -1043,49 +1045,25 @@ internal class NodRepository(private val store: PairingStore, private val connec
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&
             sendAgain(message)
 
-    fun approve(id: String, approved: Boolean) {
-        val message = actionable(id)?.takeIf { it.answerChoices == null } ?: return
-        val approval = message.approval?.takeIf { it.state == "pending" && it.allowed } ?: return
-        val label = approval.label(approved, message.work?.kind == "task" && data.tasks.any { it.id == message.work.id && it.botId == data.botId })
-        val body = data.payload(label, approval.clientId(id, approved), id) {
-            putJsonObject("approvalAnswer") {
-                put("approvalId", approval.id)
-                put("approved", approved)
-            }
-        }
-        post(id, "messages", body, label)
+    fun approve(message: Message, approved: Boolean) {
+        val request = data.approvalRequest(message, approved) ?: return
+        post(message.id, request.path, request.body, request.receipt)
     }
 
-    fun reword(id: String, text: String): Boolean {
-        actionable(id)?.takeIf { it.answerChoices == null }?.approval?.takeIf { it.state == "pending" && it.allowed } ?: return false
+    fun reword(message: Message, text: String): Boolean {
+        if (!data.currentCard(message) || text.length > 4_000 || !safeApprovalText(text)) return false
+        val approval = message.approval ?: return false
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.length > 4_000) return false
-        return send("Don’t send that draft. Use exactly this text instead, and ask me again before sending:\n\n$trimmed", reply = id)
+        if (trimmed == approval.body?.trim()) return false
+        val prompt = if (approval.generic) "Don’t run this action. Revise it as follows and ask me again before proceeding:"
+            else "Don’t send that draft. Use exactly this text instead, and ask me again before sending:"
+        return send("$prompt\n\n$trimmed", reply = message.id)
     }
 
-    fun choose(id: String, ids: List<String>, written: String) {
-        val message = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
+    fun choose(message: Message, ids: List<String>, written: String) {
         if (!safeInput(written)) return
-        val answer = message.answerChoices?.answer(ids, written) ?: return
-        val target = if (!answer.custom && answer.ids.isNotEmpty() && message.interaction != null) {
-            message.selectionTarget(answer) ?: return
-        } else null
-        val options = JsonArray(answer.ids.map { JsonPrimitive(it) })
-        if (target != null) {
-            post(id, "interactions/$target/select", buildJsonObject { put("optionIds", options) }, answer.text)
-        } else {
-            val body = data.payload(answer.text, UUID.randomUUID().toString(), id) {
-                putJsonObject("questionAnswer") {
-                    if (answer.ids.isNotEmpty()) put("choiceIds", options)
-                    if (answer.custom) put("custom", true)
-                }
-            }
-            post(id, "messages", body, answer.text)
-        }
-    }
-
-    private fun actionable(id: String) = data.messages.find {
-        it.id == id && data.canAnswer(it)
+        val request = data.choiceRequest(message, ids, written) ?: return
+        if (safeInput(request.receipt)) post(message.id, request.path, request.body, request.receipt)
     }
 
     /** Stops the run on the host. The phone settles either way, and says so when the host couldn't be told. */
@@ -1125,8 +1103,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
     }
 
-    fun stopTask(id: String) {
-        val message = actionable(id) ?: return
+    fun stopTask(message: Message) {
+        if (!data.currentCard(message)) return
+        val id = message.id
         val task = message.work?.takeIf { it.kind == "task" && wireUuid.matches(it.id) } ?: return
         if (data.tasks.any { it.id == task.id && it.botId == data.botId }) {
             post(id, "tasks/${task.id}/stop", buildJsonObject {}, "Stopped")
@@ -1138,7 +1117,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val botId = data.botId
         val origin = data
         val outgoing = origin.outgoing.find { it.id == id }
-        if (id in data.submitting || body.toString().contains(client.pair.token)) return
+        if (id in data.submitting || !client.pair.safeInput(body.toString())) return
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             fun finishSend(reason: String?) {

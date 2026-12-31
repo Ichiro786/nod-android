@@ -17,6 +17,24 @@ private val askReasons = mapOf(
     "answer_rejected" to "The action check gave no usable answer",
 )
 
+// These codes are metadata, not free text supplied by an agent. An unfamiliar projection
+// can still explain the stop, but can't authorize an action on the phone.
+internal fun Approval.validReviewMetadata(): Boolean {
+    if (reason != null && reason !in askReasons) return false
+    val check = trustCheck ?: return true
+    if (check !is JsonObject) return false
+    return when (reason) {
+        "answer_rejected" -> check.keys == setOf("rejection") && check.text("rejection") in setOf(
+            "no_answer", "previous_instruction_unavailable", "missing_source", "invalid_source", "out_of_range",
+            "not_authorizable", "read_disallowed", "source_unavailable", "replacement_requires_message")
+        "check_failed" -> check.keys.all { it in setOf("errorClass", "status", "code") } &&
+            check.text("errorClass") in setOf("Error", "TypeError", "SyntaxError", "RangeError", "TimeoutError", "AbortError", "ModelServiceError") &&
+            ("status" !in check || (check["status"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull in 400..599) &&
+            ("code" !in check || check.text("code") in setOf("decision_transport", "decision_http", "decision_response", "decision_json", "decision_validation"))
+        else -> false
+    }
+}
+
 /** Why Nod stopped to ask, with the check's own code when the check is what went wrong. */
 internal fun Approval.askedBecause(): String? {
     val text = askReasons[reason] ?: return null

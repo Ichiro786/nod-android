@@ -145,18 +145,18 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
     val task = message.work?.takeIf { work ->
         work.kind == "task" && home.tasks.any { it.id == work.id && it.botId == home.botId }
     }
-    val verb = approval.label(true).lowercase()
-    var editing by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val primary = if (approval.generic) approval.label(true) else "Yes, ${approval.label(true).lowercase()}"
+    var editing by remember(id, approval) { mutableStateOf<String?>(null) }
     val original = approval.body.orEmpty()
     Surface(Modifier.fillMaxWidth().springUp(id), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 0.dp,
         color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(40.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-                    Text(if (approval.slug == "slack") "#" else approval.app.take(1), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
+                    Text(if (approval.slug == "slack") "#" else approval.app.ifBlank { "Nod" }.take(1), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
                 }
                 val channel = approval.fields?.firstOrNull { it.label == "Channel" }?.value
-                Text(listOfNotNull(speaker, approval.app, channel).joinToString(" · "),
+                Text(listOfNotNull(speaker, approval.app.ifBlank { "Nod".takeIf { speaker == null } }, channel).joinToString(" · "),
                     Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
                 Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
                     Text("Needs your nod", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelLarge)
@@ -178,25 +178,28 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
             listOfNotNull(message.work?.title?.takeIf { it.isNotBlank() }?.let { "From $it" }, approval.askedBecause()).joinToString(" · ")
                 .ifEmpty { null }?.let { Text(it, color = colors.onSurfaceVariant, style = NodMono) }
             if (draft != null) {
-                val ready = enabled && draft.isNotBlank() && draft.trim() != original.trim() && repository.safeInput(draft) && !home.refusesCode(draft)
-                Button({ if (repository.reword(id, draft)) editing = null }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, shape = MaterialTheme.shapes.extraLarge) {
+                val ready = enabled && draft.isNotBlank() && draft.trim() != original.trim() && repository.safeInput(draft) &&
+                    !home.refusesCode(draft) && safeApprovalText(draft)
+                Button({ if (repository.reword(message, draft)) editing = null }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, shape = MaterialTheme.shapes.extraLarge) {
                     Text("Give Nod this version", style = MaterialTheme.typography.titleMedium)
                 }
                 TextButton({ editing = null }, Modifier.align(Alignment.CenterHorizontally)) { Text("Keep the original") }
-                Text("Nod drops this draft, writes it again with your words and asks once more before anything is sent.",
+                Text(if (approval.generic) "This sends a change request, not approval. Ask Nod to show the revised action before it runs."
+                    else "Nod drops this draft, writes it again with your words and asks once more before anything is sent.",
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             } else {
-                Button({ repository.approve(id, true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                Button({ repository.approve(message, true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                     enabled = enabled, shapes = pressMorph()) {
                     Icon(Icons.Default.Check, null)
-                    Text("Yes, $verb", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(primary, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                 }
                 val rest = listOfNotNull(
                     ("Edit" to { editing = original }).takeIf { original.isNotBlank() },
-                    (if (task != null) "Skip this step" else approval.label(false)) to { repository.approve(id, false) },
-                    ("Stop the task" to { repository.stopTask(id) }).takeIf { task != null })
+                    (if (task != null && !approval.generic) "Skip this step" else approval.label(false)) to { repository.approve(message, false) },
+                    ("Stop the task" to { repository.stopTask(message) }).takeIf { task != null })
                 ConnectedActions(rest, enabled)
-                Text("Nothing is sent until you nod.",
+                Text(if (approval.questionOnly) "Nod sent no tool details with this question. Approve only if you recognize it."
+                    else if (approval.generic) "Approve only if you recognize this action." else "Nothing is sent until you nod.",
                     Modifier.align(Alignment.CenterHorizontally), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             ProgressOrError(home, id)

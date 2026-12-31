@@ -123,6 +123,17 @@ class PhoneCardShots : ScreenRig() {
         decide("Approve", true)
     }
 
+    @Test fun realMcpQuestionShowsItsTextAndDecides() {
+        host.messages = listOf(Fixtures.reply(220, "Can Nod check Monid for new posts?", 1, """,
+            "approval":{"id":"${uuid(221)}","state":"pending","title":"Check Monid","app":"","slug":"","reason":"unrequested"}"""))
+        launch()
+        await("Check Monid?")
+        rule.onNodeWithText("Can Nod check Monid for new posts?").assertIsDisplayed()
+        rule.onNodeWithText("Edit").assertDoesNotExist()
+        shot("phone-mcp-question")
+        decide("Approve", true)
+    }
+
     @Test fun declineMonid() {
         monid()
         decide("Decline", false)

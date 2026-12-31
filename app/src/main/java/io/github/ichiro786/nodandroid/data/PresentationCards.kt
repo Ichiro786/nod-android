@@ -312,7 +312,7 @@ private fun JsonObject.hasText(key: String) = !text(key).isNullOrBlank()
 // Unknown cards only get inert, human-readable content. Never enumerate arbitrary fields or offer actions.
 private fun JsonObject.fallback(): ChatCard? {
     val title = text("title")?.preview()
-    val caption = text("caption")?.preview()
+    val caption = text("caption")?.preview() ?: text("text")?.preview() ?: text("fallback")?.preview()
     val rows = array("items").take(20).mapNotNull { item ->
         val obj = item as? JsonObject
         val label = obj?.text("title") ?: obj?.text("label") ?: (item as? JsonPrimitive)?.takeIf { it.isString }?.content

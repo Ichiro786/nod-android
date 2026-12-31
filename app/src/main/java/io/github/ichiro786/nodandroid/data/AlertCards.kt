@@ -75,7 +75,8 @@ private fun Message.pendingAlert(): Alert? {
         val key = "approval:${interaction?.id?.takeIf(actionId::matches) ?: request.id.takeIf(actionId::matches) ?: id}"
         if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id, body = "Review an approval on your computer")
         return Alert(key, NEEDS, bot = botId, message = id, actions = actions,
-            title = request.title.preview(100), body = (request.cardQuestion ?: "${request.app} · Review the full action before deciding.").preview(),
+            title = request.title.preview(100), body = (request.cardQuestion ?: text.takeIf { request.questionOnly && it.previewable() }
+                ?: "${request.app.ifBlank { "Nod" }} · Review the full action before deciding.").preview(),
             approveLabel = request.label(true), declineLabel = request.label(false), revision = alertRevision())
     }
     if (!openQuestion || answerChoices == null) return null

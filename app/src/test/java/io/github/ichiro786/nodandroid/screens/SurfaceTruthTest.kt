@@ -46,7 +46,7 @@ class SurfaceTruthTest : ScreenRig() {
         val before = repository.home.value.inboxCount()
         assertTrue("fixture has something waiting", before > 0)
         val asking = repository.home.value.messages.last { it.pending }
-        rule.runOnUiThread { repository.approve(asking.id, true); repository.approve(asking.id, true) }
+        rule.runOnUiThread { repository.approve(asking, true); repository.approve(asking, true) }
         pump { asking.id in repository.home.value.answered || repository.home.value.messages.none { it.id == asking.id && it.pending } }
         assertEquals(before - 1, repository.home.value.inboxCount())
         assertEquals(1, host.requests.count { it.first == "POST messages" && "approvalAnswer" in it.second })

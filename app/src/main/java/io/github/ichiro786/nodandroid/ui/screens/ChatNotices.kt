@@ -18,11 +18,13 @@ internal data class NoticeText(val title: String, val reason: String? = null)
 
 internal val paymentNotice = NoticeText("This payment needs your computer", "Enter the card security code there.")
 internal fun approvalNotice(title: String) =
-    NoticeText("This approval needs your computer", title.ifBlank { "An action Nod can’t confirm here." })
+    NoticeText(title.ifBlank { "Review this approval on your computer" },
+        "The preview is incomplete or may contain sensitive details. Open your paired Nod site to review the full action.")
 internal val unsupportedNotice = NoticeText(unsupportedMessage, "This message can’t be shown on your phone.")
 @Composable
 internal fun ChatNotice(
     text: NoticeText, error: Boolean = false, action: (() -> Unit)? = null, actionEnabled: Boolean = true,
+    actionLabel: String = "Try again",
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
@@ -35,7 +37,7 @@ internal fun ChatNotice(
                     Text(text.title, style = MaterialTheme.typography.titleMedium)
                     text.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
-                if (action != null) TextButton(action, enabled = actionEnabled) { Text("Try again") }
+                if (action != null) TextButton(action, enabled = actionEnabled) { Text(actionLabel) }
             }
         }
     }

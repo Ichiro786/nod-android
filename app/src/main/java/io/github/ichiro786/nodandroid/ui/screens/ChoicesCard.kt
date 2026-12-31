@@ -32,7 +32,10 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository) {
     val choices = message.answerChoices ?: return
-    if (choices.options.isEmpty()) return
+    if (!message.validQuestion) {
+        ChatNotice(NoticeText("This question can’t be answered here", "Check the latest question on your paired computer."))
+        return
+    }
     val id = message.id
     val interaction = message.interaction
     val receipt = home.answered[id] ?: message.choiceAnswer?.text?.takeIf(String::isNotBlank)
@@ -45,18 +48,19 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
     LaunchedEffect(id, interaction?.validUntil, message.openQuestion) {
         val until = interaction?.expiryInstant() ?: return@LaunchedEffect
         while (true) {
-            val waitMs = until.toEpochMilli() - System.currentTimeMillis()
+            val waitMs = java.time.Duration.between(java.time.Instant.now(), until).seconds.coerceIn(0, 86_400) * 1_000L
             if (waitMs <= 0L) {
+                if (until.isAfter(java.time.Instant.now())) { delay(100); continue }
                 expiredNow = true
                 return@LaunchedEffect
             }
-            delay(waitMs.coerceAtMost(86_400_000L))
+            delay(waitMs)
         }
     }
     val locked = !message.openQuestion || expiredNow
     val enabled = !locked && home.canAnswer(message)
-    var selected by remember(id, interaction?.id, choices) { mutableStateOf(emptyList<String>()) }
-    var custom by remember(id, interaction?.id, choices) { mutableStateOf("") }
+    var selected by remember(id, interaction, choices, message.text) { mutableStateOf(emptyList<String>()) }
+    var custom by remember(id, interaction, choices, message.text) { mutableStateOf("") }
     val kind = remember(choices) { choices.askKind() }
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
@@ -109,14 +113,14 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
                 }, Modifier.fillMaxWidth(), enabled = enabled, shape = MaterialTheme.shapes.large,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surfaceContainerLow),
                     label = { Text("Write your own answer") })
-                val answer = choices.answer(selected, custom)
+                val answer = choices.answer(selected, custom)?.takeIf { repository.safeInput(it.text) }
                 if (answer == null && custom.isNotBlank()) {
                     Text(if (custom.clearsChat()) "A chat command can’t be used as an answer." else "Shorten your answer.",
                         color = MaterialTheme.colorScheme.error)
                 }
                 Button(onClick = {
                     if (message.openQuestion && home.canAnswer(message) && answer != null) {
-                        repository.choose(id, answer.ids, custom)
+                        repository.choose(message, answer.ids, custom)
                     }
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = pressMorph(),
                     enabled = enabled && answer != null) {
