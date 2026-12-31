@@ -104,7 +104,8 @@ abstract class ScreenRig {
 
     /** Runs the main looper and the frame clock together: repositories post to one and Compose draws on the other. */
     internal fun pump(problem: () -> String = { "Timed out" }, done: () -> Boolean) {
-        val deadline = System.nanoTime() + 12_000_000_000
+        // Wall time, shared with parallel forks on a busy runner. It only bounds a hang, never a passing run.
+        val deadline = System.nanoTime() + 45_000_000_000
         while (!done()) {
             if (System.nanoTime() > deadline) throw AssertionError(problem())
             shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
