@@ -194,6 +194,15 @@ private fun PickerSheet(state: PickerState, request: PickerRequest, haze: HazeSt
                         Box(Modifier.size(36.dp, 4.dp).background(colors.onSurfaceVariant.copy(alpha = .5f), CircleShape))
                     }
                     PickerHeader(state, request, library, ::expand)
+                    request.chooseModel?.let { choose ->
+                        TextButton({ state.close(); choose() }, Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                            Text("Model and reasoning")
+                            Spacer(Modifier.width(12.dp))
+                            Text(request.modelName, Modifier.weight(1f), maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
+                        }
+                    }
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         NodSegments(PickerTab.entries.map { it.label }, state.tab.ordinal) { state.tab = PickerTab.entries[it]; focus.clearFocus() }
                     }

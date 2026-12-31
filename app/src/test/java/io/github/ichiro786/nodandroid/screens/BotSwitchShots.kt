@@ -37,7 +37,7 @@ class BotSwitchShots : ScreenRig() {
         }
         try {
             rule.onNodeWithContentDescription("Record voice message").performClick()
-            await("Listening ·")
+            pump { rule.onAllNodesWithContentDescription("Send voice message").fetchSemanticsNodes().isNotEmpty() }
             lift()
             rule.onNodeWithContentDescription("Send voice message").performClick()
             pump({ "Voice never posted: " + rule.onAllNodes(hasText("", substring = true)).fetchSemanticsNodes()

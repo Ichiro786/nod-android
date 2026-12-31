@@ -11,7 +11,7 @@ import org.junit.Test
 /** The owner's recording at 0:07 and 0:10: two destinations drawn on top of each other. */
 @OptIn(ExperimentalTestApi::class)
 class NavigationFramesTest : ScreenRig() {
-    private val places = mapOf("Chat" to "Message Nod…", "Tasks" to "Renew the parking permit", "Trust" to "Tell it once.", "Activity" to "Export")
+    private val places = mapOf("Chat" to "Message Nod", "Tasks" to "Renew the parking permit", "Trust" to "Tell it once.", "Activity" to "Export")
 
     private fun shown() = places.filterValues { text ->
         rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
@@ -97,7 +97,7 @@ class NavigationFramesTest : ScreenRig() {
             for (at in 1..3) { step(2); assertTrue("$theme $name $at: ${shown()}", shown().size <= 1); if (at == 2) frame("nav-$theme-$name") }
             settle(); assertEquals(setOf(name), shown())
         }
-        fun composer() = rule.onAllNodesWithText("Message Nod…", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y
+        fun composer() = rule.onAllNodesWithText("Message Nod", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y
         val rest = composer()
         rule.onNodeWithContentDescription("Open Settings").performClick()
         for (at in 1..5) {
