@@ -72,3 +72,6 @@ internal fun Home.spokenReply(id: String): SpokenReply? {
 }
 
 internal val Home.pendingReview get() = messages.any { it.pending && it.id !in answered && it.id !in hidden }
+
+/** Nod speaking, or still working on this call's turn, is not a silent caller. */
+internal fun Home.holdsCall(phase: CallPhase, turn: String?) = phase == CallPhase.Speaking || turn != null && replying

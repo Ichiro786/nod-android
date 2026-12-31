@@ -423,27 +423,19 @@ private fun SheetGrid(
         val edit = cell.edit.takeIf { editable }
         var draft by remember(cell) { mutableStateOf(cell.value) }
         val action = rememberWorkAction()
-        AlertDialog(
-            onDismissRequest = { if (!action.busy) selected = null },
-            title = { Text("Row ${r + 1} · Column ${c + 1}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(draft, { if (it.length <= 32767 && library.safeInput(it)) draft = it },
-                        readOnly = edit == null || action.busy, maxLines = 5, label = { Text("Cell value") })
-                    WorkError(action.error)
+        // A labelled text field in a Material AlertDialog remeasures on every frame. The sheet settles.
+        ConnectionForm("Row ${r + 1} · Column ${c + 1}", { if (!action.busy) selected = null }) {
+            OutlinedTextField(draft, { if (it.length <= 32767 && library.safeInput(it)) draft = it }, Modifier.fillMaxWidth(),
+                readOnly = edit == null || action.busy, maxLines = 5, label = { Text("Cell value") })
+            WorkError(action.error)
+            if (edit != null) Button({
+                action.perform("Couldn’t save this value. Check the cell format and connection.") {
+                    saved(library.editArtifact(file, edit, draft))
+                    selected = null
                 }
-            },
-            confirmButton = {
-                if (edit != null) Button({
-                    action.perform("Couldn’t save this value. Check the cell format and connection.") {
-                        saved(library.editArtifact(file, edit, draft))
-                        selected = null
-                    }
-                }, enabled = draft != cell.value && !action.busy) {
-                    Text(if (action.busy) "Saving…" else "Save version")
-                }
-            },
-            dismissButton = { TextButton({ selected = null }, enabled = !action.busy) { Text("Close") } },
-        )
+            }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = draft != cell.value && !action.busy) {
+                Text(if (action.busy) "Saving…" else "Save version")
+            }
+        }
     }
 }

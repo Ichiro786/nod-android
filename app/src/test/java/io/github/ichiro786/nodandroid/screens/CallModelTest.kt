@@ -59,4 +59,13 @@ class CallModelTest {
         assertNull(home.copy(background = setOf("one")).spokenReply("user"))
         assertNull(home.copy(hidden = setOf("a")).spokenReply("user"))
     }
+
+    @Test fun aLongToolRunIsNotSilenceButAnUnansweredTurnIs() {
+        val working = Home(chatRun = ChatRun(RunPhase.Tool))
+        assertTrue(working.replying)
+        assertTrue(working.holdsCall(CallPhase.Thinking, "turn"))
+        assertFalse(working.holdsCall(CallPhase.Listening, null))
+        assertFalse(Home().holdsCall(CallPhase.Thinking, "turn"))
+        assertTrue(Home().holdsCall(CallPhase.Speaking, null))
+    }
 }

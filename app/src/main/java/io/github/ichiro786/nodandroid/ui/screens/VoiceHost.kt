@@ -184,7 +184,7 @@ internal class VoiceController(private val app: Context, private val repository:
                 if (!granted(RECORD_AUDIO)) { fail("Microphone permission was removed."); break }
                 val now = elapsedRealtime()
                 if (connected) seconds = ((now - since) / 1000).toInt()
-                if (phase == CallPhase.Speaking) idle = now
+                if (home.holdsCall(phase, turn)) idle = now
                 prompting = now - idle >= 60000
                 if (now - idle >= 90000) fail(if (turn == null) "Ended after silence." else "Check chat for Nod’s reply.")
             }
@@ -241,6 +241,7 @@ internal class VoiceController(private val app: Context, private val repository:
         if (target?.matches(home) != true || !home.online || home.verification.isNotEmpty() || home.pendingReview ||
             !repository.send(text, retryId = messageId)) return fail("Not sent. Review the message in chat instead.")
         transcript = text
+        error = null
         history.add("You: $text")
         level = 0f
         turn = messageId

@@ -95,7 +95,8 @@ internal fun CallStage(draft: String, scrolling: Boolean = false) {
 
 @Composable
 internal fun CallPanel(pose: CallPose, transcript: String, speaker: Boolean, route: () -> Unit,
-    interrupt: () -> Unit, level: () -> Float, notice: String? = null) {
+    interrupt: () -> Unit, level: () -> Float, notice: String? = null
+) = CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (transcript.isNotBlank()) Text(transcript, Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,

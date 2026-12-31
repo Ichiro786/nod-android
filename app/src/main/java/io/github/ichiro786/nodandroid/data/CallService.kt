@@ -37,9 +37,12 @@ internal class CallService : Service() {
 
         fun stop(context: Context) {
             if (current !== this) return
+            val promoted = service != null
             current = null
             service = null
-            context.stopService(Intent(context, CallService::class.java))
+            // Stopping a service before startForeground crashes the app. A launch still in flight
+            // promotes itself, finds no lease and leaves.
+            if (promoted) context.stopService(Intent(context, CallService::class.java))
         }
 
         fun failed() {
@@ -55,6 +58,7 @@ internal class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val lease = current
         if (lease == null) {
+            settle()
             stopSelf(startId)
         } else if (intent?.getStringExtra(TOKEN) == lease.token) {
             when (intent.action) {
@@ -64,6 +68,17 @@ internal class CallService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** The call ended before this launch arrived. Android still requires the promised promotion. */
+    private fun settle() {
+        try {
+            startForeground(ID, Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.nod_status)
+                .setContentTitle("Nod voice call").setContentText("Call ended").build())
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: RuntimeException) {
+            // A stale notification action cannot promote from the background. Nothing is owed then.
+        }
     }
 
     private fun promote(lease: Lease) {

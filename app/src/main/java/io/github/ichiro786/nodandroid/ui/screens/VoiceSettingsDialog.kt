@@ -2,14 +2,12 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
 import kotlinx.coroutines.*
@@ -52,29 +50,29 @@ internal fun VoiceSettingsDialog(settings: VoiceSettings, close: () -> Unit) {
         }
     }
     val ready = !busy && (!google || (key.trim().length > 8 || key.isEmpty() && settings.suffix != null))
-    AlertDialog(onDismissRequest = close, title = { Text("Call transcription") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Use Gemini Live transcription", Modifier.weight(1f))
-                Switch(google, { google = it; status = "" }, enabled = !busy)
-            }
-            Text(if (google) "Call audio goes to Google. API usage may cost money. Final transcripts go to Nod, not a separate Gemini chat."
-                else "Use Android speech recognition. The service may use the network. Replies use Android text-to-speech.")
-            settings.suffix?.let { Text("Saved key ending in $it · only on this phone") }
-            if (google) {
-                OutlinedTextField(key, { key = it; status = "" }, enabled = !busy, singleLine = true,
-                    label = { Text("Google AI Studio API key") }, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                OutlinedTextField(model, { model = it; status = "" }, enabled = !busy, singleLine = true,
-                    label = { Text("Live transcription model") })
-                TextButton({ submit(test = true) }, enabled = ready) { Text("Test connection") }
-            }
-            if (settings.suffix != null) TextButton({ submit(remove = true) }, enabled = !busy) { Text("Remove key") }
-            if (busy) LinearProgressIndicator()
-            if (status.isNotEmpty()) Text(status)
+    // Text fields inside a Material AlertDialog remeasure on every frame. This sheet settles, and hides the key from screenshots.
+    ConnectionForm("Call transcription", close, secure = true) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Use Gemini Live transcription", Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
+            Switch(google, { google = it; status = "" }, Modifier.semantics { contentDescription = "Use Gemini Live transcription" }, enabled = !busy)
         }
-    }, confirmButton = { TextButton({ submit() }, enabled = ready) { Text("Save") } },
-        dismissButton = { TextButton(close) { Text("Cancel") } })
+        Text(if (google) "Call audio goes to Google. API usage may cost money. Final transcripts go to Nod, not a separate Gemini chat."
+            else "Use Android speech recognition. The service may use the network. Replies use Android text-to-speech.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        settings.suffix?.let { Text("Saved key ending in $it · only on this phone", style = MaterialTheme.typography.bodyMedium) }
+        if (google) {
+            ConnectionSecret(key, { key = it; status = "" }, "Google AI Studio API key", !busy)
+            OutlinedTextField(model, { model = it; status = "" }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
+                label = { Text("Live transcription model") }, shape = MaterialTheme.shapes.medium, colors = modelFieldColors())
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.isNotEmpty()) Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Button({ submit() }, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready) { Text("Save") }
+        if (google) FilledTonalButton({ submit(test = true) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready) { Text("Test connection") }
+        if (settings.suffix != null) TextButton({ submit(remove = true) }, Modifier.fillMaxWidth(), enabled = !busy) {
+            Text("Remove key", color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 @Composable
