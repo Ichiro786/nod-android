@@ -137,10 +137,12 @@ class CardSchemaTest {
         val blocked = listOf("Use a saved sign-in", "Change spending limits", "Continue in Nod’s browser", "Delete a bot",
             "Send a bug report to the Nod team", "Change your rules", "Create page", "Run an action", "Monid",
             "Check out", "Check in for a flight", "Check Monid and post a reply", "Check Monid, reply", "Find someone to call",
-            "Read the vault", "Check bank balance", "Check access token", "View deleted items").map { bare(it) } +
+            "Read the vault", "Check bank balance", "Check access token", "View deleted items",
+            "List my bike on eBay", "Check Monid by posting a reply", "Find a table by booking it").map { bare(it) } +
             listOf("", " ", "Check Monid with your saved sign-in?", "Check it in your signed-in Chrome (monid.ai)?",
                 "Check Monid with your password?", "Check Monid for \$5?", "Check Monid and delete old posts?",
-                "Check Monid with your saved session?").map { bare(text = it) } +
+                "Check Monid with your saved session?", "Can Nod check Monid by sending a message?",
+                "Can Nod check Monid, updating your profile?").map { bare(text = it) } +
             listOf(""","bodyCut":true""", ""","fields":[]""", ""","body":"Check it"""",
                 ""","cardQuestion":"Pay for Monid?"""").map { bare(more = it) }
         for (card in blocked) {

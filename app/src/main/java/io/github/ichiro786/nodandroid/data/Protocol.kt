@@ -215,9 +215,11 @@ private val appSlug = Regex("""[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}""")
 private val toolRisk = Regex("""(?i)\p{Sc}\s*\d|\b\d+(?:\.\d+)?\s*(?:usd|eur|gbp|inr|jpy)\b|%[\da-f]{2}|^\s*\d{3,8}\s*$""")
 // The host sends MCP approvals with an empty app and slug and no arguments. Its own setting, saved sign-in and
 // browser approvals look the same, so only one plainly worded read can be answered here.
-private val readTitle = Regex("""(?i)^(?:check(?![\s-]*(?:in|out|off)\b)|read|view|list|search|find|look (?:up|at|for)|fetch|show|browse)\s+\S.*""")
+private val readTitle = Regex("""(?i)^(?:check(?![\s-]*(?:in|out|off)\b)|read|view|list(?!.*\b(?:on|at|for|with)\b)|search|find|look (?:up|at|for)|fetch|show|browse)\s+\S.*""")
 private val compoundTitle = Regex("""(?i)[,;&+/|]|\b(?:and|then|to|or)\b""")
-private val questionRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|eras|overwrit|uninstall|revok|grant|permission|sell|for sale|remov)""")
+private val questionRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|eras|overwrit|uninstall|revok|grant|permission|sell|for sale|remov)""" +
+    // Writes described inside a read. Plural nouns such as "new posts" or "updates" stay readable.
+    """|\b(?:post|posting|publish(?:ing)?|send(?:ing)?|submit(?:ting)?|creat(?:e|ing)|updat(?:e|ing)|chang(?:e|ing)|edit(?:ing)?|writ(?:e|ing)|replac(?:e|ing)|invit(?:e|ing)|upload(?:ing)?|install(?:ing)?|cancel(?:ing|ling)?|reply(?:ing)?|shar(?:e|ing)|booking|ordering|(?:book|order) (?:a|an|the|my|your|it))\b""")
 private val destinationApps = setOf("gmail", "outlook", "slack")
 private fun String.reviewLabel(limit: Int) = length <= limit && trim() == this &&
     none { it.isISOControl() || it == '\u2028' || it == '\u2029' } && safeApprovalText(this)
