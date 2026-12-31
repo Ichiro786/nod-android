@@ -23,7 +23,7 @@ class AgentShots : ScreenRig() {
         launch(); assertDots("Using Nod’s browser")
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
         await("Activity"); rule.onNodeWithText("Activity").performClick()
-        await("Now"); await("Clicked"); shot("agent-activity")
+        await("Model and reasoning"); await("Now"); await("Clicked"); shot("agent-activity")
     }
 
     @Test fun browserSheet() {
@@ -58,6 +58,26 @@ class AgentShots : ScreenRig() {
         rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
         repeat(4) { rule.mainClock.advanceTimeBy(64); com.github.takahirom.roborazzi.captureScreenRoboImage("${System.getProperty("nod.screens")}/agent-grow-$it.png") }
         rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun closingIntoTheHeader() {
+        launch(); await("On it.")
+        rule.onNode(hasClickLabel("See what Nod is doing")).performClick()
+        await("Model and reasoning")
+        settle()
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithContentDescription("Close").performClick()
+            repeat(7) { frame ->
+                rule.mainClock.advanceTimeBy(64)
+                com.github.takahirom.roborazzi.captureScreenRoboImage("${System.getProperty("nod.screens")}/agent-close-$frame.png")
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        settle()
+        rule.onNodeWithText("Model and reasoning").assertDoesNotExist()
+        rule.onNode(hasClickLabel("See what Nod is doing")).assertIsDisplayed()
     }
 
     private fun hasClickLabel(label: String) = SemanticsMatcher("click label is $label") {

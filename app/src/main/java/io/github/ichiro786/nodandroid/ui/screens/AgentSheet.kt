@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +68,7 @@ private class MorphShape(private val rect: () -> Rect, private val corner: () ->
 @Composable
 internal fun AgentSheet(
     state: AgentSheetState, home: Home, work: WorkRepository, avatar: NodState,
+    models: ModelsRepository, health: ModelHealth,
     takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
     openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
@@ -119,7 +121,7 @@ internal fun AgentSheet(
             color = colors.surfaceContainerLow, contentColor = colors.onSurface) {
             // Words wait until the panel is wide enough to hold them.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - .45f) / .4f).coerceIn(0f, 1f) }) {
-                SheetBody(state, home, work, takeOver, ask, stop, openTask, openTasks, openArtifacts)
+                SheetBody(state, home, work, models, health, takeOver, ask, stop, openTask, openTasks, openArtifacts)
             }
         }
         val avatarPx = with(density) { SheetAvatar.toPx() }
@@ -136,7 +138,8 @@ internal fun AgentSheet(
 
 @Composable
 private fun SheetBody(
-    state: AgentSheetState, home: Home, work: WorkRepository, takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
+    state: AgentSheetState, home: Home, work: WorkRepository, models: ModelsRepository, health: ModelHealth,
+    takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
     openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -168,15 +171,49 @@ private fun SheetBody(
                 // Watching costs the computer a capture a second, so only the page in view asks for one.
                 AgentTab.Browser -> BrowserPane(home, work, watching = pager.settledPage == page, takeOver, ask)
                 AgentTab.Work -> WorkPane(home, openTask, openTasks, openArtifacts)
-                AgentTab.Activity -> if (acts.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Steps show here while Nod works on something you asked for in this chat.",
-                        Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AgentTab.Activity -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (home.botId == null) item { ActivityModel(models, health) }
+                    if (acts.isEmpty()) item {
+                        Text(if (home.online) "Steps show here while Nod works on something you asked for in this chat."
+                            else "Reconnect to see what Nod is doing in this chat.",
+                            Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                     items(acts, key = { it.id }) { ActRow(it, Modifier.animateItem()) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ActivityModel(models: ModelsRepository, health: ModelHealth) {
+    val current by models.state.collectAsState()
+    val snapshot = current.snapshot
+    val choice = snapshot?.selection
+    val connection = snapshot?.connections?.find { it.id == choice?.connectionId }
+    val record = if (connection != null && choice != null) health.of(connection, choice.modelId) else null
+    val colors = MaterialTheme.colorScheme
+    val (dot, status) = when {
+        record?.broken == true -> colors.error to "Last request failed"
+        record?.okAt != null -> colors.tertiary to "Last request succeeded"
+        else -> colors.outline to "No recent result"
+    }
+    var open by remember(models) { mutableStateOf(false) }
+    Surface({ open = true }, Modifier.fillMaxWidth().semantics { stateDescription = status },
+        shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(8.dp).background(dot, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text("Model and reasoning", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(choice?.let { snapshot?.modelName(it) } ?: "Choose model", style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+    if (open) ModelSheet(models, health) { open = false }
 }
 
 @Composable
@@ -200,7 +237,7 @@ private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Un
             }
         }
         item {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(openTasks) { Text("All tasks") }
                 FilledTonalButton(openArtifacts) { Text("Files and artifacts") }
             }
@@ -380,7 +417,8 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
                 is BrowserLook.Unavailable -> seen.reason ?: "The page can’t be shown right now."
                 else -> when {
                     privacy == BrowserPrivacy.Private -> "Hidden while something private is on the page."
-                    !home.online || lost -> "Can’t reach Nod’s browser. Trying again."
+                    !home.online -> "Reconnect to see Nod’s browser."
+                    lost -> "Can’t reach Nod’s browser. Trying again."
                     else -> "Opening the page…"
                 }
             }, Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
