@@ -60,7 +60,7 @@ internal fun VoiceSettingsDialog(settings: VoiceSettings, close: () -> Unit) {
             }
             Text(if (google) "Call audio goes to Google. API usage may cost money. Final transcripts go to Nod, not a separate Gemini chat."
                 else "Use Android speech recognition. The service may use the network. Replies use Android text-to-speech.")
-            settings.suffix?.let { Text("Saved key ending in $it · stays on this phone after unpairing") }
+            settings.suffix?.let { Text("Saved key ending in $it · only on this phone") }
             if (google) {
                 OutlinedTextField(key, { key = it; status = "" }, enabled = !busy, singleLine = true,
                     label = { Text("Google AI Studio API key") }, visualTransformation = PasswordVisualTransformation(),
@@ -75,4 +75,39 @@ internal fun VoiceSettingsDialog(settings: VoiceSettings, close: () -> Unit) {
         }
     }, confirmButton = { TextButton({ submit() }, enabled = ready) { Text("Save") } },
         dismissButton = { TextButton(close) { Text("Cancel") } })
+}
+
+@Composable
+internal fun DisconnectDialog(server: String, close: () -> Unit, disconnect: () -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { VoiceSettings(context.applicationContext) }
+    val title = "Disconnect from $server?"
+    val detail = "This phone forgets the server address and token. You’ll need to pair again. If remote alerts are on, revoke them in Host controls first to confirm removal."
+    if (settings.suffix == null) return TrustConfirm(title, detail, "Disconnect", close, disconnect)
+    val scope = rememberCoroutineScope()
+    var remove by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text(title) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(detail)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Also remove the Google AI Studio key from this phone", Modifier.weight(1f))
+                Checkbox(remove, { remove = it }, enabled = !busy)
+            }
+            if (failed) Text("Couldn’t remove the key. Try again.", color = MaterialTheme.colorScheme.error)
+        }
+    }, confirmButton = {
+        TextButton({
+            busy = true
+            scope.launch {
+                try {
+                    if (remove) settings.save("", null, remove = true) else settings.consent = false
+                    disconnect()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failed = true }
+                finally { busy = false }
+            }
+        }, enabled = !busy) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
+    }, dismissButton = { TextButton(close, enabled = !busy) { Text("Cancel") } })
 }
