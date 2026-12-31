@@ -34,6 +34,16 @@ class CallModelTest {
         assertNull(call.final(next, "stale"))
     }
 
+    @Test fun aLateTranscriptCannotFollowASwitchOrClear() {
+        val home = Home(thread = "a", origin = "https://nod.example.com")
+        val call = VoiceTarget(home)
+        assertTrue(call.matches(home))
+        assertFalse(call.matches(home.copy(botId = "another")))
+        assertFalse(call.matches(home.copy(thread = "another")))
+        assertFalse(call.matches(home.copy(origin = "https://other.example.com")))
+        assertFalse(call.matches(home.copy(cleared = "now")))
+    }
+
     @Test fun boundedRetry() {
         val call = CallModel()
         assertEquals(listOf(1000L, 2000L, 4000L, null), List(4) { call.retry() })

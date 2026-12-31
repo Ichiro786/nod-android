@@ -88,6 +88,7 @@ internal class VoiceController(private val app: Context, private val repository:
     private var turn: String? = null
     private var spoken = ""
     private var review = false
+    private var target: VoiceTarget? = null
 
     fun setBackground(enabled: Boolean) { locked = enabled }
     fun settings() { showSetup = false; configure = true }
@@ -146,7 +147,8 @@ internal class VoiceController(private val app: Context, private val repository:
         review = false
         turn = null
         idle = elapsedRealtime()
-        val start = home
+        val start = VoiceTarget(home)
+        target = start
         val engine = CallAudio(app, locale.toLanguageTag(),
             onReady = { signal(owner, owner.token, true, true) }, onLevel = { if (session === owner) level = it },
             onPartial = { partial(owner, owner.token, it) }, onFinal = { finishTurn(owner, owner.token, it) },
@@ -168,8 +170,7 @@ internal class VoiceController(private val app: Context, private val repository:
             repository.home.collect { current ->
                 if (session !== owner || !active) return@collect
                 when {
-                    current.thread != start.thread || current.botId != start.botId || current.origin != start.origin ||
-                        current.cleared != start.cleared -> end()
+                    !start.matches(current) -> end()
                     !current.awake -> fail("Nod disconnected. Reconnect before trying again.")
                     current.verification.isNotEmpty() -> fail("Finish payment verification on screen.")
                     current.pendingReview -> review()
@@ -237,7 +238,7 @@ internal class VoiceController(private val app: Context, private val repository:
         if (owner !== session || review) return
         val text = owner.final(id, value) ?: return
         val messageId = UUID.randomUUID().toString()
-        if (!home.online || home.verification.isNotEmpty() || home.pendingReview ||
+        if (target?.matches(home) != true || !home.online || home.verification.isNotEmpty() || home.pendingReview ||
             !repository.send(text, retryId = messageId)) return fail("Not sent. Review the message in chat instead.")
         transcript = text
         history.add("You: $text")
@@ -249,6 +250,7 @@ internal class VoiceController(private val app: Context, private val repository:
     }
     private fun review() {
         if (review || !prepared) return
+        if (!connected) return fail("Review the pending request in chat before calling.")
         review = true
         session.listen() // Invalidate queued microphone events before announcing review.
         input?.cancel()
@@ -259,7 +261,7 @@ internal class VoiceController(private val app: Context, private val repository:
     }
     private fun reply(current: Home) {
         val id = turn ?: return
-        if (review || phase == CallPhase.Speaking || !focused) return
+        if (review || phase == CallPhase.Speaking || !focused || target?.matches(current) != true) return
         if (id in current.failedSends || current.stopped || current.failedTurn?.id != null &&
             current.messages.any { it.id == id && it.turnId == current.failedTurn.id }) return fail("Check chat to retry this turn.")
         val response = current.spokenReply(id) ?: return
@@ -334,6 +336,7 @@ internal class VoiceController(private val app: Context, private val repository:
             audio = null
             prompting = false
             level = 0f
+            target = null
             muted = false
             locked = false
         }

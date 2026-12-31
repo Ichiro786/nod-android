@@ -259,20 +259,20 @@ internal fun CallSetup() {
             }
             Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (model == null) "This phone’s voice" else "Gemini voice · $model",
+                    Text(if (model == null) "This phone’s voice" else "Gemini transcription · $model",
                         style = MaterialTheme.typography.titleMedium)
                     val recognition = when {
                         model != null -> "Audio goes to Google for transcription."
                         voice.onDevice -> "Speech is recognized on this phone."
                         else -> "Speech is recognized by this phone’s speech service."
                     }
-                    Text("$recognition The transcript goes to your Nod.", color = colors.onSurfaceVariant,
+                    Text("$recognition The transcript goes to your Nod. Android reads replies aloud. Its speech services may use the network.", color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium)
                     if (model == null) {
                         Text("Add a Google AI Studio key to use Gemini for transcription.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         TextButton({ voice.settings() }) { Text("Add key") }
-                    }
+                    } else TextButton({ voice.settings() }) { Text("Change speech service") }
                     HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {

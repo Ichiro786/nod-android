@@ -82,6 +82,7 @@ internal fun ComposerBar(
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (!state.recording) IconButton(recordOrMute, Modifier.size(48.dp).semantics {
                         contentDescription = description
+                        if (inCall) toggleableState = androidx.compose.ui.state.ToggleableState(muted)
                     }, enabled = micEnabled, interactionSource = press) {}
                     CompositionLocalProvider(LocalContentColor provides when {
                         state.recording -> colors.primary

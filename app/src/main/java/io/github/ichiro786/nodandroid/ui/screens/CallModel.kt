@@ -49,6 +49,15 @@ internal class CallModel {
     }
 }
 
+/** Fail closed even if speech arrives before the StateFlow observer sees a chat switch. */
+internal class VoiceTarget(home: Home) {
+    private val origin = home.origin
+    private val thread = home.thread
+    private val bot = home.botId
+    private val cleared = home.cleared
+    fun matches(home: Home) = home.origin == origin && home.thread == thread && home.botId == bot && home.cleared == cleared
+}
+
 internal data class SpokenReply(val text: String, val complete: Boolean)
 
 /** Never select an answer by recency. Notifications, background tasks and typed turns can interleave. */
