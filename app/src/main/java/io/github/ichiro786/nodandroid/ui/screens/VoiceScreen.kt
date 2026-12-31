@@ -35,6 +35,7 @@ internal fun VoiceScreen(repository: CompanionRepository, online: Boolean, paddi
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Text("Voice & audio", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge) }
+        item { VoiceKeyRow() }
         item {
             WorkError(action.error)
             WorkError("Couldn’t load voice settings.".takeIf { read.error }) { read.retry++ }
