@@ -216,6 +216,7 @@ private fun ActivityModel(models: ModelsRepository, health: ModelHealth) {
     if (open) ModelSheet(models, health) { open = false }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -223,7 +224,11 @@ private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Un
         home.tasks.filter { it.visibleIn(home.botId) }.let { all -> all.filter { it.status == "needs_you" } + railTasks(all) }.take(20)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (tasks.isEmpty()) item { Text("No tasks from this chat yet.", Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        if (tasks.isEmpty()) item {
+            Text(if (home.online) "No tasks from this chat yet." else "Reconnect to check for tasks in this chat.",
+                Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         items(tasks, key = { it.id }) { task ->
             Surface({ openTask(task.id) }, Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
                 Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
