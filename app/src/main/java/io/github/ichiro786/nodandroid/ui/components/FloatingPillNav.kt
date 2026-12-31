@@ -19,6 +19,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +58,19 @@ internal fun FloatingPillNav(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val dock = LocalDock.current
+    val interactive by remember(dock) { derivedStateOf { dock.interactive } }
     Row(
-        modifier = modifier.frosted(hazeState, CircleShape).selectableGroup().padding(7.dp),
+        modifier = modifier.graphicsLayer {
+            val slide = dock.slide
+            translationY = Dock.travel(dock.safe).toPx() * slide
+            transformOrigin = TransformOrigin(.5f, 1f)
+            scaleX = 1f - .08f * slide
+            scaleY = scaleX
+            alpha = 1f - dock.fade
+        }.onFocusChanged { dock.navFocus = it.hasFocus }.focusGroup()
+            .then(if (interactive) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {})
+            .frosted(hazeState, CircleShape, dock = true).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -77,10 +94,10 @@ internal fun FloatingPillNav(
                     val child = measurable.measure(constraints.constrain(target))
                     layout(child.width, child.height) { child.placeRelative(0, 0) }
                 }.clip(CircleShape).drawBehind { drawRect(fill) }
-                    .selectable(selected = selected, role = Role.Tab, onClick = {
+                    .then(if (!interactive) Modifier else Modifier.selectable(selected = selected, role = Role.Tab, onClick = {
                         if (!selected) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                         onSelectTab(tab)
-                    })
+                    }))
                     .semantics {
                         contentDescription = tab.title
                         if (badge != null) stateDescription = badge.description
