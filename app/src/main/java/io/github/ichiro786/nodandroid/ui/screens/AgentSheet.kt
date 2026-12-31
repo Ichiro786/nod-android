@@ -54,7 +54,6 @@ import kotlinx.coroutines.launch
 /** The host's own screen polls once a second (src/web/components/browser-screen.tsx), and only while it is looked at. */
 private const val WatchEveryMs = 1_000L
 private const val RetryEveryMs = 4_000L
-private val SheetAvatar = 56.dp
 
 private class MorphShape(private val rect: () -> Rect, private val corner: () -> Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -74,21 +73,21 @@ internal fun AgentSheet(
     if (!state.visible) return
     val colors = MaterialTheme.colorScheme
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val leave = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val leave = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 800f)
     val scope = rememberCoroutineScope()
     val progress = state.progress
     LaunchedEffect(state.closing) {
         if (state.closing) {
-            progress.animateTo(0f, leave)
+            progress.animateTo(0f, leave, initialVelocity = 0f)
             state.gone()
         } else progress.animateTo(1f, spatial)
     }
     PredictiveBackHandler(!state.closing) { events ->
         try {
-            events.collect { progress.snapTo(1f - .3f * it.progress) }
+            events.collect { progress.snapTo(sheetPreview(it.progress)) }
             state.close()
         } catch (e: CancellationException) {
-            scope.launch { progress.animateTo(1f, spatial) }
+            scope.launch { if (!state.closing && state.visible) progress.animateTo(1f, spatial) }
             throw e
         }
     }
@@ -108,10 +107,14 @@ internal fun AgentSheet(
         val from = state.origin.takeIf { it.width > 0 } ?: Rect(panel.topCenter, 1f)
         val shape = remember(panel, from) {
             MorphShape({ morphRect(from, panel, progress.value).translate(-panel.left, -panel.top) },
-                { from.width / 2 + (with(density) { 32.dp.toPx() } - from.width / 2) * progress.value })
+                { from.width / 2 + (with(density) { 32.dp.toPx() } - from.width / 2) * progress.value.coerceAtLeast(0f) })
         }
         Surface(Modifier.offset(with(density) { panel.left.toDp() }, top).size(width, height)
-            .graphicsLayer { progress.value; this.shape = shape; clip = true }
+            .graphicsLayer {
+                alpha = (progress.value / .15f).coerceIn(0f, 1f)
+                this.shape = shape
+                clip = true
+            }
             .pointerInput(Unit) { detectTapGestures { } },
             color = colors.surfaceContainerLow, contentColor = colors.onSurface) {
             // Words wait until the panel is wide enough to hold them.
@@ -122,11 +125,10 @@ internal fun AgentSheet(
         val avatarPx = with(density) { SheetAvatar.toPx() }
         val target = Offset(panel.center.x, panel.top + with(density) { 16.dp.toPx() } + avatarPx / 2)
         NodAvatar(avatar, Modifier.size(SheetAvatar).graphicsLayer {
-            val at = morphCenter(from.center, target, progress.value)
+            val at = morphCenter(from.center, target, progress.value.coerceAtLeast(0f))
             translationX = at.x - avatarPx / 2
             translationY = at.y - avatarPx / 2
-            val start = from.width / avatarPx
-            scaleX = start + (1f - start) * progress.value
+            scaleX = markScale(progress.value)
             scaleY = scaleX
         }.clearAndSetSemantics { }, clock = state.clock, drives = false, meter = LocalVoicePose.current.recording)
     }

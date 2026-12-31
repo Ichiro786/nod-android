@@ -135,7 +135,7 @@ internal fun NodAvatar(
             }
         }
     }
-    Canvas(modifier.size(50.dp).semantics {
+    Canvas(modifier.size(HeaderMark).semantics {
         contentDescription = "Nod, ${state.description}"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
