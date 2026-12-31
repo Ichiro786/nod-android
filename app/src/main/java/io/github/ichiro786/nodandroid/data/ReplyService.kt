@@ -17,7 +17,7 @@ internal class ReplyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         monitor?.cancel()
         try {
-            startForeground(TRANSFER, notification("Receiving a reply…", true))
+            startForeground(TRANSFER, notification("Receiving a reply…"))
             val repository = (application as NodApplication).repository
             monitor = scope.launch {
                 repository.home.first { !it.syncReply }
@@ -38,29 +38,23 @@ internal class ReplyService : Service() {
 
     companion object {
         private const val TRANSFER = 735
-        private const val COMPLETE = 736
 
         fun start(context: Context) {
             runCatching { context.startForegroundService(Intent(context, ReplyService::class.java)) }
         }
 
-        fun completed(context: Context) {
-            runCatching {
-                val alerts = PhoneAlerts(context)
-                if (alerts.enabled && alerts.allowed) context.getSystemService(NotificationManager::class.java)
-                    ?.notify(COMPLETE, context.notification("Your reply is ready", false))
-            }
+        fun completed(context: Context, state: Snapshot, old: Home, tasks: List<Task>) {
+            runCatching { PhoneAlerts(context).completed(state, old.botId, tasks) }
         }
 
-        private fun Context.notification(text: String, ongoing: Boolean): Notification {
+        private fun Context.notification(text: String): Notification {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                if (ongoing) NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW)
-                else NotificationChannel(DONE, "Completed tasks", NotificationManager.IMPORTANCE_DEFAULT))
+                NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW))
             val tap = PendingIntent.getActivity(this, TRANSFER, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(this, if (ongoing) ONGOING else DONE).setSmallIcon(R.drawable.nod_status)
+            return Notification.Builder(this, ONGOING).setSmallIcon(R.drawable.nod_status)
                 .setContentTitle("Nod").setContentText(text).setContentIntent(tap)
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(ongoing).setAutoCancel(!ongoing).build()
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).build()
         }
     }
 }
