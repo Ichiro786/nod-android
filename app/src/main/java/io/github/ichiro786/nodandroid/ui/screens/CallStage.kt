@@ -106,7 +106,13 @@ internal fun CallPanel(pose: CallPose, transcript: String, speaker: Boolean, rou
                 Icon(NodIcons.Stop, "Interrupt speech")
             }
             val canvasWidth = minOf(if (compact) 184.dp else 200.dp, (maxWidth - 96.dp).coerceAtLeast(0.dp))
-            CallMark(Modifier.width(canvasWidth).fillMaxHeight(), pose, compact, level)
+            val flight = LocalAgentSheet.current?.flight
+            CallMark(Modifier.width(canvasWidth).fillMaxHeight()
+                .onGloballyPositioned {
+                    flight?.stage = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
+                }.graphicsLayer {
+                    if (flight?.elapsed != null) alpha = ((flight.progress.value - .85f) / .15f).coerceIn(0f, 1f)
+                }, pose, compact, level)
             IconToggleButton(speaker, { route() }, Modifier.align(Alignment.CenterEnd).size(48.dp)) {
                 Icon(if (speaker) NodIcons.Speak else Icons.Default.Call, "Speakerphone")
             }
