@@ -268,9 +268,46 @@ private fun JsonObject.link(action: Boolean = false) = (if (action) actionUrl() 
 }
 
 private val markup = Regex("""<\s*[!/?a-zA-Z]|&lt;\s*[!/?a-zA-Z]""", RegexOption.IGNORE_CASE)
-private fun String.preview() = trim().takeIf {
+private val unsafeText = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]""")
+private fun String.preview() = takeIf { it.length <= 512 && !unsafeText.containsMatchIn(it) }?.trim()?.takeIf {
     it.isNotEmpty() && !markup.containsMatchIn(it) && !it.startsWith('{') && !it.startsWith('[') && !it.startsWith("```")
 }
+
+// Bound the whole tree before filtering arrays, joining nested rows or building UI models.
+// Reject rather than truncate: a partial comparison, chart or handoff can change meaning.
+private fun JsonObject.withinCardBudget(): Boolean {
+    var nodes = 4096
+    var chars = 48_000
+    fun fits(value: JsonElement, depth: Int, key: String): Boolean {
+        if (depth > 10 || --nodes < 0) return false
+        return when (value) {
+            is JsonObject -> value.size <= 64 && value.all { (name, child) ->
+                name.length <= 64 && (name != "artifactId" || value.text(name)?.matches(artifactId) == true) &&
+                    fits(child, depth + 1, name)
+            }
+            is JsonArray -> value.size <= 100 && value.all { fits(it, depth + 1, key) }
+            is JsonPrimitive -> {
+                val limit = when (key) {
+                    "body" -> 8000
+                    "title", "label", "name", "unit" -> 160
+                    "caption" -> 512
+                    else -> 2048
+                }
+                val text = value.content
+                chars -= text.length
+                chars >= 0 && text.length <= limit && !unsafeText.containsMatchIn(text) && !markup.containsMatchIn(text)
+            }
+        }
+    }
+    return fits(this, 0, "")
+}
+
+private fun JsonObject.hasRows(key: String, max: Int, valid: (JsonObject) -> Boolean): Boolean {
+    val rows = array(key)
+    return rows.size in 1..max && rows.all { it is JsonObject && valid(it) }
+}
+
+private fun JsonObject.hasText(key: String) = !text(key).isNullOrBlank()
 
 // Unknown cards only get inert, human-readable content. Never enumerate arbitrary fields or offer actions.
 private fun JsonObject.fallback(): ChatCard? {
@@ -295,11 +332,53 @@ internal fun Message.card(): ChatCard? {
 private fun JsonObject.readPresentation(): ChatCard? {
     if (get("version") != JsonPrimitive(1)) return fallback()
     val type = text("type") ?: return fallback()
-    val title = text("title")?.preview() ?: "Preview"
-    val sources = objects("sources").take(8).mapNotNull { it.link() }
+    if (!withinCardBudget()) return fallback()
+    // Older hosts can send a draft reference without a title or summary.
+    val legacyReport = type == "bug-report" && keys == setOf("type", "version", "draftId")
+    val title = text("title")?.preview() ?: if (legacyReport) "Bug report" else return fallback()
+    if ("caption" in this && text("caption") == null) return fallback()
+    if ("sources" in this && this["sources"] !is JsonArray) return fallback()
+    if (array("sources").size > 8) return fallback()
+    val sources = array("sources").map { source ->
+        if (source !is JsonObject || !source.hasText("label")) return fallback()
+        source.link() ?: return fallback()
+    }
     val card = ChatCard(title, text("caption")?.preview(), type, links = sources,
         note = parts(text("note"), text("asOf")).ifBlank { null })
     val items = objects("items")
+    val valid = when (type) {
+        "image" -> picture() != null
+        "items", "schedule" -> hasRows("items", if (type == "items") 20 else 24) { it.hasText("title") }
+        "facts" -> listOf("items", "stats").all { key ->
+            key !in this || (this[key] as? JsonArray)?.isEmpty() == true ||
+                hasRows(key, if (key == "stats") 4 else 20) { it.hasText("label") && it.hasText("value") }
+        } && (items.isNotEmpty() || array("stats").isNotEmpty() || obj("reference")?.field() != null || obj("status")?.hasText("label") == true)
+        "compare" -> {
+            val columns = array("columns")
+            columns.size in 1..4 && columns.all {
+                (it is JsonObject && it.hasText("label")) || (it is JsonPrimitive && it.isString && it.content.isNotBlank())
+            } && hasRows("rows", 40) { it.array("values").size == columns.size && it.words("values").size == columns.size }
+        }
+        "map" -> hasRows("places", 12) { it.hasText("name") && it.place("") != null }
+        "flights" -> hasRows("options", 8) { option ->
+            option.hasRows("journeys", 16) { it.hasRows("segments", 16) { segment ->
+                segment.obj("departure") != null && segment.obj("arrival") != null
+            } }
+        }
+        "booking" -> hasText("name") && array("alternatives").size <= 3
+        "seats" -> hasRows("sections", 8) { it.hasRows("rows", 60) { row -> row.array("groups").isNotEmpty() } }
+        "chart" -> true // Validated by chart() below.
+        "apps" -> words("services").any(serviceSlug::matches)
+        "diagram" -> hasRows("nodes", 20) { it.hasText("id") && it.hasText("label") } && array("edges").size <= 32
+        "draft" -> hasText("body") && listOf("to", "cc", "attachments").all { key ->
+            key !in this || this[key] is JsonArray && words(key).size == array(key).size
+        }
+        "pass" -> text("title").orEmpty().length <= 120 && hasText("body") && text("botId")?.matches(artifactId) == true
+        "bug-report" -> (legacyReport || hasText("summary")) && text("draftId")?.matches(artifactId) == true
+        "schedule-run" -> hasText("outcome") && ("acted" !in this || this["acted"] in listOf(JsonPrimitive(true), JsonPrimitive(false)))
+        else -> false
+    }
+    if (!valid) return fallback()
     return when (type) {
         "image" -> card.copy(columns = listOfNotNull(picture()?.let { CardRow(it.alt, picture = it) }))
         "items" -> card.copy(columns = items.take(20).mapIndexedNotNull { i, item ->
@@ -327,10 +406,10 @@ private fun JsonObject.readPresentation(): ChatCard? {
                 venue.obj("rating")?.let { rating -> rating.url()?.let { CardLink(rating.text("sourceLabel")?.preview() ?: "Reviews", it) } }
             } + sources)
         }
-        "seats" -> card.copy(seats = seatMap(), fields = listOfNotNull(
+        "seats" -> card.copy(seats = seatMap()?.takeIf { it.isNotEmpty() } ?: return fallback(), fields = listOfNotNull(
             text("aircraft")?.let { CardRow("Aircraft", value = it) }, text("flight")?.let { CardRow("Flight", value = it) },
             obj("coverage")?.text("description")?.let { CardRow("Coverage", detail = it) }))
-        "chart" -> card.copy(chart = chart(), fields = listOfNotNull(
+        "chart" -> card.copy(chart = chart() ?: return fallback(), fields = listOfNotNull(
             text("xLabel")?.let { CardRow("X", value = it) }, text("yLabel")?.let { CardRow("Y", value = it) }))
         "apps" -> card.copy(columns = words("services").filter(serviceSlug::matches).distinct().take(3).map { CardRow(fieldLabel(it), service = it) },
             links = listOf(CardLink("Open Apps", "/apps")) + sources)
@@ -459,17 +538,23 @@ private fun JsonObject.bookingRow(): CardRow? {
         link = url(), photos = objects("photos").take(4).mapNotNull { it.picture() })
 }
 
-private fun JsonObject.seatMap(): List<Seat> = buildList {
+private fun JsonObject.seatMap(): List<Seat>? = buildList {
     val pick = obj("recommended")
     var rowCount = 0
     objects("sections").take(8).forEach { section ->
         val name = section.join("name", "deck")
         section.objects("rows").forEach { row ->
-            if (rowCount >= 60) return@forEach
+            if (rowCount >= 60) return null
             rowCount++
-            row.array("groups").filterIsInstance<JsonArray>().forEach { group ->
-                for (seat in group.filterIsInstance<JsonObject>()) {
-                    val label = seat.text("label") ?: continue
+            var width = 0
+            row.array("groups").forEach { group ->
+                if (group !is JsonArray) return null
+                width += group.size
+                if (width > 24) return null
+                for (seat in group) {
+                    if (seat is JsonNull) continue
+                    if (seat !is JsonObject || size >= 600) return null
+                    val label = seat.text("label")?.takeIf { it.isNotBlank() } ?: return null
                     val state = when (seat.text("status")) {
                         "available" -> SeatState.Open
                         "unavailable" -> SeatState.Taken
@@ -488,18 +573,19 @@ internal fun seatRows(seats: List<Seat>) = seats.groupBy { it.sectionId to it.ro
 
 private fun JsonObject.chart(): Chart? {
     val kind = text("chart")?.takeIf { it in listOf("bar", "line", "pie", "donut") } ?: return null
-    val data = objects("series").take(3).mapNotNull { set ->
-        val name = set.text("label") ?: return@mapNotNull null
-        val points = buildMap {
+    if (!hasRows("series", 3) { it.hasText("label") && it.hasRows("points", 24) { p -> p.hasText("label") } }) return null
+    val data = objects("series").map { set ->
+        val name = set.text("label") ?: return null
+        val points = buildMap<String, Double> {
             for (point in set.objects("points").take(24)) {
-                val label = point.text("label") ?: continue
-                val value = point.number("value")?.takeIf { it in -1e12..1e12 } ?: continue
+                val label = point.text("label") ?: return null
+                val value = point.number("value")?.takeIf { it in -1e12..1e12 } ?: return null
+                if (label in this) return null
                 put(label, value)
             }
         }
-        if (points.isEmpty()) null else name to points
+        name to points
     }
-    if (data.isEmpty()) return null
     val labels = data.flatMap { it.second.keys }.distinct()
     val series = data.map { (name, points) -> ChartSeries(name, labels.map { points[it] }) }
     if (kind == "pie" || kind == "donut") {
