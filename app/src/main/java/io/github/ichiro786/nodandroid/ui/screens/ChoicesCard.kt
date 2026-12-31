@@ -6,6 +6,7 @@ package io.github.ichiro786.nodandroid.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.*
+import io.github.ichiro786.nodandroid.ui.springUp
 import kotlinx.coroutines.delay
 
 @Composable
@@ -33,7 +35,8 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
     if (choices.options.isEmpty()) return
     val id = message.id
     val interaction = message.interaction
-    val receipt = home.answered[id] ?: message.choiceAnswer?.text
+    val receipt = home.answered[id] ?: message.choiceAnswer?.text?.takeIf(String::isNotBlank)
+        ?: choices.options.filter { it.id in message.selectedIds }.joinToString(" · ") { it.caption }.takeIf { !message.openQuestion }
     if (!receipt.isNullOrBlank()) {
         ApprovalReceiptRow("Question", ApprovalReceipt(receipt, ReceiptKind.Answered))
         return
@@ -56,13 +59,24 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
     var custom by remember(id, interaction?.id, choices) { mutableStateOf("") }
     val kind = remember(choices) { choices.askKind() }
     val haptics = LocalHapticFeedback.current
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().springUp(id), shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerLowest, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val shown = if (locked) message.selectedIds else selected
             if (!locked) {
-                Text(if (choices.multiple) "Choose up to ${minOf(6, choices.options.size)} · ${selected.size} selected" else "Choose one",
-                    style = MaterialTheme.typography.labelLarge)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(if (choices.multiple) "Choose up to ${minOf(6, choices.options.size)} · ${selected.size} selected" else "Choose one",
+                        Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+                    interaction?.expiryInstant()?.let { until ->
+                        Surface(shape = RoundedCornerShape(50), color = colors.secondaryContainer) {
+                            Text("Open until ${local(until.toString())}", Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
             }
             AskControls(choices, kind, shown, enabled) { option ->
                 val next = when {
@@ -87,17 +101,14 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
                 Text(home.answered[id] ?: message.choiceAnswer?.text ?: closedLabel,
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             } else {
-                interaction?.expiryInstant()?.let { until ->
-                    Text("Open until ${local(until.toString())}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 OutlinedTextField(custom, {
                     if (repository.safeInput(it)) {
                         custom = it
                         if (it.isNotBlank() && !choices.multiple) selected = emptyList()
                     }
-                }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Write your own answer") })
+                }, Modifier.fillMaxWidth(), enabled = enabled, shape = MaterialTheme.shapes.large,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surfaceContainerLow),
+                    label = { Text("Write your own answer") })
                 val answer = choices.answer(selected, custom)
                 if (answer == null && custom.isNotBlank()) {
                     Text(if (custom.clearsChat()) "A chat command can’t be used as an answer." else "Shorten your answer.",
@@ -107,8 +118,9 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
                     if (message.openQuestion && home.canAnswer(message) && answer != null) {
                         repository.choose(id, answer.ids, custom)
                     }
-                }, enabled = enabled && answer != null) {
-                    Text("Submit")
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = pressMorph(),
+                    enabled = enabled && answer != null) {
+                    Text("Submit", style = MaterialTheme.typography.titleMedium)
                 }
                 ProgressOrError(home, id)
             }
@@ -123,6 +135,24 @@ private fun AskControls(
     val options = choices.options
     val group = Modifier.fillMaxWidth().then(if (choices.multiple) Modifier else Modifier.selectableGroup())
     when (kind) {
+        AskKind.Toggle -> {
+            // A switch starts visually off, not answered. Both labels are explicit touch targets so
+            // choosing No never requires first selecting Yes (or submitting an implicit default).
+            val (off, on) = checkNotNull(choices.togglePair())
+            val value = options.singleOrNull { it.id in selected }
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AskOption(off, value == off, false, enabled, kind, Modifier.weight(1f), pick)
+                    Switch(checked = value == on, enabled = enabled, onCheckedChange = { pick(if (it) on else off) },
+                        modifier = Modifier.semantics {
+                            contentDescription = "${off.caption} or ${on.caption}"
+                            stateDescription = value?.caption ?: "Not selected"
+                        })
+                    AskOption(on, value == on, false, enabled, kind, Modifier.weight(1f), pick)
+                }
+            }
+        }
         AskKind.Slider -> {
             val stop = options.indexOfFirst { it.id in selected } + 1
             val valueLabel = options.getOrNull(stop - 1)?.caption ?: "Not selected"
@@ -158,11 +188,10 @@ private fun AskControls(
                     }
                 }
             } else {
-                Row(group.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(
-                    if (kind == AskKind.Toggle) 8.dp else 2.dp)) {
-                    options.forEach { option ->
+                Row(group.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ConnectedGap)) {
+                    options.forEachIndexed { index, option ->
                         AskOption(option, option.id in selected, false, enabled, kind,
-                            Modifier.weight(1f).fillMaxHeight(), pick)
+                            Modifier.weight(1f).fillMaxHeight(), pick, index, options.lastIndex)
                     }
                 }
             }
@@ -173,21 +202,22 @@ private fun AskControls(
 @Composable
 private fun AskOption(
     option: Option, checked: Boolean, multiple: Boolean, enabled: Boolean, kind: AskKind,
-    modifier: Modifier, pick: (Option?) -> Unit,
+    modifier: Modifier, pick: (Option?) -> Unit, index: Int = 0, last: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     val row = kind == AskKind.Rows
     val radius by animateDpAsState(when {
         checked -> 8.dp
         row -> 12.dp
-        kind == AskKind.Segmented -> 4.dp
         else -> 24.dp
     }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Answer shape")
     val fill by animateColorAsState(if (checked) colors.primaryContainer else colors.surfaceContainerHighest,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "Answer fill")
     val action = if (multiple) Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) { pick(option) }
         else Modifier.selectable(checked, enabled = enabled, role = Role.RadioButton) { pick(option) }
-    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(radius.coerceAtLeast(0.dp)))
+    val start = if (index == 0) radius.coerceAtLeast(0.dp) else ConnectedInner
+    val end = if (index == last) radius.coerceAtLeast(0.dp) else ConnectedInner
+    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(start, end, end, start))
         .background(fill).then(action).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = if (row) Arrangement.spacedBy(12.dp) else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {

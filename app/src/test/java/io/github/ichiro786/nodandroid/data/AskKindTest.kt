@@ -9,6 +9,8 @@ class AskKindTest {
     @Test fun binaryAnswersPreserveOrderAndStartEmpty() {
         val question = ask(" No ", "YES")
         assertEquals(AskKind.Toggle, question.askKind())
+        assertEquals("opaque-1", question.togglePair()?.second?.id)
+        assertEquals("opaque-1", ask("On", "Off").togglePair()?.first?.id)
         assertNull(question.answer(emptyList(), ""))
         assertEquals(listOf("opaque-0"), question.answer(listOf("opaque-0"), "")?.ids)
         assertEquals(AskKind.Segmented, ask("Tea", "Coffee").askKind())
@@ -18,7 +20,8 @@ class AskKindTest {
     @Test fun richOrAmbiguousOptionsStayRows() {
         assertEquals(AskKind.Rows, ask("A").askKind())
         assertEquals(AskKind.Rows, ask("Yes", " yes ").askKind())
-        assertEquals(AskKind.Rows, ask("Yes", "A much longer explanation").askKind())
+        assertEquals(AskKind.Rows, ask("Yes", "A much longer explanation that needs full rows").askKind())
+        assertEquals(AskKind.Rows, ask("a", "b", "c", "d", "e").askKind())
         assertEquals(AskKind.Rows, Choices(listOf(Option("a", "Yes", "Charge card"), Option("b", "No")), false).askKind())
         assertEquals(AskKind.Rows, Choices(listOf(Option("a", "Yes"), Option("a", "No")), false).askKind())
         val many = ask("1", "2", "3", "4", "5", "6", "7").copy(multiple = true)
@@ -27,10 +30,12 @@ class AskKindTest {
     }
 
     @Test fun slidersRequireOrderedScaleAndSingleSelection() {
-        assertEquals(AskKind.Slider, ask("Low", "Medium", "High").askKind())
+        assertEquals(AskKind.Segmented, ask("Low", "Medium", "High").askKind())
         assertEquals(AskKind.Slider, ask("-5", "0", "5").askKind())
         assertEquals(AskKind.MultiToggle, ask("1", "2", "3").copy(multiple = true).askKind())
-        assertNotEquals(AskKind.Slider, ask("1", "2", "4").askKind())
+        assertEquals(AskKind.Slider, ask("1", "2.5", "4", "10", "20").askKind())
+        assertNotEquals(AskKind.Slider, ask("1", "1.0", "4").askKind())
+        assertNotEquals(AskKind.Slider, ask("01", "02", "03").askKind())
         assertNotEquals(AskKind.Slider, ask("3", "2", "1").askKind())
     }
 

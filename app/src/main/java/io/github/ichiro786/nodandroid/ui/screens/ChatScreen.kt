@@ -19,12 +19,8 @@ import io.github.ichiro786.nodandroid.ui.bottomPadding
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import dev.chrisbanes.haze.hazeSource
@@ -533,11 +529,12 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                             ChatRow.ComputerOnly -> {
                                 if (message.text.isNotBlank()) ReplyText(message.text, links)
                                 val approval = message.approval
-                                val safeTitle = approval?.title?.takeIf(::safeApprovalText).orEmpty()
+                                val safeTitle = approval?.title?.takeIf { it.length <= 160 && safeApprovalText(it) }.orEmpty()
                                 val settled = approval?.takeIf { it.state !in setOf("pending", "working") }
                                     ?.let { approvalReceipt(it.state, null, null) }
                                 if (settled != null) ApprovalReceiptRow(safeTitle, settled)
-                                else ChatNotice(approvalNotice(safeTitle))
+                                else ChatNotice(approvalNotice(safeTitle), actionLabel = "Open Nod on the web",
+                                    action = origin?.let { paired -> { links.openUri(paired) } })
                             }
                             ChatRow.Approval -> ApprovalCard(message, home, repository)
                             ChatRow.User -> {
@@ -795,83 +792,6 @@ private fun SuggestionsRow(suggestions: List<Suggestion>, enabled: Boolean, sugg
             }
             if (index == 0) FilledTonalButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small, content = content)
             else OutlinedButton({ suggest(value) }, enabled = enabled, shape = MaterialTheme.shapes.small, content = content)
-        }
-    }
-}
-
-@Composable
-private fun ChoicesCard(message: Message, home: Home, repository: NodRepository) {
-    val choices = message.answerChoices ?: return
-    if (choices.options.isEmpty()) return
-    val id = message.id
-    val interaction = message.interaction
-    val receipt = home.answered[id] ?: message.choiceAnswer?.text
-    if (!receipt.isNullOrBlank()) {
-        ApprovalReceiptRow("Question", ApprovalReceipt(receipt, ReceiptKind.Answered))
-        return
-    }
-    var expiredNow by remember(id, interaction?.validUntil) { mutableStateOf(interaction?.expired() == true) }
-    LaunchedEffect(id, interaction?.validUntil, message.openQuestion) {
-        val until = interaction?.expiryInstant() ?: return@LaunchedEffect
-        while (true) {
-            val waitMs = until.toEpochMilli() - System.currentTimeMillis()
-            if (waitMs <= 0L) {
-                expiredNow = true
-                return@LaunchedEffect
-            }
-            delay(waitMs.coerceAtMost(86_400_000L))
-        }
-    }
-    val locked = !message.openQuestion || expiredNow
-    val enabled = home.canAnswer(message) && !expiredNow
-    var selected by remember(id) { mutableStateOf(emptyList<String>()) }
-    var custom by remember(id) { mutableStateOf("") }
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            choices.options.forEach { option ->
-                val checked = option.id in (if (locked) message.selectedIds else selected)
-                val role = if (choices.multiple) Role.Checkbox else Role.RadioButton
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .toggleable(checked, enabled = enabled, role = role) {
-                        selected = when {
-                            checked -> selected - option.id
-                            choices.multiple -> selected + option.id
-                            else -> listOf(option.id)
-                        }
-                        if (!choices.multiple) custom = ""
-                    }, verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (choices.multiple) Checkbox(checked, null, enabled = enabled)
-                    else RadioButton(checked, null, enabled = enabled)
-                    Text(option.caption)
-                }
-            }
-            if (locked) {
-                val closedLabel = if (expiredNow) "Expired" else interaction?.statusLabel() ?: "Closed"
-                Text(home.answered[id] ?: message.choiceAnswer?.text ?: closedLabel,
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            } else {
-                interaction?.expiryInstant()?.let { until ->
-                    Text("Open until ${local(until.toString())}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                OutlinedTextField(custom, {
-                    if (repository.safeInput(it)) {
-                        custom = it
-                        if (it.isNotBlank() && !choices.multiple) selected = emptyList()
-                    }
-                }, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Write your own answer") })
-                val answer = choices.answer(selected, custom)
-                if (answer == null && custom.isNotBlank()) {
-                    Text(if (custom.clearsChat()) "A chat command can’t be used as an answer." else "Shorten your answer.",
-                        color = MaterialTheme.colorScheme.error)
-                }
-                Button({ repository.choose(id, selected, custom) }, enabled = enabled && answer != null) {
-                    Text("Submit")
-                }
-                ProgressOrError(home, id)
-            }
         }
     }
 }
