@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.ichiro786.nodandroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 33
-        versionName = "0.19.5"
+        versionCode = 34
+        versionName = "0.19.6"
         if (providers.gradleProperty("nodArm64").orNull == "true") ndk.abiFilters += "arm64-v8a"
     }
 

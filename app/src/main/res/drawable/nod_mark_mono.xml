@@ -6,7 +6,7 @@
         android:pivotX="198.25" android:pivotY="189.75"
         android:scaleX="0.72" android:scaleY="0.72">
         <path android:strokeColor="#FFFFFF" android:strokeWidth="53"
-            android:pathData="M232.4,76.7 A133,133 0,1 0,310.7,157.5" />
+            android:pathData="@string/nod_ring_path" />
         <path android:fillColor="#FFFFFF"
             android:pathData="@string/nod_dot_path" />
     </group>

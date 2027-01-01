@@ -33,7 +33,15 @@ class LauncherIconTest {
             val paths = vector.getElementsByTagName("path")
             val fill = paths.item(1).attributes.getNamedItem("android:fillColor").nodeValue
             assertEquals(if (variant == "mono") "#FFFFFF" else "@color/nod_pink", fill)
+            // The ring is one full uncut circle in every variant; the dot overlaps it at the
+            // top right. No arc gap/notch where the dot sits, mono included.
+            assertEquals("@string/nod_ring_path", paths.item(0).attributes.getNamedItem("android:pathData").nodeValue)
             assertEquals("@string/nod_dot_path", paths.item(1).attributes.getNamedItem("android:pathData").nodeValue)
         }
+        // The notification/status mark is the same full ring and overlapping dot.
+        val status = parser.parse(File(drawable, "nod_status.xml")).documentElement
+        val statusPaths = status.getElementsByTagName("path")
+        assertEquals("@string/nod_ring_path", statusPaths.item(0).attributes.getNamedItem("android:pathData").nodeValue)
+        assertEquals("@string/nod_dot_path", statusPaths.item(1).attributes.getNamedItem("android:pathData").nodeValue)
     }
 }
