@@ -58,8 +58,8 @@ class LaunchThemeTest {
                 attrs.recycle()
             }
             val frame = render(mark, expected)
-            assertEquals("ring: $appearance", if (dark) Color.WHITE else context.getColor(R.color.nod_ink), frame.getPixel(86, 160))
-            assertEquals("dot: $appearance", context.getColor(R.color.nod_pink), frame.getPixel(218, 97))
+            assertEquals("ring: $appearance", if (dark) Color.WHITE else context.getColor(R.color.nod_ink), frame.getPixel(107, 164))
+            assertEquals("dot: $appearance", context.getColor(R.color.nod_pink), frame.getPixel(202, 118))
             if (appearance == Appearance()) {
                 assertTrue("avoid near-white on first install", Color.luminance(expected) < .65f)
                 assertEquals(expected, render(launcher.background, 0).getPixel(0, 0))
