@@ -2,6 +2,7 @@ package io.github.ichiro786.nodandroid.data
 
 import java.net.URI
 import java.net.URLDecoder
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -107,7 +108,10 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
 @Serializable internal data class Page(val messages: List<Message>, val hasMore: Boolean)
 @Serializable internal data class ChoiceAnswer(val choiceIds: List<String>, val text: String? = null)
 @Serializable internal data class Work(val kind: String, val id: String, val title: String = "", val turnId: String? = null)
-@Serializable internal data class Message(
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = MessageSerializer::class)
+internal data class Message(
     val id: String,
     val role: String,
     val text: String = "",
@@ -142,18 +146,30 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
     val seenMessageId: String? = null, val afterTurn: Boolean = false,
 ) {
     fun selectionTarget(answer: Answer) = interaction?.id?.takeIf {
-        openQuestion && wireUuid.matches(it) && !answer.custom && answer.ids.isNotEmpty()
+        openQuestion && !answer.custom && answerChoices?.answer(answer.ids, "") == answer
     }
     val selectedIds get() = choiceAnswer?.choiceIds
         ?: interaction?.takeIf { it.status == "selected" || it.status == "fulfilled" }?.selectedOptionIds.orEmpty()
-    fun isOpenQuestion(now: Instant = Instant.now()) = choiceAnswer == null && answerChoicesPending &&
+    val validQuestion get() = role == "assistant" && !unsupported && approval == null &&
+        actionId.matches(id) && (botId == null || actionId.matches(botId)) &&
+        answerChoices?.valid == true && text.length <= MessageTextLimit &&
+        (interaction == null || interaction.validFor(answerChoices)) &&
+        (choiceAnswer == null || choiceAnswer.validFor(answerChoices))
+    fun isOpenQuestion(now: Instant = Instant.now()) = validQuestion && choiceAnswer == null && answerChoicesPending &&
         (interaction == null || interaction.isOpen(now))
     val openQuestion get() = isOpenQuestion()
-    val pending get() = approval?.state == "pending" || openQuestion
+    // Even a broken pending card must not enable reactions or be restored from offline history.
+    val pending get() = approval?.state == "pending" || (answerChoicesPending && choiceAnswer == null &&
+        (interaction == null || interaction.open))
     val unsupported get() = kind != null || role !in listOf("user", "assistant")
-    // Computer-only is structural: an approval the phone can't verify as a known, complete action.
-    // Chat text is never masked by what it says.
-    val computerOnly get() = approval?.allowed == false
+    // Never infer permission from chat text. For a tool, conflicting sensitive context can only veto it.
+    val computerOnly get() = approval != null && (role != "assistant" || !approval.allowed || answerChoices != null ||
+        answerChoicesPending || choiceAnswer != null || !actionId.matches(id) || (botId != null && !actionId.matches(botId)) ||
+        (approval.state == "pending" && interaction?.open == false) ||
+        (approval.questionOnly && (text.isBlank() || approval.riskyQuestion(text))) ||
+        listOfNotNull(text, displayText, work?.title, speakerName).any {
+            it.length > 4_000 || (it.isNotBlank() && !safeApprovalText(it))
+        })
     val row get() = when {
         unsupported -> ChatRow.Unsupported
         computerOnly -> ChatRow.ComputerOnly
@@ -177,18 +193,36 @@ internal enum class NodState { Idle, Thinking, Working, Listening, Speaking, Nee
 
 internal enum class ChatRow { Unsupported, ComputerOnly, Approval, User, Reply }
 
-// Applies only to structured approval fields, never to chat text.
+// Review and notification boundaries only. Never censor ordinary messages in chat.
 private val sensitiveAction = Regex(
-    """(?i)sign[\s_-]*in|log[\s_-]*in|vault|pass(word|code|key)|credential|secret|token|authenticat|\botp\b|verification code|security code|one[ -]time code|\b2fa\b|\bmfa\b|\bpin\b|\bpay|spending|checkout|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|api[ _-]?key|private key|access code|confirmation code|\b(?:\d[ -]?){13,19}\b"""
+    """(?i)sign[\s.-]*(?:in|on)|log[\s.-]*(?:in|on)|vault|pass[\s.-]*(?:word|code|key|phrase)|credential|secret|token|authenticat|oauth|\bauth\b|\bsso\b|\botp\b|(?:verification|security|one[ .-]*time|access|confirmation|recovery|backup)[\s.-]*code|\b[2m]fa\b|\bpin\b|\bpay|payment|spending|check[\s.-]*out|credit|debit|\bcard\b|\bcvv\b|\bcvc\b|bank|transfer|purchase|money|invoice|\b(?:buy|charge|billing|wallet|stripe|venmo|paypal)\b|(?:api|private|signing|access|ssh)[\s.-]*key|\b(?:\d[ -]?){13,19}\b"""
 )
 // v0.11.2 redaction.ts and action-presentation.ts may withhold a secret or shorten a list.
-private val controlChars = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]""")
+private val controlChars = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}]""")
 private val withheld = Regex(
-    """(?i)\[redacted]|\[truncated]| and \d+ more\s*$|[•*]{3,}|[\u202a-\u202e\u2066-\u2069]|bearer\s|basic\s+\S{8}|authorization|cookie\s*[:=]|session[_-]?(?:id|token|cookie)\s*[:=]|passphrase|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)="""
+    """(?i)\b(?:redacted|truncated|withheld)\b| and \d+ more\b|[•*]{3,}|bearer\s|basic\s+\S{8}|authorization|\bcookies?\b|session[ _-]?(?:id|token|cookie)|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)=|[a-zA-Z0-9_-]{40,}"""
 )
-internal fun safeApprovalText(value: String) = value.isNotBlank() &&
-    !controlChars.containsMatchIn(value) &&
-    !sensitiveAction.containsMatchIn(value) && !withheld.containsMatchIn(value)
+internal fun safeApprovalText(value: String): Boolean {
+    if (value.length !in 1..MessageTextLimit || value.isBlank() || controlChars.containsMatchIn(value)) return false
+    val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC)
+    val words = normalized.replace('_', ' ')
+    return !sensitiveAction.containsMatchIn(words) && !withheld.containsMatchIn(words) && !withheld.containsMatchIn(normalized)
+}
+
+// src/shared/answer-choices.ts and src/server/audio-messages.ts use z.uuid(), not arbitrary strings.
+internal val actionId = Regex("""(?i)[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}""")
+private val appSlug = Regex("""[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}""")
+private val toolRisk = Regex("""(?i)\p{Sc}\s*\d|\b\d+(?:\.\d+)?\s*(?:usd|eur|gbp|inr|jpy)\b|%[\da-f]{2}|^\s*\d{3,8}\s*$""")
+// The host sends MCP approvals with an empty app and slug and no arguments. Its own setting, saved sign-in and
+// browser approvals look the same, so only one plainly worded read can be answered here.
+private val readTitle = Regex("""(?i)^(?:check(?![\s-]*(?:in|out|off)\b)|read|view|list(?!.*\b(?:on|at|for|with)\b)|search|find|look (?:up|at|for)|fetch|show|browse)\s+\S.*""")
+private val compoundTitle = Regex("""(?i)[,;&+/|]|\b(?:and|then|to|or)\b""")
+private val questionRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|eras|overwrit|uninstall|revok|grant|permission|sell|for sale|remov)""" +
+    // Writes described inside a read. Plural nouns such as "new posts" or "updates" stay readable.
+    """|\b(?:post|posting|publish(?:ing)?|send(?:ing)?|submit(?:ting)?|creat(?:e|ing)|updat(?:e|ing)|chang(?:e|ing)|edit(?:ing)?|writ(?:e|ing)|replac(?:e|ing)|invit(?:e|ing)|upload(?:ing)?|install(?:ing)?|cancel(?:ing|ling)?|reply(?:ing)?|shar(?:e|ing)|booking|ordering|(?:book|order) (?:a|an|the|my|your|it))\b""")
+private val destinationApps = setOf("gmail", "outlook", "slack")
+private fun String.reviewLabel(limit: Int) = length <= limit && trim() == this &&
+    none { it.isISOControl() || it == '\u2028' || it == '\u2029' } && safeApprovalText(this)
 
 private val mailTitles = setOf("Send email", "Send an email", "Send a message", "Send message",
     "Reply to thread", "Reply to email", "Create draft", "Create email draft", "Save this draft")
@@ -215,17 +249,32 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
     val reason: String? = null,
     val trustCheck: kotlinx.serialization.json.JsonElement? = null,
 ) {
-    // app.ts strips the action ID and can override the title. Only mail and Slack
-    // have reviewable destinations in action-presentation.ts approvalContent.
+    // Never fall through to the tool path on a mismatched mail/Slack app and slug.
+    val generic get() = slug.lowercase() !in destinationApps &&
+        Normalizer.normalize(app, Normalizer.Form.NFKC).lowercase() !in destinationApps
+
+    /** No tool details came with this approval. The message text is the whole question, as on the web. */
+    val questionOnly get() = app.isEmpty() && slug.isEmpty() && fields == null && body == null && !bodyCut
+
+    fun riskyQuestion(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).replace('_', ' ')
+        .let { toolRisk.containsMatchIn(it) || questionRisk.containsMatchIn(it) }
+
     val allowed: Boolean get() {
-        val preview = fields ?: return false
-        if (id.isBlank() || id.length > 128 || id.any { it.isWhitespace() || it.isISOControl() } ||
-            bodyCut || body.isNullOrBlank() || body.length > 4000 ||
+        if (!actionId.matches(id) || !title.reviewLabel(160) ||
             state !in listOf("pending", "working", "done", "declined", "expired", "uncertain") ||
             (failure != null && state != "expired" && state != "uncertain") ||
-            !listOfNotNull(body, decline, cardQuestion).all(::safeApprovalText) ||
-            preview.size !in 1..4 || preview.distinctBy { it.label }.size != preview.size ||
-            preview.any { !safeApprovalText(it.value) }) return false
+            !validReviewMetadata() ||
+            decline?.reviewLabel(48) == false ||
+            (cardQuestion != null && (cardQuestion.length > 1000 || !safeApprovalText(cardQuestion)))) return false
+        if (questionOnly) return readTitle.matches(title) && !compoundTitle.containsMatchIn(title) &&
+            listOfNotNull(title, cardQuestion, decline).none(::riskyQuestion)
+
+        val preview = fields ?: return false
+        if (!appSlug.matches(slug) || !safeApprovalText(slug) || !app.reviewLabel(80) ||
+            bodyCut || body.isNullOrBlank() || body.length > 4000 || !safeApprovalText(body) ||
+            preview.size !in 1..6 || preview.any { !it.label.reviewLabel(48) ||
+                it.value.length > 1000 || !safeApprovalText(it.value) } ||
+            preview.distinctBy { Normalizer.normalize(it.label, Normalizer.Form.NFKC).lowercase() }.size != preview.size) return false
 
         return when {
             slug == "slack" && app == "Slack" -> title in slackTitles && preview.singleOrNull()?.let {
@@ -236,7 +285,8 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
                     field.label == "Subject" || (field.label in listOf("To", "Cc", "Bcc") &&
                         field.value.split(',').all { emailTarget.matches(it.trim()) })
                 }
-            else -> false
+            else -> generic && (listOfNotNull(app, slug, title, body, cardQuestion, decline) +
+                preview.flatMap { listOf(it.label, it.value) }).none { toolRisk.containsMatchIn(Normalizer.normalize(it, Normalizer.Form.NFKC)) }
         }
     }
     // Reuse Nod's idempotency key after a lost response, even across a restart.
@@ -244,8 +294,9 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
         UUID.nameUUIDFromBytes("approval:$messageId:$id:$approved".encodeToByteArray()).toString()
 
     fun label(approve: Boolean, task: Boolean = false) = when {
+        generic -> if (approve) "Approve" else "Decline"
         !approve && task && fields == null -> "Skip this step"
-        !approve -> decline ?: if (Regex("(?i)^cancel\\b").containsMatchIn(title)) "No" else "Cancel"
+        !approve -> decline?.takeIf { it in setOf("No", "Cancel", "Decline", "Skip", "Don’t send", "Don't send") } ?: "Cancel"
         fields != null -> title.substringBefore(" ")
         else -> title
     }
@@ -256,12 +307,17 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
     val selectedOptionIds: List<String> = emptyList(),
     val validUntil: String? = null,
 ) {
-    fun expiryInstant(): Instant? = validUntil?.let { raw ->
-        runCatching { OffsetDateTime.parse(raw.trim()).toInstant() }.getOrNull()
+    fun expiryInstant(): Instant? = validUntil?.takeIf { it.length in 16..40 }?.let { raw ->
+        runCatching { OffsetDateTime.parse(raw).toInstant().also { it.toEpochMilli() } }.getOrNull()
     }
     fun expired(now: Instant = Instant.now()): Boolean = validUntil != null &&
         (expiryInstant()?.let { !it.isAfter(now) } ?: true)
-    fun isOpen(now: Instant = Instant.now()) = status == "open" && !expired(now)
+    fun isOpen(now: Instant = Instant.now()) = actionId.matches(id) && status == "open" && selectedOptionIds.isEmpty() && !expired(now)
+    fun validFor(choices: Choices) = actionId.matches(id) && when (status) {
+        "open", "cancelled", "superseded", "expired" -> selectedOptionIds.isEmpty()
+        "selected", "fulfilled" -> selectedOptionIds.isEmpty() || choices.answer(selectedOptionIds, "") != null
+        else -> false
+    }
     val open get() = isOpen()
     fun statusLabel(now: Instant = Instant.now()) = when {
         expired(now) || status == "expired" -> "Expired"
@@ -281,13 +337,22 @@ internal const val MessageTextLimit = 100_000
 internal fun String.clearsChat() = trim { it.isWhitespace() || it == '\uFEFF' }.equals("/clear", ignoreCase = true)
 
 internal data class Answer(val ids: List<String>, val text: String, val custom: Boolean)
+private fun ChoiceAnswer.validFor(choices: Choices) = (text == null || text.length <= MessageTextLimit) &&
+    (if (choiceIds.isEmpty()) !text.isNullOrBlank() else choices.answer(choiceIds, "") != null)
+
+private fun String.choiceText(max: Int) = length in 1..max && isNotBlank() && !controlChars.containsMatchIn(this)
 @Serializable internal data class Choices(val options: List<Option>, val multiple: Boolean) {
+    val valid get() = options.size in 1..6 && options.all {
+        actionId.matches(it.id) && it.label.choiceText(120) && it.description?.choiceText(400) != false
+    } && options.distinctBy { it.id.lowercase() }.size == options.size &&
+        options.distinctBy { Normalizer.normalize(it.caption, Normalizer.Form.NFKC).lowercase() }.size == options.size
+
     fun answer(ids: List<String>, written: String): Answer? {
-        if (options.isEmpty() || options.distinctBy { it.id }.size != options.size) return null
-        if (ids.distinct().size != ids.size) return null
+        if (!valid || ids.size > 6 || ids.distinct().size != ids.size || written.length > MessageTextLimit ||
+            '\u0000' in written || written.clearsChat()) return null
         val selected = options.filter { it.id in ids }
         val custom = written.isNotBlank()
-        if (selected.size != ids.size || ids.size > 6 || (ids.isEmpty() && !custom)) return null
+        if (selected.size != ids.size || (ids.isEmpty() && !custom)) return null
         if (!multiple && (ids.size > 1 || (custom && ids.isNotEmpty()))) return null
         val lines = selected.map { it.caption } + listOfNotNull(written.trim().takeIf { custom })
         val text = lines.joinToString("\n")
@@ -423,9 +488,8 @@ internal data class Streams(
 @Serializable internal data class ScheduleDraft(val title: String, val prompt: String, val omittedSensitive: Boolean = false, val hasAttachments: Boolean = false)
 
 internal fun Message.passBot() = (presentation as? JsonObject)?.takeIf {
-    role == "assistant" && !passed && !computerOnly && it["version"] == JsonPrimitive(1) && it.text("type") == "pass" &&
-        it.text("title")?.let { title -> title.isNotBlank() && title.length <= 120 } == true &&
-        it.text("body")?.let { body -> body.isNotBlank() && body.length <= 8000 } == true
+    !passed && !unsupported && approval == null && answerChoices == null && !pending &&
+        it.text("type") == "pass" && card()?.type == "pass"
 }?.text("botId")?.takeIf(artifactId::matches)
 
 internal fun Home.mergeAround(page: List<Message>) = (messages + page)

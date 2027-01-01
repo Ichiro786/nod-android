@@ -59,6 +59,11 @@ internal fun Presentation(card: ChatCard, repository: NodRepository, links: UriH
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (card.title.isNotBlank()) Text(card.title, style = MaterialTheme.typography.headlineSmall)
             card.caption?.let { Text(it) }
+            if (card.type.isEmpty()) {
+                // Previews are text only, never route them through active row or link panels.
+                card.columns.forEach { row -> Text(listOf(row.label, row.value).filter(String::isNotBlank).joinToString(" · ")) }
+                return@Column
+            }
             card.status?.let { CardChip(it, highlight = true) }
             card.chart?.let { ChartPanel(it) }
             if (card.fields.isNotEmpty()) FieldPanel(card.fields)
@@ -128,6 +133,7 @@ private fun MapsButton(label: String, open: () -> Unit) {
 
 @Composable
 private fun CardPicture(picture: Picture, repository: NodRepository) {
+    if (!artifactId.matches(picture.id)) return
     val bitmap by produceState<android.graphics.Bitmap?>(null, repository.remote, picture.id) {
         try {
             value = repository.picture(picture.id)
@@ -282,7 +288,8 @@ private fun SliceChart(chart: Chart) {
     val c = MaterialTheme.colorScheme
     val palette = listOf(c.primary, c.tertiary, c.secondary, c.primaryContainer, c.tertiaryContainer, c.secondaryContainer,
         c.inversePrimary, c.onPrimaryContainer, c.onTertiaryContainer, c.onSecondaryContainer, c.outline, c.outlineVariant)
-    val values = chart.series.single().values.filterNotNull()
+    val values = chart.series.singleOrNull()?.values?.filterNotNull() ?: return
+    if (values.size !in 1..palette.size || values.size != chart.labels.size) return
     val total = values.sum()
     if (total <= 0.0 || !total.isFinite()) return
     val summary = remember(chart) { chart.summary() }

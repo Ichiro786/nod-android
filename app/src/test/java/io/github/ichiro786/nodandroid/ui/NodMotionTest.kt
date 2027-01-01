@@ -58,8 +58,10 @@ class NodMotionTest {
     @Test fun headerClearanceIsFixed() {
         assertEquals(86.dp, headerClearance(settingsChrome = false))
         assertEquals(68.dp, headerClearance(settingsChrome = true))
-        assertEquals(84.dp, navClearance(pillNav = true))
-        assertEquals(16.dp, navClearance(pillNav = false))
+        assertEquals(92.dp, navClearance(pillNav = true, bars = 0.dp))
+        assertEquals(80.dp, navClearance(pillNav = true, bars = 24.dp))
+        assertEquals(80.dp, navClearance(pillNav = true, bars = 48.dp))
+        assertEquals(16.dp, navClearance(pillNav = false, bars = 24.dp))
     }
 
     @Test fun contentSitsOnTheKeyboardOnlyWhenItIsTaller() {
@@ -70,11 +72,11 @@ class NodMotionTest {
 
     @Test fun chromePaddingAddsChromeToBarsAndFollowsTheKeyboard() {
         val bars = PaddingValues(start = 4.dp, top = 30.dp, end = 6.dp, bottom = 24.dp)
-        val closed = ChromePadding(bars, PaddingValues(0.dp), top = 86.dp, bottom = 84.dp, side = 16.dp)
+        val closed = ChromePadding(bars, PaddingValues(0.dp), top = 86.dp, pillNav = true, side = 16.dp)
         assertEquals(20.dp, closed.calculateLeftPadding(LayoutDirection.Ltr))
         assertEquals(22.dp, closed.calculateRightPadding(LayoutDirection.Ltr))
         assertEquals(116.dp, closed.calculateTopPadding())
-        assertEquals(108.dp, closed.calculateBottomPadding())
+        assertEquals(104.dp, closed.calculateBottomPadding())
 
         val open = closed.copy(ime = PaddingValues(bottom = 300.dp))
         assertEquals(116.dp, open.calculateTopPadding())
@@ -82,7 +84,7 @@ class NodMotionTest {
     }
 
     @Test fun belowPaddingReplacesOnlyTheTop() {
-        val base = ChromePadding(PaddingValues(bottom = 24.dp), PaddingValues(bottom = 300.dp), 86.dp, 84.dp, 16.dp)
+        val base = ChromePadding(PaddingValues(bottom = 24.dp), PaddingValues(bottom = 300.dp), 86.dp, true, 16.dp)
         val body = BelowPadding(base, top = 12.dp)
         assertEquals(12.dp, body.calculateTopPadding())
         assertEquals(300.dp, body.calculateBottomPadding())

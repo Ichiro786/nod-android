@@ -15,6 +15,10 @@ class ThemeShots : ScreenRig() {
         // Pull the timeline down so messages sit behind the composer and the navigation.
         rule.onNodeWithText("Booked for 9:30", substring = true, useUnmergedTree = true)
             .performTouchInput { swipe(center, center + Offset(0f, 420f), 500) }
+        // History hides the pill. Wait for its idle reveal before testing the visible dock.
+        pump({ "Navigation did not return after scrolling" }) {
+            rule.onAllNodesWithContentDescription("Tasks").fetchSemanticsNodes().isNotEmpty()
+        }
         shot("$name-chat"); seesThrough("$name-chat")
         rule.onNodeWithContentDescription("Tasks").performClick(); await("Brightline")
         rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp(durationMillis = 400) }

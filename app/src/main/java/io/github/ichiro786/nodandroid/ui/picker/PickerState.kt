@@ -22,6 +22,7 @@ internal class PickerRequest(
     val send: (List<MediaItem>, Boolean, String) -> Unit,
     /** Closed without sending: the caption goes back to the composer. */
     val dismissed: (String) -> Unit,
+    val modelName: String, val chooseModel: (() -> Unit)?,
 )
 
 /** One picker for the app. It outlives the sheet's own composition so a rotation keeps what was chosen. */

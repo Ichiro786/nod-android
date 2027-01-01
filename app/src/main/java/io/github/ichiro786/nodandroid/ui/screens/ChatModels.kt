@@ -1,24 +1,14 @@
 package io.github.ichiro786.nodandroid.ui.screens
 
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
@@ -27,8 +17,8 @@ import io.github.ichiro786.nodandroid.data.*
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
-    var open by remember { mutableStateOf(false) }
+internal fun ModelSheet(models: ModelsRepository, health: ModelHealth, onDismiss: () -> Unit) {
+    LaunchedEffect(models) { models.load() }
     val current by models.state.collectAsState()
     val choice = current.snapshot?.selection
     val connection = current.snapshot?.connections?.find { it.id == choice?.connectionId }
@@ -40,22 +30,8 @@ internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
         record?.okAt != null -> "working"
         else -> "not used yet"
     }
-    IconButton({ open = true; models.load() }, Modifier.size(48.dp).semantics {
-        contentDescription = "Choose chat model"
-        stateDescription = if (name == null) "None chosen" else "$name, $known"
-    }) {
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            Icon(io.github.ichiro786.nodandroid.ui.components.NodIcons.Spark, null, Modifier.size(24.dp), tint = colors.onSurface)
-            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(when {
-                name == null || record?.broken == true -> colors.error
-                record?.okAt != null -> colors.tertiary
-                else -> colors.outline
-            }, CircleShape))
-        }
-    }
-    if (open) WorkSheet("Model and reasoning", { open = false }) {
-        val state by models.state.collectAsState()
-        val snapshot = state.snapshot
+    WorkSheet("Model and reasoning", onDismiss) {
+        val snapshot = current.snapshot
         if (snapshot != null) {
             name?.let {
                 Text(it, style = MaterialTheme.typography.titleMedium)
@@ -63,10 +39,10 @@ internal fun ChatModels(models: ModelsRepository, health: ModelHealth) {
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
             ModelPicker(snapshot, ModelTarget.Chat, Modifier.fillMaxWidth().fillMaxHeight(.8f),
-                state.error, !state.busy, { models.select(it) { open = false } }, {}, health = health, heading = false)
-        } else if (state.busy) WorkLoading()
+                current.error, !current.busy, { models.select(it, onDismiss) }, {}, health = health, heading = false)
+        } else if (current.busy) WorkLoading()
         else {
-            ModelError(state.error ?: "Couldn’t load models.")
+            ModelError(current.error ?: "Couldn’t load models.")
             TextButton(models::load) { Text("Retry") }
         }
     }

@@ -1,6 +1,5 @@
 package io.github.ichiro786.nodandroid.data
 
-import android.app.NotificationManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,58 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ichiro786.nodandroid.data.settings.Appearance
 import io.github.ichiro786.nodandroid.ui.theme.NodTheme
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
 
-/** Non-exported. A notification can open a review, never submit an answer. */
+/** Non-exported. Opens an approval review. Only a tap here, after a fresh check, can submit the decision. */
 class AlertActionActivity : ComponentActivity() {
     private val local by lazy { PhoneAlerts(applicationContext) }
+    private val target by lazy { AlertTarget.parse(intent.action)?.takeIf { it.action != AlertAction.Reply } }
 
-    private fun current() = local.enabled && local.allowed && PushConfig.available(this) &&
-        local.generation?.let { it == intent.getStringExtra("generation") } == true
+    private fun current() = local.enabled && local.allowed && target?.let { it.generation == local.generation } == true
 
-    private data class Review(val thread: String, val cleared: String?, val card: Message, val name: String)
-
-    private suspend fun NodApi.loadReview(action: AlertAction): Review {
-        check(current())
-        val bot = intent.getStringExtra("bot")
-        val state = get<Snapshot>("state")
-        val target = bot?.let { id ->
-            require(wireUuid.matches(id))
-            state.bots.single { it.id == id }
-        }
-        val page = if (bot == null) state.messages else get<Page>("bots/$bot/messages").messages
-        val card = checkNotNull(state.reviewCard(bot, page, intent.getStringExtra("message"),
-            intent.getStringExtra("key"), action))
-        check(current())
-        return Review(state.threadId, state.chatClearedAt, card, target?.name ?: "Nod")
-    }
-
-    private suspend fun NodApi.submit(review: Review, action: AlertAction, text: String) {
-        check(review == loadReview(action))
-        val card = review.card
-        val home = Home(botId = card.botId, thread = review.thread, cleared = review.cleared)
-        val payload = if (action == AlertAction.Reply) {
-            require(text.safeAlertReply())
-            home.payload(text.trim(), UUID.randomUUID().toString(), card.id) {
-                putJsonObject("questionAnswer") { put("custom", true) }
-            }
-        } else {
-            val approval = checkNotNull(card.approval)
-            val yes = action == AlertAction.Approve
-            home.payload(approval.label(yes), approval.clientId(card.id, yes), card.id) {
-                putJsonObject("approvalAnswer") {
-                    put("approvalId", approval.id)
-                    put("approved", yes)
-                }
-            }
-        }
-        check(current() && pair.safeInput(payload.toString()))
-        request("messages", payload)
+    private suspend fun NodApi.submit(target: AlertTarget, review: AlertReview) {
+        submitAlert(target, reviewed = review.card, current = { current() })
         if (current()) {
-            getSystemService(NotificationManager::class.java)?.cancel(intent.getStringExtra("key"), 1)
+            local.dismiss(target.key)
             (application as NodApplication).repository.refresh()
         }
     }
@@ -74,20 +35,21 @@ class AlertActionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val action = AlertAction.entries.find { it.name == intent.getStringExtra("choice") }
-        if (action == null || !current()) return finish()
+        val target = target
+        if (target == null || !current()) return finish()
         setContent {
             NodTheme(Appearance(), isSystemInDarkTheme()) {
-                var review by remember { mutableStateOf<Review?>(null) }
+                var review by remember { mutableStateOf<AlertReview?>(null) }
                 var client by remember { mutableStateOf<NodApi?>(null) }
                 var error by remember { mutableStateOf<String?>(null) }
                 var sending by remember { mutableStateOf(false) }
-                var text by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
                     try {
                         val api = NodApi(checkNotNull(PairingStore(applicationContext).load()).first)
-                        review = api.loadReview(action)
+                        val loaded = api.loadAlert(target)
+                        check(current())
+                        review = loaded
                         client = api
                     } catch (e: CancellationException) {
                         throw e
@@ -104,7 +66,7 @@ class AlertActionActivity : ComponentActivity() {
                         else if (preview == null) CircularProgressIndicator()
                         else {
                             val card = preview.card
-                            Text(listOfNotNull(preview.name, card.speakerName, card.approval?.app).joinToString(" · "),
+                            Text(listOfNotNull(preview.speaker, card.speakerName, card.approval?.app?.ifBlank { null }).joinToString(" · "),
                                 style = MaterialTheme.typography.titleMedium)
                             Surface(shape = MaterialTheme.shapes.extraLarge,
                                 color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -114,23 +76,17 @@ class AlertActionActivity : ComponentActivity() {
                                         Text(approval.title, style = MaterialTheme.typography.titleLarge)
                                         approval.cardQuestion?.let { Text(it) }
                                         approval.fields.orEmpty().forEach { Text("${it.label} · ${it.value}") }
-                                        Text(approval.body.orEmpty())
-                                    } else {
-                                        Text(card.text)
-                                        card.answerChoices?.options?.forEach { Text(it.caption) }
+                                        approval.body?.let { Text(it) }
+                                        // Tool questions can arrive with nothing but this text.
+                                        card.text.takeIf { it.isNotBlank() && it != approval.body && it != approval.cardQuestion }?.let { Text(it) }
                                     }
                                 }
-                            }
-                            if (action == AlertAction.Reply) {
-                                OutlinedTextField(text, { text = it }, enabled = !sending,
-                                    label = { Text("Your reply") }, modifier = Modifier.fillMaxWidth())
-                                Text("Keep passwords, payments and codes on your computer.")
                             }
                             Button(onClick = {
                                 sending = true
                                 scope.launch {
                                     try {
-                                        checkNotNull(client).submit(preview, action, text)
+                                        checkNotNull(client).submit(target, preview)
                                         finish()
                                     } catch (e: CancellationException) {
                                         throw e
@@ -138,9 +94,9 @@ class AlertActionActivity : ComponentActivity() {
                                         error = "Couldn’t confirm the result. Check the chat before trying again."
                                     }
                                 }
-                            }, enabled = !sending && (action != AlertAction.Reply || text.safeAlertReply()),
+                            }, enabled = !sending,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                                Text(if (sending) "Checking…" else if (action == AlertAction.Reply) "Send reply" else action.name)
+                                Text(if (sending) "Checking…" else card.approval?.label(target.action == AlertAction.Approve).orEmpty())
                             }
                         }
                         TextButton({ finish() }, Modifier.heightIn(min = 48.dp)) { Text("Close") }

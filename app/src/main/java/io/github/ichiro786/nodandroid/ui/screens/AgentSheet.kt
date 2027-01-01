@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,7 +55,6 @@ import kotlinx.coroutines.launch
 /** The host's own screen polls once a second (src/web/components/browser-screen.tsx), and only while it is looked at. */
 private const val WatchEveryMs = 1_000L
 private const val RetryEveryMs = 4_000L
-private val SheetAvatar = 56.dp
 
 private class MorphShape(private val rect: () -> Rect, private val corner: () -> Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -68,27 +68,28 @@ private class MorphShape(private val rect: () -> Rect, private val corner: () ->
 @Composable
 internal fun AgentSheet(
     state: AgentSheetState, home: Home, work: WorkRepository, avatar: NodState,
+    models: ModelsRepository, health: ModelHealth,
     takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
     openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
     if (!state.visible) return
     val colors = MaterialTheme.colorScheme
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val leave = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val leave = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 800f)
     val scope = rememberCoroutineScope()
     val progress = state.progress
     LaunchedEffect(state.closing) {
         if (state.closing) {
-            progress.animateTo(0f, leave)
+            progress.animateTo(0f, leave, initialVelocity = 0f)
             state.gone()
         } else progress.animateTo(1f, spatial)
     }
     PredictiveBackHandler(!state.closing) { events ->
         try {
-            events.collect { progress.snapTo(1f - .3f * it.progress) }
+            events.collect { progress.snapTo(sheetPreview(it.progress)) }
             state.close()
         } catch (e: CancellationException) {
-            scope.launch { progress.animateTo(1f, spatial) }
+            scope.launch { if (!state.closing && state.visible) progress.animateTo(1f, spatial) }
             throw e
         }
     }
@@ -108,25 +109,30 @@ internal fun AgentSheet(
         val from = state.origin.takeIf { it.width > 0 } ?: Rect(panel.topCenter, 1f)
         val shape = remember(panel, from) {
             MorphShape({ morphRect(from, panel, progress.value).translate(-panel.left, -panel.top) },
-                { from.width / 2 + (with(density) { 32.dp.toPx() } - from.width / 2) * progress.value })
+                { from.width / 2 + (with(density) { 32.dp.toPx() } - from.width / 2) * progress.value.coerceAtLeast(0f) })
         }
-        Box(Modifier.offset(with(density) { panel.left.toDp() }, top).size(width, height)
-            .graphicsLayer { progress.value; this.shape = shape; clip = true }
-            .background(colors.surfaceContainerLow)
-            .pointerInput(Unit) { detectTapGestures { } }) {
+        Surface(Modifier.offset(with(density) { panel.left.toDp() }, top).size(width, height)
+            .graphicsLayer {
+                alpha = (progress.value / .15f).coerceIn(0f, 1f)
+                this.shape = shape
+                clip = true
+            }
+            .pointerInput(Unit) { detectTapGestures { } },
+            color = colors.surfaceContainerLow, contentColor = colors.onSurface) {
             // Words wait until the panel is wide enough to hold them.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ((progress.value - .45f) / .4f).coerceIn(0f, 1f) }) {
-                SheetBody(state, home, work, takeOver, ask, stop, openTask, openTasks, openArtifacts)
+                SheetBody(state, home, work, models, health, takeOver, ask, stop, openTask, openTasks, openArtifacts)
             }
         }
         val avatarPx = with(density) { SheetAvatar.toPx() }
         val target = Offset(panel.center.x, panel.top + with(density) { 16.dp.toPx() } + avatarPx / 2)
         NodAvatar(avatar, Modifier.size(SheetAvatar).graphicsLayer {
-            val at = morphCenter(from.center, target, progress.value)
+            val inCall = state.flight.elapsed != null
+            alpha = if (inCall) ((progress.value - .45f) / .4f).coerceIn(0f, 1f) else 1f
+            val at = if (inCall) target else morphCenter(from.center, target, progress.value.coerceAtLeast(0f))
             translationX = at.x - avatarPx / 2
             translationY = at.y - avatarPx / 2
-            val start = from.width / avatarPx
-            scaleX = start + (1f - start) * progress.value
+            scaleX = markScale(progress.value)
             scaleY = scaleX
         }.clearAndSetSemantics { }, clock = state.clock, drives = false, meter = LocalVoicePose.current.recording)
     }
@@ -134,7 +140,8 @@ internal fun AgentSheet(
 
 @Composable
 private fun SheetBody(
-    state: AgentSheetState, home: Home, work: WorkRepository, takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
+    state: AgentSheetState, home: Home, work: WorkRepository, models: ModelsRepository, health: ModelHealth,
+    takeOver: (String) -> Unit, ask: () -> Unit, stop: () -> Unit,
     openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -142,7 +149,8 @@ private fun SheetBody(
     val running = home.tasks.count { it.status == "working" }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(SheetAvatar + 8.dp)) {
-            if (home.stoppable) TextButton(stop, Modifier.align(Alignment.CenterStart), enabled = "stop" !in home.submitting) {
+            if (home.stoppable) FilledTonalButton(stop, Modifier.align(Alignment.CenterStart), enabled = "stop" !in home.submitting,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer)) {
                 Text(if ("stop" in home.submitting) "Stopping…" else "Stop")
             }
             IconButton({ state.close() }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Default.Close, "Close") }
@@ -154,7 +162,7 @@ private fun SheetBody(
             running > 0 -> if (running == 1) "Working on a task" else "Working on $running tasks"
             else -> "Nothing running right now"
         }, Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = colors.onSurface, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         val pager = rememberPagerState(state.tab.ordinal) { AgentTab.entries.size }
         val scope = rememberCoroutineScope()
@@ -165,10 +173,14 @@ private fun SheetBody(
                 // Watching costs the computer a capture a second, so only the page in view asks for one.
                 AgentTab.Browser -> BrowserPane(home, work, watching = pager.settledPage == page, takeOver, ask)
                 AgentTab.Work -> WorkPane(home, openTask, openTasks, openArtifacts)
-                AgentTab.Activity -> if (acts.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Steps show here while Nod works on something you asked for in this chat.",
-                        Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AgentTab.Activity -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (home.botId == null) item { ActivityModel(models, health) }
+                    if (acts.isEmpty()) item {
+                        Text(if (home.online) "Steps show here while Nod works on something you asked for in this chat."
+                            else "Reconnect to see what Nod is doing in this chat.",
+                            Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                     items(acts, key = { it.id }) { ActRow(it, Modifier.animateItem()) }
                 }
             }
@@ -177,13 +189,48 @@ private fun SheetBody(
 }
 
 @Composable
+private fun ActivityModel(models: ModelsRepository, health: ModelHealth) {
+    val current by models.state.collectAsState()
+    val snapshot = current.snapshot
+    val choice = snapshot?.selection
+    val connection = snapshot?.connections?.find { it.id == choice?.connectionId }
+    val record = if (connection != null && choice != null) health.of(connection, choice.modelId) else null
+    val colors = MaterialTheme.colorScheme
+    val (dot, status) = when {
+        record?.broken == true -> colors.error to "Last request failed"
+        record?.okAt != null -> colors.tertiary to "Last request succeeded"
+        else -> colors.outline to "No recent result"
+    }
+    var open by remember(models) { mutableStateOf(false) }
+    Surface({ open = true }, Modifier.fillMaxWidth().semantics { stateDescription = status },
+        shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(8.dp).background(dot, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text("Model and reasoning", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(choice?.let { snapshot?.modelName(it) } ?: "Choose model", style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+    if (open) ModelSheet(models, health) { open = false }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Unit, openArtifacts: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tasks = remember(home.tasks, home.botId) {
         home.tasks.filter { it.visibleIn(home.botId) }.let { all -> all.filter { it.status == "needs_you" } + railTasks(all) }.take(20)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (tasks.isEmpty()) item { Text("No tasks from this chat yet.", Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        if (tasks.isEmpty()) item {
+            Text(if (home.online) "No tasks from this chat yet." else "Reconnect to check for tasks in this chat.",
+                Modifier.fillMaxWidth().padding(24.dp), color = colors.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         items(tasks, key = { it.id }) { task ->
             Surface({ openTask(task.id) }, Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
                 Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -197,7 +244,7 @@ private fun WorkPane(home: Home, openTask: (String) -> Unit, openTasks: () -> Un
             }
         }
         item {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(openTasks) { Text("All tasks") }
                 FilledTonalButton(openArtifacts) { Text("Files and artifacts") }
             }
@@ -348,7 +395,9 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
     }
     val handoffOffer = home.handoffOffer
     val handoff = home.handoffTurn
-    val canTakeControl = canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
+    // Do not treat a pending/failed metadata read as legacy authorization.
+    val canTakeControl = watching && !lost && look != null && privacy == BrowserPrivacy.Visible &&
+        canTakeBrowserControl(browser, handoffOffer, handoff, home.online)
     val control = browserControl(browser, handoff, driving = false)
     val page = (look as? BrowserLook.Page)?.takeIf { privacy == BrowserPrivacy.Visible && browser?.acceptsPage(it) == true }
     val cursor = if (hasV1 && page?.live == true && privacy == BrowserPrivacy.Visible) validCursor(page.cursor, privacy, frameVisible = true) ?: v1?.cursor else null
@@ -375,7 +424,8 @@ private fun BrowserPane(home: Home, work: WorkRepository, watching: Boolean, tak
                 is BrowserLook.Unavailable -> seen.reason ?: "The page can’t be shown right now."
                 else -> when {
                     privacy == BrowserPrivacy.Private -> "Hidden while something private is on the page."
-                    !home.online || lost -> "Can’t reach Nod’s browser. Trying again."
+                    !home.online -> "Reconnect to see Nod’s browser."
+                    lost -> "Can’t reach Nod’s browser. Trying again."
                     else -> "Opening the page…"
                 }
             }, Modifier.padding(24.dp), color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

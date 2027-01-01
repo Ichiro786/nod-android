@@ -25,7 +25,7 @@ internal class Shelf {
 
 @Stable
 internal class PickerLibrary(val media: PhoneMedia) {
-    private fun readAccess(video: Boolean) = try { media.access(video) } catch (_: SecurityException) { MediaAccess.None }
+    private fun readAccess(video: Boolean) = try { media.access(video) } catch (_: RuntimeException) { MediaAccess.None }
     private var photos by mutableStateOf(readAccess(false))
     private var videos by mutableStateOf(readAccess(true))
     fun access(video: Boolean) = if (video) videos else photos

@@ -137,7 +137,7 @@ internal fun SwitchModelSheet(repository: NodRepository, home: Home, switch: Mod
 @Composable
 internal fun ModelWarningRow(warning: ModelWarning, busy: Boolean, use: (ModelSelection) -> Unit, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = MaterialTheme.shapes.large, color = colors.errorContainer, contentColor = colors.onErrorContainer) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = Dock.Side), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = colors.errorContainer, contentColor = colors.onErrorContainer) {
         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {

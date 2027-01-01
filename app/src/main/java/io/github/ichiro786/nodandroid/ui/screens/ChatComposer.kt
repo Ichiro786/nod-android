@@ -2,24 +2,15 @@ package io.github.ichiro786.nodandroid.ui.screens
 
 import android.Manifest
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.graphics.drawscope.scale
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,21 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.animation.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -52,9 +33,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ichiro786.nodandroid.data.*
 import dev.chrisbanes.haze.HazeState
-import io.github.ichiro786.nodandroid.ui.components.frosted
+import io.github.ichiro786.nodandroid.ui.components.Dock
+import io.github.ichiro786.nodandroid.ui.components.LocalDock
 import io.github.ichiro786.nodandroid.ui.components.VoiceMeter
-import io.github.ichiro786.nodandroid.ui.components.VoiceWaveform
 import java.io.File
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -67,7 +48,7 @@ private const val codeRefusal = "A payment is waiting for its card security code
 internal fun ChatComposer(
     home: Home, repository: NodRepository, haze: HazeState, focus: FocusRequester, draft: TextFieldValue,
     change: (TextFieldValue) -> Unit, reply: String?,
-    openArtifacts: () -> Unit, confirmClear: () -> Unit, quote: String? = null, clear: () -> Unit,
+    openArtifacts: () -> Unit, confirmClear: () -> Unit, quote: String? = null, hasRows: Boolean = false, clear: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,8 +79,7 @@ internal fun ChatComposer(
     val queue = (home.canQueue || home.canHold) && progress == null
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
+    val call = LocalVoice.current
     val voice = io.github.ichiro786.nodandroid.ui.components.LocalVoicePose.current
     val motionEnabled = scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
     val mic = recorder
@@ -127,7 +107,7 @@ internal fun ChatComposer(
         }
     }
     fun record() {
-        if (recorder != null) return
+        if (recorder != null || call.active) return
         if (!available) {
             error = "Chat isn’t ready. Tap the microphone again when connected."
             return
@@ -189,17 +169,29 @@ internal fun ChatComposer(
             }
         }
     }
-    val showMic = draft.text.isBlank() && files.isEmpty() && recorder == null
-    // An empty composer stops the running turn; typing turns it back into Send, which queues.
-    val showStop = showMic && home.stoppable
-    val action = if (showStop) ComposerAction.Stop else if (showMic || recorder != null) ComposerAction.Record else ComposerAction.Send
-    val corner by animateDpAsState(when {
-        showStop -> 16.dp
-        showMic -> 28.dp
-        recorder != null -> 12.dp
-        else -> 20.dp
-    },
-        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Composer action shape")
+    var multiline by remember { mutableStateOf(false) }
+    var contentWidth by remember { mutableIntStateOf(0) }
+    var proseWidth by remember { mutableFloatStateOf(0f) }
+    // Always test against the narrower field. Re-inserting the mic based on lineCount alone oscillates.
+    val density = LocalDensity.current
+    val reserved = with(density) { 3 * 48.dp.roundToPx() + 4.dp.roundToPx() + 8.dp.roundToPx() }
+    val state = composerMorph(call.active, meter != null, draft.text.isNotBlank(), files.isNotEmpty(),
+        home.stoppable, multiline, proseWidth <= contentWidth - reserved, density.fontScale)
+    val models = repository.models
+    val snapshot = models?.state?.collectAsState()?.value?.snapshot
+    val modelName = snapshot?.selection?.let { snapshot.modelName(it) } ?: "Choose model"
+    val canChoose = models != null && modelsEnabled(home.botId, meter != null, call.active)
+    var sheet by remember(canChoose) { mutableStateOf(false) }
+    val dock = LocalDock.current
+    DisposableEffect(sheet, dock) {
+        dock.modelSheet = sheet
+        onDispose { dock.modelSheet = false }
+    }
+    if (sheet && models != null) ModelSheet(models, repository.health.collectAsState().value) { sheet = false }
+    fun chooseModel() {
+        focusManager.clearFocus()
+        sheet = true
+    }
     fun startRecording() {
         try {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
@@ -227,11 +219,12 @@ internal fun ChatComposer(
         if (waiting && files.isEmpty()) tray.sendWhenReady(false)
         else if (waiting && queue && files.all { it.done != null }) submit()
     }
-    fun openPicker() {
+    fun openPicker(choose: (() -> Unit)?) {
         val room = MaxFiles - files.size
         if (room <= 0) { error = "One message carries up to $MaxFiles files."; return }
         error = null
         picker?.open(io.github.ichiro786.nodandroid.ui.picker.PickerRequest(
+            modelName = modelName, chooseModel = choose,
             origin = plus.origin(), caption = draft.text, room = room, online = home.online, trust = repository.trust,
             accepts = repository::safeInput, artifacts = openArtifacts,
             clearChat = if (home.botId == null && home.messages.isNotEmpty()) confirmClear else null, refresh = repository::refresh,
@@ -243,7 +236,7 @@ internal fun ChatComposer(
             dismissed = { caption -> if (caption != draft.text) change(TextFieldValue(caption, androidx.compose.ui.text.TextRange(caption.length))) },
         ))
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dock.Side)) {
         if (home.botId == null && queue && recorder == null) {
             MentionPicker(home.bots, draft) { pin, next ->
                 if (repository.safeInput(next.text)) {
@@ -257,8 +250,9 @@ internal fun ChatComposer(
                 FilterChip(!defer, { defer = false }, { Text("Send now") })
                 FilterChip(defer, { defer = true }, { Text("Queue after reply") })
             }
-            Text(if (defer) "Wait on this phone until the turn ends." else "Send a follow-up to steer Nod. The host decides when it’s read.",
-                style = MaterialTheme.typography.bodySmall)
+        }
+        ComposerLine(files.takeIf { it.isNotEmpty() }, "Composer files") { list ->
+            UploadRow(list, waiting, tray::retry, tray::remove) { tray.sendWhenReady(false) }
         }
         ComposerLine(error, "Composer error") { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,64 +262,71 @@ internal fun ChatComposer(
         }
         // A greyed-out button says why.
         val blocked = when {
+            state.action == BarAction.Live && progress == null -> when {
+                home.connection == Connection.Unauthorized -> "Pair this phone again to call."
+                !home.online -> "Connect to your computer to start a call."
+                home.verification.isNotEmpty() -> "Finish payment verification on your computer before calling."
+                !call.canStart -> "Voice calls aren’t available in this chat right now."
+                else -> null
+            }
             home.canHold && progress == null && recorder == null && draft.text.isNotBlank() -> "Sends once your computer is back."
             queue || progress != null || recorder != null || draft.text.isBlank() && files.isEmpty() -> null
             home.connection == Connection.Unauthorized -> "Pair this phone again to send."
             !home.online -> "Open this chat once while connected to write here. Your words are kept."
             else -> "Nod is still taking your last message."
         }
-        ComposerLine(blocked, "Why Send is off") { Text(it, Modifier.padding(start = 12.dp, bottom = 4.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        ComposerLine(blocked, "Why Send is off") { Text(it, Modifier.padding(start = 12.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         ComposerLine(progress, "Composer progress") { Text(it, style = MaterialTheme.typography.labelLarge) }
-        ComposerLine(files.takeIf { it.isNotEmpty() }, "Composer files") { list ->
-            UploadRow(list, waiting, tray::retry, tray::remove) { tray.sendWhenReady(false) }
+        val sendEnabled = queue && !waiting && (draft.text.isNotBlank() || files.isNotEmpty())
+        val enabled = when (state.action) {
+            BarAction.Live -> progress == null && blocked == null
+            BarAction.Stop -> "stop" !in home.submitting
+            BarAction.Confirm -> available || !home.online && home.awake
+            BarAction.Send -> sendEnabled
+            BarAction.EndCall -> true
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (meter != null) {
-                RecordingPill(meter, haze, Modifier.weight(1f)) {
-                    discard()
-                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                }
-            } else {
-                Row(Modifier.weight(1f).heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp)).padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton({ focusManager.clearFocus(); openPicker() }, Modifier.onPlaced(plus::place), enabled = progress == null, shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                        Icon(Icons.Default.Add, "Attachments and chat options")
+        val idle = !hasRows && !sheet && !home.replying && !home.needsYou && draft.text.isEmpty() &&
+            files.isEmpty() && error == null && progress == null && blocked == null && picker?.request == null
+        ModelGesture(modelName, canChoose, idle, motionEnabled, multiline, state.mic, ::chooseModel) { choose ->
+            ComposerBar(state, haze, meter, multiline, call.muted, enabled,
+                plusEnabled = progress == null, micEnabled = call.active || available && files.isEmpty(),
+                sendEnabled = sendEnabled, plus = Modifier.onPlaced(plus::place), resize = { contentWidth = it },
+                attachOrCancel = {
+                    if (recorder != null) {
+                        discard()
+                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                    } else {
+                        focusManager.clearFocus()
+                        openPicker(choose)
                     }
-                    BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
-                        Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).padding(horizontal = 8.dp, vertical = 12.dp),
-                        enabled = progress == null, maxLines = 6, cursorBrush = SolidColor(colors.primary),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                        decorationBox = { field ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (draft.text.isEmpty()) Text("Message ${home.bot?.name ?: "Nod"}…", maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyLarge)
-                                field()
-                            }
-                        })
-                    // The model choice steps aside once you start writing, so the draft gets the width.
-                    val motion = MaterialTheme.motionScheme
-                    AnimatedVisibility(home.botId == null && draft.text.isEmpty(),
-                        enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                        exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
-                        repository.models?.let { ChatModels(it, repository.health.collectAsState().value) }
+                }, models = choose,
+                recordOrMute = { if (call.active) call.toggleMute() else startRecording() },
+                send = ::submit, setup = { call.setup() }, act = {
+                    when (state.action) {
+                        BarAction.Live -> { focusManager.clearFocus(); call.start() }
+                        BarAction.EndCall -> call.end()
+                        BarAction.Send -> submit()
+                        BarAction.Stop -> repository.stop()
+                        BarAction.Confirm -> sendVoice()
                     }
-                    if (!showMic && files.isEmpty()) IconButton(::startRecording, enabled = available && files.isEmpty()) {
-                        ComposerIcon(ComposerAction.Record)
-                    }
-                }
-            }
-            FilledIconButton({
-                if (showStop) repository.stop()
-                else if (showMic) startRecording()
-                else if (recorder != null) sendVoice()
-                else submit()
-            }, Modifier.size(60.dp), interactionSource = press, shape = RoundedCornerShape(corner),
-                enabled = if (showStop) "stop" !in home.submitting else if (showMic || recorder != null) available || !home.online && home.awake else queue && ((draft.text.isNotBlank() || files.isNotEmpty()) && !waiting)) {
-                AnimatedContent(action, label = "Record, send or stop") {
-                    ComposerIcon(it, meter, pressed)
-                }
+                }) {
+                BasicTextField(draft, { if (repository.safeInput(it.text)) change(it) },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRequester(focus)
+                        .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    enabled = progress == null && recorder == null, maxLines = 5, cursorBrush = SolidColor(colors.primary),
+                    onTextLayout = {
+                        multiline = it.lineCount > 1
+                        proseWidth = it.multiParagraph.maxIntrinsicWidth
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                    decorationBox = { field ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (draft.text.isEmpty()) Text("Message ${home.bot?.name ?: "Nod"}", maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge)
+                            field()
+                        }
+                    })
             }
         }
     }
@@ -342,93 +343,6 @@ internal fun <T : Any> ComposerLine(value: T?, label: String, content: @Composab
         contentKey = { it != null },
         label = label,
     ) { shown ->
-        if (shown != null) content(shown)
-    }
-}
-
-internal enum class ComposerAction(val label: String) { Record("Record voice message"), Send("Send message"), Stop("Stop reply") }
-
-@Composable
-internal fun RecordingPill(meter: VoiceMeter, haze: HazeState, modifier: Modifier, cancel: () -> Unit) {
-    Row(modifier.heightIn(min = 60.dp).frosted(haze, RoundedCornerShape(30.dp))
-        .padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        RecordingLabel(meter, Modifier.weight(1f))
-        TextButton(cancel) { Text("Cancel") }
-    }
-}
-
-@Composable
-private fun RecordingLabel(meter: VoiceMeter, modifier: Modifier) {
-    var seconds by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        val start = android.os.SystemClock.elapsedRealtime()
-        while (true) {
-            delay(1000)
-            seconds = (android.os.SystemClock.elapsedRealtime() - start) / 1000L
-        }
-    }
-    Column(modifier.padding(vertical = 8.dp)) {
-        Text("Listening · %d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.titleSmall)
-        if (meter.motion) VoiceWaveform(meter, Modifier.fillMaxWidth().height(22.dp))
-        else Text(VoiceHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-private const val VoiceHint = "Send to transcribe and post"
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ComposerIcon(action: ComposerAction, meter: VoiceMeter? = null, pressed: Boolean = false) {
-    val color = LocalContentColor.current
-    val mic = action == ComposerAction.Record
-    val listening = mic && meter != null
-    val motion = MaterialTheme.motionScheme
-    val morph by animateFloatAsState(if (listening) 1f else if (mic && pressed) .14f else 0f,
-        motion.defaultSpatialSpec(), label = "Microphone to levels")
-    val sizeFactor by animateFloatAsState(if (pressed) .85f else 1f, motion.fastSpatialSpec(), label = "Voice press")
-    Canvas(Modifier.size(32.dp, 24.dp).semantics {
-        contentDescription = if (listening) "Send voice message" else action.label
-        if (listening) stateDescription = VoiceHint
-    }) {
-        val u = size.height / 24f
-        val inset = (size.width - size.height) / 2
-        fun line(x: Float, y: Float, a: Float, b: Float) =
-            drawLine(color, Offset(inset + x*u, y*u), Offset(inset + a*u, b*u), 2*u, StrokeCap.Round)
-        if (action == ComposerAction.Stop) {
-            drawRoundRect(color, Offset(inset + 6*u, 6*u), Size(12*u, 12*u), CornerRadius(3*u))
-        } else if (action == ComposerAction.Send) {
-            line(12f, 4f, 12f, 20f)
-            line(5f, 11f, 12f, 4f)
-            line(19f, 11f, 12f, 4f)
-        } else {
-            val p = if (meter?.motion == false) 1f else morph.coerceIn(0f, 1f)
-            val rest = 1 - p
-            scale(sizeFactor) {
-                // The capsule contracts to the middle bar. The two sides of its cradle unfold into levels.
-                val cx = 16f - 7f * p
-                val cy = 8f + 4f * p
-                val height = 6f + p
-                val half = 3f - 1.75f * p
-                if (rest > 0f) {
-                    drawRoundRect(color, Offset((cx - half)*u, (cy - height)*u), Size(2*half*u, 2*height*u),
-                        CornerRadius(half*u), style = Stroke(1.8f*u), alpha = rest)
-                    drawArc(color, 90f * p, 180f * rest, false, Offset((cx - 7)*u, 4*u), Size(14*u, 14*u),
-                        style = Stroke(1.8f*u, cap = StrokeCap.Round), alpha = rest)
-                    drawLine(color, Offset(cx*u, 18*u), Offset(cx*u, (18 + 3*rest)*u), 2*u, StrokeCap.Round, alpha = rest)
-                }
-                if (p > 0f) {
-                    for (i in -2..2) {
-                        val x = (cx + i * 3.6f * p) * u
-                        val response = meter?.level(kotlin.math.abs(i)) ?: 0f
-                        val h = (height * (1 - .31f * kotlin.math.abs(i)) + 4f * response) * u
-                        drawLine(color, Offset(x, cy*u - h), Offset(x, cy*u + h), 2*u, StrokeCap.Round, alpha = p)
-                    }
-                    // The post action remains explicit in the listening state.
-                    val x = (25f - 5 * rest) * u
-                    drawLine(color, Offset(x, 18*u), Offset(x, 6*u), 2*u, StrokeCap.Round, alpha = p)
-                    for (side in 0..1) drawLine(color, Offset(x, 6*u), Offset(x + (side * 2 - 1)*4*u, 10*u), 2*u, StrokeCap.Round, alpha = p)
-                }
-            }
-        }
+        if (shown != null) Box(Modifier.padding(bottom = 6.dp)) { content(shown) }
     }
 }

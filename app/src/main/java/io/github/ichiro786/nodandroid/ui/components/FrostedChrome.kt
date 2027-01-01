@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.heading
@@ -34,20 +35,20 @@ import io.github.ichiro786.nodandroid.ui.theme.LocalNodDarkTheme
  * the navigation pill; anything smaller, or over a plain background, goes without.
  */
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false, sheet: Boolean = false, blur: Boolean = true): Modifier {
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean = false, sheet: Boolean = false, blur: Boolean = true, dock: Boolean = false): Modifier {
     val colors = MaterialTheme.colorScheme
     val dark = LocalNodDarkTheme.current
     val oled = dark && colors.surface == Color.Black
     val surface = if (oled) colors.surfaceContainerHigh else if (dark) colors.surfaceContainer else colors.surfaceContainerLow
-    val tint = (if (dark) .62f else .56f) + if (sheet) .22f else 0f
-    val fallback = .92f
+    val tint = if (dock) (if (oled) .72f else .66f) else (if (dark) .52f else .48f) + if (sheet) .22f else 0f
+    val fallback = if (dock) 1f else .92f
     val hairline = if (dark) colors.onSurface.copy(alpha = .10f) else colors.surfaceContainerLowest.copy(alpha = .80f)
     val backdrop = if (Build.VERSION.SDK_INT >= 31 && blur) {
         Modifier.hazeEffect(hazeState) {
             backgroundColor = surface
             tints = listOf(HazeTint(surface.copy(alpha = tint)))
             fallbackTint = HazeTint(surface.copy(alpha = fallback))
-            blurRadius = 22.dp
+            blurRadius = 15.dp
             noiseFactor = 0f
         }
     } else {
@@ -55,6 +56,14 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape, scrim: Boolean
     }
 
     if (scrim) return then(backdrop)
+    if (dock) {
+        val elevation = if (oled) 0.dp else if (dark) 8.dp else 6.dp
+        val rim = Brush.verticalGradient(listOf(
+            if (dark) colors.onSurface.copy(alpha = if (oled) .20f else .16f) else Color.White.copy(alpha = .8f),
+            if (dark) colors.onSurface.copy(alpha = if (oled) .08f else .06f) else colors.outlineVariant.copy(alpha = .4f),
+        ))
+        return shadow(elevation, shape, clip = false).clip(shape).then(backdrop).border(1.dp, rim, shape)
+    }
     return shadow(2.dp, shape, clip = false)
         .clip(shape)
         .then(backdrop)

@@ -109,7 +109,9 @@ internal fun MemoryScreen(
                 (area == null || it.area == area) && it.text.contains(query.trim(), ignoreCase = true)
             } else emptyList()
             if (notes.isEmpty() && archive.isEmpty()) item {
-                EmptyPanel(if (query.isBlank() && stage == null && area == null) "No notes yet" else "No matching notes")
+                if (query.isBlank() && stage == null && area == null) {
+                    EmptyPanel("No notes yet", "Add a note or import one to give Nod context for future chats.")
+                } else EmptyPanel("No matching notes") { query = ""; stage = null; area = null; filters = false }
             }
             memoryAreas.forEach { (key, title) ->
                 val active = notes.filter { it.area == key }

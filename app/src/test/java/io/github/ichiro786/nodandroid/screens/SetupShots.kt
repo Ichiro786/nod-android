@@ -41,7 +41,9 @@ class SetupShots : ScreenRig() {
         rule.onNode(hasSetTextAction() and hasText("HTTPS server address")).performTextReplacement("https://new.example.com")
         rule.onNode(hasSetTextAction() and hasText("Server token")).performTextInput("n".repeat(48))
         rule.onNodeWithText("Connect").performScrollTo().performClick()
-        pump { repository.home.value.origin == "https://new.example.com" && repository.home.value.online }
+        pump({ repository.home.value.run { "Not moved: $connection $origin pairing=$pairing $pairErrors" } }) {
+            repository.home.value.origin == "https://new.example.com" && repository.home.value.online
+        }
         settle(); rule.onNodeWithText("Find your computer again").assertDoesNotExist(); await("On it.")
     }
 }

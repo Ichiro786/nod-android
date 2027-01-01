@@ -36,10 +36,15 @@ internal data class Home(
     val hidden: Set<String> = emptySet(),
     val jump: String? = null,
     val messages: List<Message> = emptyList(),
+    val liveLines: List<LiveLine> = emptyList(),
+    val retryRoots: Map<String, String> = emptyMap(),
     val outgoing: List<Message> = emptyList(),
     val streams: Streams = Streams(),
     // Running or queued turns this chat's owner started. Schedules, channel events, tasks and runs never count.
     val turns: Set<String> = emptySet(),
+    // Activity can disappear before a terminal snapshot (including across reconnects).
+    val awaitingTurns: Set<String> = emptySet(),
+    val syncExpired: Boolean = false,
     val inactiveTurns: Set<String> = emptySet(),
     val handoffs: Map<String, String> = emptyMap(),
     val paymentRequests: List<Verification> = emptyList(),
@@ -119,6 +124,7 @@ internal data class Home(
 
     fun canAnswer(message: Message) = online && message.botId == botId && verification.isEmpty() && message.pending &&
         message.role == "assistant" && !message.unsupported && !message.computerOnly &&
+        (message.approval != null || message.openQuestion) && message.interaction?.open != false &&
         message.id !in hidden && message.id !in submitting && message.id !in answered
 
     // src/web/pages/chat.tsx offers Continue only on the latest host-authorized failure.
@@ -129,7 +135,7 @@ internal data class Home(
     fun justSucceeded(latest: List<Turn>, saved: List<Message> = emptyList()): Boolean {
         val sent = outgoing.map { it.id }.toSet() + accepted
         return latest.any { turn ->
-            turn.status == "succeeded" && (turn.id in turns ||
+            turn.status == "succeeded" && (turn.id in turns || turn.id in awaitingTurns ||
                 (sent.isNotEmpty() && saved.any { it.id in sent && it.turnId == turn.id }))
         }
     }
@@ -139,6 +145,7 @@ internal data class Home(
         val (foreground, other) = scoped.partition { it.foreground }
         val hidden = other.map { it.turnId }.toSet()
         return copy(current = foreground.filterNot { it.turnId in inactiveTurns || it.turnId in background || it.turnId in hidden }, background = background + hidden, turns = turns - hidden,
+            awaitingTurns = awaitingTurns + scoped.filter { it.delegated || (it.foreground && it.turnId !in inactiveTurns) }.map { it.turnId },
             delegated = other.filter { it.delegated },
             activity = (scoped + activity).distinctBy { Triple(it.turnId, it.step, it.since) }
             .sortedByDescending { it.since }.take(200))
@@ -154,8 +161,14 @@ internal class NodRepository(private val store: PairingStore, private val connec
         get() = mutable.value
         set(value) {
             val next = value.copy(chatRun = value.nextRun(now(), System.currentTimeMillis()))
+            val wasLive = mutable.value.syncReply
             mutable.value = next
-            if (foreground && (next.replying || next.phase == RunPhase.TimedOut)) watch()
+            if (foreground && !wasLive && next.syncReply) ReplyService.start(store.context)
+            if (!foreground && wasLive && !next.syncReply) {
+                // Snapshot reconciliation can release a queued follow-up in this same main-loop pass.
+                scope.launch { if (!linkNeeded) pauseLink() }
+            }
+            if (linkNeeded && next.syncReply) watch()
         }
     private var watchJob: Job? = null
     private var heardAt = 0L
@@ -175,7 +188,17 @@ internal class NodRepository(private val store: PairingStore, private val connec
         private set
     var library: LibraryRepository? = null
         private set
+    private var backgroundLimit: Job? = null
     private var foreground = false
+    private var voiceLease = false
+    private val linkNeeded get() = foreground || data.syncReply || voiceLease
+
+    // The microphone FGS owns this lease, not the notification-only reply service.
+    fun keepCallLink(enabled: Boolean) {
+        if (voiceLease == enabled) return
+        voiceLease = enabled
+        if (!linkNeeded) pauseLink()
+    }
     val isVisible get() = foreground
     private var stream: Job? = null
     private var refreshJob: Job? = null
@@ -217,7 +240,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             var gap = 6_000L
             while (true) {
                 delay(1_000)
-                if (!foreground || !(data.replying || data.phase == RunPhase.TimedOut)) break
+                if (!linkNeeded || !data.syncReply) break
                 if (now() - heardAt >= gap && data.connection == Connection.Connected) {
                     heardAt = now()
                     gap = (gap * 3 / 2).coerceAtMost(30_000)
@@ -235,7 +258,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 val chat = saved?.let { runCatching { store.chat() }.getOrNull() }
                 val places = saved?.let { runCatching { store.drawer() }.getOrNull() }
                 val unsent = saved?.let { runCatching { store.unsent() }.getOrNull() }.orEmpty()
-                switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat, unsent)
+                val roots = saved?.let { runCatching { store.retryRoots() }.getOrNull() }.orEmpty()
+                val live = saved?.let { runCatching { store.liveLines() }.getOrNull() }.orEmpty()
+                switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat, unsent, roots)
+                data = data.copy(liveLines = live)
                 if (places != null) drawerState.value = places
                 saved?.let { runCatching { store.health() }.getOrNull() }?.let { healthState.value = it }
             } catch (_: Exception) {
@@ -328,7 +354,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
             refreshJob?.cancelAndJoin()
             val unsent = if (next == null) emptyList() else (chats.values + data).flatMap { it.unsent() }
             drawerLock.withLock { store.save(next?.pair, newPairing) }
-            switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup, unsent = unsent)
+            if (next != null && !newPairing && data.retryRoots.isNotEmpty()) store.saveRetryRoots(data.retryRoots)
+            switch(next, if (newPairing) PhoneSetup.Model else data.phoneSetup, unsent = unsent, roots = if (newPairing || next == null) emptyMap() else data.retryRoots)
         } catch (_: Exception) {
             data = data.copy(pairing = false, refreshing = false, pairErrors = PairErrors(connection = "Couldn’t update secure storage. Please try again."))
             refreshManually()
@@ -345,7 +372,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         if (owner === companion) data = data.copy(phoneSetup = PhoneSetup.Done)
     }
 
-    private fun switch(next: NodApi?, setup: PhoneSetup, chat: ChatCache? = null, unsent: List<Unsent> = emptyList()) {
+    private fun switch(next: NodApi?, setup: PhoneSetup, chat: ChatCache? = null, unsent: List<Unsent> = emptyList(), roots: Map<String, String> = emptyMap()) {
         savedChat = null
         savedUnsent = emptyList()
         // Same Nod at a new address: the main chat is only known once it answers, so its messages wait for that.
@@ -371,7 +398,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         trust = next?.let(::TrustRepository)
         companion = next?.let(::CompanionRepository)
         again = false
-        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup)
+        data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup, retryRoots = roots)
             .let { fresh -> if (chat == null) fresh else fresh.restore(chat) }
             .let { fresh -> if (fresh.thread.isBlank()) fresh else fresh.restore(unsent) }
         // A bot's chat isn't open yet: its messages wait there and go out when it is.
@@ -384,23 +411,33 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun visible(value: Boolean) {
         if (foreground == value) return
+        backgroundLimit?.cancel()
         foreground = value
         if (value) {
-            watchNetwork()
+            if (data.syncExpired) data = data.copy(syncExpired = false)
+            if (data.syncReply) ReplyService.start(store.context)
+            if (networkWatch?.isActive != true) watchNetwork()
             // A delegated reply is no longer in turns. Switching to Checking here would
             // hide the reply until the resume snapshot arrives, even on a healthy host.
             reconnect(quiet = data.online && (data.replying || data.tasks.any { it.status == "working" } || liveness.fresh(now())))
-        } else {
-            networkWatch?.cancel()
-            recovery?.cancel()
-            stream?.cancel()
-            streamOpen = false
-            graceJob?.cancel()
-            liveness.paused()
+        } else if (!linkNeeded) pauseLink()
+        else backgroundLimit = scope.launch {
+            delay(30 * 60_000L)
+            if (!foreground && data.syncReply) data = data.copy(syncExpired = true)
         }
     }
 
-    // Register only while visible. A default-route change bypasses the outstanding backoff
+    private fun pauseLink() {
+        backgroundLimit?.cancel()
+        networkWatch?.cancel()
+        recovery?.cancel()
+        stream?.cancel()
+        streamOpen = false
+        graceJob?.cancel()
+        liveness.paused()
+    }
+
+    // Register while visible or receiving a reply. A default-route change bypasses the outstanding backoff
     // and any read still waiting for the previous Wi-Fi/mobile connection to time out.
     private fun watchNetwork() {
         networkWatch = scope.launch {
@@ -416,7 +453,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             }.distinctUntilChanged().drop(1).catch {
                 // Restricted devices can still recover via SSE timeouts and snapshot retries.
             }.collect { network ->
-                if (!foreground || api == null || data.connection == Connection.Unauthorized) return@collect
+                if (!linkNeeded || api == null || data.connection == Connection.Unauthorized) return@collect
                 if (network == null) lost(HttpFailure(0)) else reconnect(quiet = true)
             }
         }
@@ -436,7 +473,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             data = data.copy(connection = Connection.Checking)
         }
         refresh()
-        if (!foreground) return
+        if (!linkNeeded) return
         stream = session.launch {
             val frame = mutableListOf<Event>()
             val backoff = LinkBackoff()
@@ -507,11 +544,11 @@ internal class NodRepository(private val store: PairingStore, private val connec
     }
 
     private fun recover() {
-        if (!foreground || recovery?.isActive == true || data.connection == Connection.Unauthorized) return
+        if (!linkNeeded || recovery?.isActive == true || data.connection == Connection.Unauthorized) return
         recovery = session.launch {
             val backoff = LinkBackoff()
             delay(backoff.next())
-            while (isActive && foreground && data.connection != Connection.Unauthorized) {
+            while (isActive && linkNeeded && data.connection != Connection.Unauthorized) {
                 if (snapshotJob?.isActive != true) follow()
                 snapshotJob?.join()
                 val healthy = data.online && graceJob?.isActive != true
@@ -527,7 +564,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             stream?.cancel()
             snapshotJob?.cancel()
         } else recover()
-        val hold = liveness.hold(now(), data.online, foreground && error.isNetworkFailure())
+        val hold = liveness.hold(now(), data.online, linkNeeded && error.isNetworkFailure())
         if (hold == 0L) {
             graceJob?.cancel()
             offline(error)
@@ -561,7 +598,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             val victim = chats.entries.firstOrNull { it.value.outgoing.isEmpty() } ?: break
             chats.remove(victim.key)
         }
-        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, phoneSetup = data.phoneSetup,
+        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, liveLines = data.liveLines, retryRoots = data.retryRoots, phoneSetup = data.phoneSetup,
             submitting = cached?.let { it.submitting.intersect(it.outgoing.map(Message::id).toSet()) }.orEmpty(),
             thread = cached?.thread.orEmpty(), cleared = cached?.cleared, messages = cached?.messages.orEmpty(),
             outgoing = cached?.outgoing.orEmpty(), failedSends = cached?.failedSends.orEmpty(), held = cached?.held.orEmpty(),
@@ -695,8 +732,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val bot = data.bot
         val botId = data.botId
         fun finish() {
-            if (resend != null && data.botId == botId) sendAgain(resend)
-            done(null)
+            val failed = resend != null && (data.botId != botId || !sendAgain(resend))
+            done(if (failed) "Model changed, but the message couldn’t be resent. Review it and try again." else null)
         }
         if (bot == null) models?.select(choice, ::finish)
         else session.launch {
@@ -705,9 +742,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
     }
 
-    /** Sends [message]'s words and files as a new message. */
+    /** Saved IDs are deduplicated by the host. Only an unconfirmed POST may reuse its ID. */
     fun sendAgain(message: Message): Boolean =
-        send(message.displayText ?: message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+        data.retryTarget(message) != null && send(message.displayText ?: message.text, message.replyToMessageId, replaces = message.id, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
 
     private suspend fun loadList(name: String, block: suspend () -> Unit) {
         try {
@@ -758,6 +795,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             bots = s.bots, connection = Connection.Connected, error = null, thread = s.threadId, cleared = s.chatClearedAt,
             hidden = (if (same) old.hidden else emptySet()) + s.hiddenMessageIds, messages = messages, outgoing = old.outgoing.filter { it.id !in ids && (same || it.id in old.held) }, held = old.held - ids,
             failedSends = old.failedSends - ids, turns = running, background = background, failedTurn = failedTurn, streams = streams.retire(retired),
+            awaitingTurns = running + turns.filter { it.id in old.awaitingTurns && same && it.status in setOf("running", "queued") && it.id !in waiting }.map { it.id },
             inactiveTurns = completed,
             handoffs = turns.filter { it.status == "waiting" }.mapNotNull { turn ->
                 turn.handoffMessageId?.let { it to turn.id }
@@ -774,6 +812,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val (settled, due) = data.release(old)
         data = settled
         for (message in due) deliver(message)
+        val retained = data.liveLines.filter { it.thread == data.thread && (it.message.botId != botId || it.cleared == data.cleared) }
+        if (retained.size != data.liveLines.size) updateLive(retained)
         if (botId == null && carried.isNotEmpty()) {
             val mine = carried.filter { it.thread == s.threadId && it.cleared == s.chatClearedAt }
             carried = emptyList()
@@ -783,6 +823,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             pendingSends.forEach(::deliver)
         }
         keepUnsent()
+        if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context, s, old, data)
         if (ended) {
             doneJob?.cancel()
             doneJob = session.launch {
@@ -851,8 +892,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun consumedJump() { data = data.copy(jump = null) }
 
-    fun dismiss(id: String) {
-        val m = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
+    fun dismiss(m: Message) {
+        if (!data.currentCard(m) || !m.openQuestion) return
+        val id = m.id
         val target = m.interaction?.let {
             if (wireUuid.matches(it.id)) "interactions/${it.id}" else return
         } ?: if (wireUuid.matches(id)) "messages/$id" else return
@@ -955,24 +997,43 @@ internal class NodRepository(private val store: PairingStore, private val connec
         refresh()
     }
 
+    private val liveLock = Mutex()
+    private fun updateLive(lines: List<LiveLine>) {
+        data = data.copy(liveLines = lines)
+        session.launch {
+            liveLock.withLock {
+                runCatching { store.saveLive(data.liveLines) }.onFailure {
+                    ensureActive()
+                    data = data.copy(error = "Could not save this phone’s call history.")
+                }
+            }
+        }
+    }
+
+    fun mirrorLive(lines: List<Pair<String, String>>) {
+        if (data.thread.isBlank() || data.verification.isNotEmpty() || data.pairing) return
+        val safe = lines.filter { (role, text) -> role in setOf("user", "assistant") && safeInput(text) }
+        if (safe.isNotEmpty()) updateLive(data.withLiveLines(safe))
+    }
+
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
 
     fun send(text: String, reply: String? = null, retryId: String? = null, files: List<Attachment> = emptyList(),
-        mentions: List<BotMention> = emptyList(), confirmedClear: Boolean = false, quote: String? = null, afterTurn: Boolean = false): Boolean {
+        mentions: List<BotMention> = emptyList(), confirmedClear: Boolean = false, quote: String? = null, afterTurn: Boolean = false, replaces: String? = null): Boolean {
         if (text.length > MessageTextLimit || text.clearsChat() != confirmedClear) return false
         if (confirmedClear && (data.botId != null || !data.canSend || files.isNotEmpty() || reply != null)) return false
         val deferred = afterTurn && data.replying && !confirmedClear
         val hold = (data.canHold || deferred) && !confirmedClear
         val reference = if (quote == null) null else runCatching { data.reference(reply, quote) }.getOrNull() ?: return false
         if (!data.canQueue && !hold || (text.isBlank() && files.isEmpty()) || !safeInput(text) || data.refusesCode(text)) return false
-        val id = retryId ?: UUID.randomUUID().toString()
+        val id = data.deliveryId(retryId) ?: return false
         val pins = if (data.botId == null) validMentions(text, mentions, data.bots) else emptyList()
         if (pins.size != mentions.size) return false
         if (id in data.submitting) return false
         val pending = Message(id, "user", text, replyToMessageId = reply, botId = data.botId, attachments = files,
             mentions = pins, replyTo = reference, afterTurn = deferred,
             seenMessageId = if (confirmedClear) null else data.seen(), createdAt = java.time.Instant.now().toString())
-        data = data.copy(outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id,
+        data = data.copy(retryRoots = data.rootsAfterSend(id, replaces), outgoing = (data.outgoing + pending).distinctBy { it.id }, failedSends = data.failedSends - id,
             held = if (hold) data.held + id else data.held, failures = data.failures - id, stopped = false)
         if (!hold) deliver(pending)
         keepUnsent()
@@ -1014,51 +1075,27 @@ internal class NodRepository(private val store: PairingStore, private val connec
 
     fun tryAgain(message: Message): Boolean =
         retryMessage(data.failedTurn, data.messages)?.id == message.id &&
-            send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+            sendAgain(message)
 
-    fun approve(id: String, approved: Boolean) {
-        val message = actionable(id)?.takeIf { it.answerChoices == null } ?: return
-        val approval = message.approval?.takeIf { it.state == "pending" && it.allowed } ?: return
-        val label = approval.label(approved, message.work?.kind == "task" && data.tasks.any { it.id == message.work.id && it.botId == data.botId })
-        val body = data.payload(label, approval.clientId(id, approved), id) {
-            putJsonObject("approvalAnswer") {
-                put("approvalId", approval.id)
-                put("approved", approved)
-            }
-        }
-        post(id, "messages", body, label)
+    fun approve(message: Message, approved: Boolean) {
+        val request = data.approvalRequest(message, approved) ?: return
+        post(message.id, request.path, request.body, request.receipt)
     }
 
-    fun reword(id: String, text: String): Boolean {
-        actionable(id)?.takeIf { it.answerChoices == null }?.approval?.takeIf { it.state == "pending" && it.allowed } ?: return false
+    fun reword(message: Message, text: String): Boolean {
+        if (!data.currentCard(message) || text.length > 4_000 || !safeApprovalText(text)) return false
+        val approval = message.approval ?: return false
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || trimmed.length > 4_000) return false
-        return send("Don’t send that draft. Use exactly this text instead, and ask me again before sending:\n\n$trimmed", reply = id)
+        if (trimmed == approval.body?.trim()) return false
+        val prompt = if (approval.generic) "Don’t run this action. Revise it as follows and ask me again before proceeding:"
+            else "Don’t send that draft. Use exactly this text instead, and ask me again before sending:"
+        return send("$prompt\n\n$trimmed", reply = message.id)
     }
 
-    fun choose(id: String, ids: List<String>, written: String) {
-        val message = actionable(id)?.takeIf { it.openQuestion && it.approval == null } ?: return
+    fun choose(message: Message, ids: List<String>, written: String) {
         if (!safeInput(written)) return
-        val answer = message.answerChoices?.answer(ids, written) ?: return
-        val target = if (!answer.custom && answer.ids.isNotEmpty() && message.interaction != null) {
-            message.selectionTarget(answer) ?: return
-        } else null
-        val options = JsonArray(answer.ids.map { JsonPrimitive(it) })
-        if (target != null) {
-            post(id, "interactions/$target/select", buildJsonObject { put("optionIds", options) }, answer.text)
-        } else {
-            val body = data.payload(answer.text, UUID.randomUUID().toString(), id) {
-                putJsonObject("questionAnswer") {
-                    if (answer.ids.isNotEmpty()) put("choiceIds", options)
-                    if (answer.custom) put("custom", true)
-                }
-            }
-            post(id, "messages", body, answer.text)
-        }
-    }
-
-    private fun actionable(id: String) = data.messages.find {
-        it.id == id && data.canAnswer(it)
+        val request = data.choiceRequest(message, ids, written) ?: return
+        if (safeInput(request.receipt)) post(message.id, request.path, request.body, request.receipt)
     }
 
     /** Stops the run on the host. The phone settles either way, and says so when the host couldn't be told. */
@@ -1094,12 +1131,13 @@ internal class NodRepository(private val store: PairingStore, private val connec
             val failure = stopOnHost(client, botId)
             if (data.botId != botId) return@launch
             data = data.settleStop(failure)
-            if (failure == null) send(message.text, message.replyToMessageId, files = message.attachments, mentions = message.mentions.orEmpty(), quote = message.quotedText)
+            if (failure == null && !sendAgain(message)) data = data.copy(failures = data.failures + ("stop" to "Stopped, but couldn’t resend. Review the message and try again."))
         }
     }
 
-    fun stopTask(id: String) {
-        val message = actionable(id) ?: return
+    fun stopTask(message: Message) {
+        if (!data.currentCard(message)) return
+        val id = message.id
         val task = message.work?.takeIf { it.kind == "task" && wireUuid.matches(it.id) } ?: return
         if (data.tasks.any { it.id == task.id && it.botId == data.botId }) {
             post(id, "tasks/${task.id}/stop", buildJsonObject {}, "Stopped")
@@ -1111,7 +1149,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val botId = data.botId
         val origin = data
         val outgoing = origin.outgoing.find { it.id == id }
-        if (id in data.submitting || body.toString().contains(client.pair.token)) return
+        if (id in data.submitting || !client.pair.safeInput(body.toString())) return
         data = data.copy(submitting = data.submitting + id, failures = data.failures - id)
         session.launch {
             fun finishSend(reason: String?) {
@@ -1144,6 +1182,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
                             finishSend("Attachment expired. Attach it again.")
                             return@launch
                         }
+                        // Persist before POST so a process death after acceptance cannot duplicate the bubble.
+                        if (id in data.retryRoots) store.saveRetryRoots(data.retryRoots)
                         client.getResponse(path, body)
                         ensureActive()
                         finishSend(null)

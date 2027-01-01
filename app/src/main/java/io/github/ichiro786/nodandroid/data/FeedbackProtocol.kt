@@ -548,5 +548,5 @@ internal class FeedbackDraftRepository(private val api: NodApi) {
 }
 
 internal fun Message.bugReportDraft(): String? = (presentation as? JsonObject)?.takeIf {
-    role == "assistant" && !computerOnly && !unsupported && it["version"] == JsonPrimitive(1) && it.text("type") == "bug-report"
+    row == ChatRow.Reply && answerChoices == null && it.text("type") == "bug-report" && card()?.type == "bug-report"
 }?.text("draftId")?.takeIf(wireUuid::matches)

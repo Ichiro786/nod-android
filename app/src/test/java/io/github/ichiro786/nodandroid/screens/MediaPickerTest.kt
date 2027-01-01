@@ -21,12 +21,21 @@ class MediaPickerTest : ScreenRig() {
         launch(appearance, dark); await("On it."); plus(); await("Today"); settle()
     }
 
+    @Test fun modelRowOpensReasoningSheet() {
+        open()
+        rule.onNodeWithText("Model and reasoning").performClick()
+        await("Claude Sonnet")
+        settle()
+        rule.onNodeWithText("Photos").assertDoesNotExist()
+        rule.onNodeWithText("Model and reasoning").assertExists()
+    }
+
     @Test fun plusOpensIntoGlassAndBackFoldsIt() {
         launch(); await("On it.")
         plus()
         for (at in 1..4) { step(3); frame("picker-open-$at") }
         settle(); shot("picker-light")
-        rule.onNodeWithText("Message Nod…").assertDoesNotExist()
+        rule.onNodeWithText("Message Nod").assertDoesNotExist()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.run {
             dispatchOnBackStarted(BackEventCompat(0f, 900f, 0f, BackEventCompat.EDGE_LEFT))
             dispatchOnBackProgressed(BackEventCompat(400f, 900f, .6f, BackEventCompat.EDGE_LEFT))
@@ -37,7 +46,7 @@ class MediaPickerTest : ScreenRig() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         step(4); frame("picker-close"); settle()
         rule.onNodeWithText("Photos").assertDoesNotExist()
-        rule.onNodeWithText("Message Nod…").assertExists()
+        rule.onNodeWithText("Message Nod").assertExists()
     }
 
     @Test fun choosingNumbersThemAndSendGoesThroughTheComposer() {

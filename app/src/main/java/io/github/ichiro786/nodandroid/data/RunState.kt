@@ -137,7 +137,7 @@ internal fun elapsedLabel(ms: Long): String? {
 
 /** Stopping settles the chat on this phone; the next snapshot corrects it if the host is still at it. */
 internal fun Home.settleStop(failure: String?) = copy(
-    submitting = submitting - "stop", stopped = true, turns = emptySet(), current = emptyList(), delegated = emptyList(), accepted = emptySet(),
+    submitting = submitting - "stop", stopped = true, turns = emptySet(), awaitingTurns = emptySet(), current = emptyList(), delegated = emptyList(), accepted = emptySet(),
     inactiveTurns = inactiveTurns + turns + current.map { it.turnId }, streams = streams.retire(streams.active.keys.toList()),
     failures = if (failure == null) failures - "stop" else failures + ("stop" to failure),
 )

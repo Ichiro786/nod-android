@@ -39,7 +39,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** From the content clearance down to the pill: a 56dp button centred on it. */
-private val FabRise = io.github.ichiro786.nodandroid.ui.navClearance(true) - 15.dp
+private val FabRise = 72.dp
 
 internal enum class TaskSegment { Today, All, Scheduled }
 

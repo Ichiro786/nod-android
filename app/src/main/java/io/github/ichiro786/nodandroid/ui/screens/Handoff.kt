@@ -3,6 +3,9 @@ package io.github.ichiro786.nodandroid.ui.screens
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -312,7 +315,8 @@ private fun BrowserView(
             privatePage -> "Private page"
             else -> strictOrigin(site) ?: site ?: "Nod browser"
         }, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-        Row {
+        Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.extraLarge)
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (nav in listOf("back", "reload")) TextButton({
                 if (!ready) return@TextButton
                 val expectedOrigin = site
@@ -385,14 +389,14 @@ private fun BrowserView(
         WorkError(inputError ?: action.error)
         if (originInvalid) Text("Waiting for a verified origin before accepting input.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         ConnectionSecret(typed, { if (api.pair.safeInput(it)) typed = it }, "Type into focused browser field", ready && strictOrigin(site)?.startsWith("https://") == true)
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton({
                 if (!ready || strictOrigin(site)?.startsWith("https://") != true) return@TextButton
                 val value = typed
                 typed = ""
                 send(listOf(browserText(value)))
             }, enabled = ready && typed.isNotEmpty() && strictOrigin(site)?.startsWith("https://") == true) { Text("Type") }
-            for (key in listOf("Tab", "Backspace", "Enter")) TextButton({
+            for (key in listOf("Tab", "Backspace", "Enter")) FilledTonalButton({
                 send(listOf(browserKey(key)))
             }, enabled = ready) { Text(key) }
         }

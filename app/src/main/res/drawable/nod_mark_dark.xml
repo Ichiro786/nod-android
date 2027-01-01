@@ -1,7 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="640" android:viewportHeight="640">
-    <group android:translateX="120" android:translateY="120">
+    <!-- Centers ring and dot together. Leaves about 21% of the visible 72dp icon clear on every side. -->
+    <group android:translateX="121.75" android:translateY="130.25"
+        android:pivotX="198.25" android:pivotY="189.75"
+        android:scaleX="0.72" android:scaleY="0.72">
         <path android:strokeColor="@android:color/white" android:strokeWidth="53"
             android:pathData="@string/nod_ring_path" />
         <path android:fillColor="@color/nod_pink"

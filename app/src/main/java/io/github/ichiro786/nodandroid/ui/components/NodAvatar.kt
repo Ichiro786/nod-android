@@ -10,9 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.*
@@ -33,6 +35,7 @@ import kotlin.math.sin
 
 private val Band = Stroke(53f)
 private val Orbit = Stroke(13f, cap = StrokeCap.Round)
+private val Comet = Stroke(22f, cap = StrokeCap.Round)
 private val DoneStart = Offset(130f, 200f)
 private val DoneMid = Offset(171f, 240f)
 private val DoneEnd = Offset(243f, 163f)
@@ -132,7 +135,7 @@ internal fun NodAvatar(
             }
         }
     }
-    Canvas(modifier.size(50.dp).semantics {
+    Canvas(modifier.size(HeaderMark).semantics {
         contentDescription = "Nod, ${state.description}"
         if (state == NeedsYou) liveRegion = LiveRegionMode.Polite
     }) {
@@ -141,10 +144,10 @@ internal fun NodAvatar(
             weightBuffer[i] = weights[i].value
             fadeBuffer[i] = fades[i].value.coerceIn(0f, 1f)
         }
-        val t = seconds.floatValue
-        val beat = accent.value
+        val t = if (motion) seconds.floatValue else 0f
+        val beat = if (motion) accent.value else 0f
         val wave = sin(t * NodTau / 2.4f)
-        val pulse = (1f - cos(t * NodTau / 1.6f)) / 2
+        val pulse = if (motion) heartbeat(t) else .35f
         val ring = animatedRing?.value ?: targetRing
         val alpha = blendPoseScalar(fadeBuffer) { it.poseAlpha() }.coerceIn(0f, 1f)
         val stance = blendPoseScalar(weightBuffer) { it.poseScale() }
@@ -162,7 +165,21 @@ internal fun NodAvatar(
             if (abs(errorTurn) > .01f) rotate(errorTurn, Offset.Zero)
             translate(-200f, -200f)
         }) {
+            val needsYou = fadeBuffer[NeedsYou.ordinal]
+            // The ring itself never moves or breathes; only the centre ball beats.
             drawCircle(ring, 133f, NodHub, alpha, style = Band)
+
+            val thinking = fadeBuffer[Thinking.ordinal]
+            if (thinking > .005f) {
+                val breath = (1f + wave) / 2f
+                drawCircle(pink, 24f + 14f * breath, NodHub, (.28f + .27f * breath) * thinking * alpha)
+            }
+            val working = fadeBuffer[Working.ordinal]
+            if (working > .005f) {
+                val head = angle.floatValue * 360f / NodTau
+                drawArc(pink, head - 60f, 60f, false, NodHub - Offset(dotRadius, dotRadius),
+                    Size(2f * dotRadius, 2f * dotRadius), alpha = .55f * working * alpha, style = Comet)
+            }
 
             val listening = fadeBuffer[Listening.ordinal]
             if (listening > .005f) {
@@ -212,12 +229,16 @@ internal fun NodAvatar(
                 }
             }
 
-            val needsYou = fadeBuffer[NeedsYou.ordinal]
             if (needsYou > .005f) {
-                drawCircle(pink, 68f + 22f * pulse, dot, .25f * (1 - pulse) * needsYou * alpha)
+                // Rings leave the beating centre ball and fade before they touch the white ring.
+                for (i in 0..1) {
+                    val phase = (t / 1.6f + i * .5f) % 1f
+                    drawCircle(lerp(pink, scheme.error, needsYou), 58f + 40f * phase, NodHub,
+                        .5f * (1f - phase) * needsYou * alpha, style = Orbit)
+                }
             }
 
-            drawCircle(pink, radius, dot, alpha)
+            drawCircle(lerp(pink, scheme.error, needsYou), radius, dot, alpha)
         }
     }
 }

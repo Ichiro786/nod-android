@@ -23,14 +23,16 @@ class RailsTest {
     }
 
     @Test fun aTaskIsNotListedTwiceWhenItsQuestionIsInTheChat() {
-        val question = Message("q", "assistant", "Which day?", createdAt = "2026-01-01T00:00:00Z",
-            answerChoices = Choices(emptyList(), false), answerChoicesPending = true)
+        val question = Message(messageUuid, "assistant", "Which day?", createdAt = "2026-01-01T00:00:00Z",
+            answerChoices = Choices(listOf(Option(optionUuid(0), "Monday")), false), answerChoicesPending = true)
         val home = Home(Connection.Connected, messages = listOf(question),
-            tasks = listOf(task("t1", "needs_you", "2026-01-01T00:00:00Z", asked = "q"), task("t2", "needs_you", "2026-01-01T00:00:00Z"),
+            tasks = listOf(task("t1", "needs_you", "2026-01-01T00:00:00Z", asked = messageUuid), task("t2", "needs_you", "2026-01-01T00:00:00Z"),
                 task("t3", "working", "2026-01-01T00:00:00Z")))
-        assertEquals(listOf("q", "t2"), home.inboxItems().map { it.id })
+        assertEquals(listOf(messageUuid, "t2"), home.inboxItems().map { it.id })
         assertEquals("Which day?", home.inboxItems().first().title)
         assertTrue(home.inboxItems().all { it.pending })
+        val broken = question.copy(answerChoices = Choices(emptyList(), false))
+        assertEquals("Question for your computer", home.copy(messages = listOf(broken)).inboxItems().first().title)
     }
 
     @Test fun momentsStayShort() {

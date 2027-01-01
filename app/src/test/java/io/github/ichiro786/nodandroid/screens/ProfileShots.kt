@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.test.*
 import androidx.core.app.ActivityOptionsCompat
 import io.github.ichiro786.nodandroid.data.ProfilePreferences
@@ -57,10 +58,44 @@ class ProfileShots : ScreenRig() {
         assertEquals(null, local.records.first().photo)
     }
 
+    @Test fun settingsShowsImagesWithoutLaunchingAnActivityAndSurvivesBlockedFiles() {
+        var launches = 0
+        resultOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    launches++
+                    throw SecurityException("Files disabled")
+                }
+            }
+        }
+        media.count = 2
+        launch()
+        val store = ProfilePreferences(rule.activity, requireNotNull(profileScope(repository.home.value.origin)))
+        runBlocking { store.changePhoto(null) }
+        rule.onNodeWithContentDescription("Open Settings").performClick()
+        await("Apps and channels")
+        rule.onNodeWithContentDescription("Edit profile").performClick()
+        await("Add photo")
+        rule.onNodeWithText("Add photo").performClick()
+        await("Choose photo")
+        pump({ "Recent photo missing" }) {
+            rule.onAllNodesWithContentDescription("IMG_2000.jpg").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Clip 0.mp4").assertDoesNotExist()
+        assertEquals(0, launches)
+        rule.onNodeWithText("Browse files").performClick()
+        await("Couldn’t open Files. Try again.")
+        assertEquals(1, launches)
+        rule.onNodeWithText("Cancel").performClick()
+        await("Add photo")
+        assertNull(runBlocking { store.records.first() }.photo)
+    }
+
     @Test fun closingTheSheetMidImportStillSavesThePhoto() {
         val source = File(rule.activity.cacheDir, "slow-photo.png")
         val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
         source.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        media.allowed = io.github.ichiro786.nodandroid.data.MediaAccess.None
         SlowPhotos.file = source
         SlowPhotos.opened = CountDownLatch(1)
         SlowPhotos.release = CountDownLatch(1)
@@ -69,6 +104,8 @@ class ProfileShots : ScreenRig() {
         resultOwner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
                 override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    assertEquals(ActivityResultContracts.OpenDocument::class.java, contract.javaClass)
+                    assertEquals(listOf("image/*"), (input as Array<*>).toList())
                     @Suppress("UNCHECKED_CAST")
                     dispatchResult(requestCode, Uri.parse("content://slow.photos/one") as O)
                 }
@@ -83,6 +120,8 @@ class ProfileShots : ScreenRig() {
             rule.onNodeWithContentDescription("Edit profile").performClick()
             await("Your profile")
             rule.onNodeWithText("Add photo").performClick()
+            await("Choose photo")
+            rule.onNodeWithText("Browse files").performClick()
             pump({ "Photo never opened" }) { SlowPhotos.opened.count == 0L }
             // Back on the activity leaves Settings as well, so this covers both ways a sheet can go away.
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

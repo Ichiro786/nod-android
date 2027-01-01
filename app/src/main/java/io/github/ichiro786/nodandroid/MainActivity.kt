@@ -10,13 +10,15 @@ import android.view.animation.PathInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.github.ichiro786.nodandroid.data.NodApplication
+import io.github.ichiro786.nodandroid.data.ProfilePreferences
+import io.github.ichiro786.nodandroid.data.profileScope
+import io.github.ichiro786.nodandroid.ui.screens.ProfileEdits
 import io.github.ichiro786.nodandroid.data.isPairLinkIntent
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import android.net.Uri
 import androidx.activity.SystemBarStyle
 import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import io.github.ichiro786.nodandroid.ui.screens.launchProfilePhotoPicker
 import androidx.activity.compose.setContent
@@ -44,7 +46,12 @@ class MainActivity : FragmentActivity() {
 
     private var alertIntent by androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
     private var profilePhotoResult: ((Uri?) -> Unit)? = null
-    private lateinit var profilePhotoPicker: ActivityResultLauncher<PickVisualMediaRequest>
+    private var pendingPhotoScope: String? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingPhotoScope", pendingPhotoScope)
+        super.onSaveInstanceState(outState)
+    }
     private lateinit var profileDocumentPicker: ActivityResultLauncher<Array<String>>
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -76,11 +83,17 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         // Register before STARTED: registering from the profile sheet crashes on ColorOS.
-        profilePhotoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            profilePhotoResult?.invoke(uri); profilePhotoResult = null
-        }
+        pendingPhotoScope = savedInstanceState?.getString("pendingPhotoScope")
         profileDocumentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            profilePhotoResult?.invoke(uri); profilePhotoResult = null
+            val callback = profilePhotoResult
+            val destination = pendingPhotoScope
+            profilePhotoResult = null
+            pendingPhotoScope = null
+            if (callback != null) callback(uri)
+            else if (uri != null && destination != null) {
+                // Files outlived the sheet. Write to the original profile even during cold startup.
+                ProfileEdits(ProfilePreferences(applicationContext, destination)).changePhoto(uri)
+            }
         }
         val alerts = io.github.ichiro786.nodandroid.data.PhoneAlerts(applicationContext)
         if (alerts.enabled && alerts.allowed && getSystemService(android.app.job.JobScheduler::class.java)?.getPendingJob(734) == null) alerts.enable()
@@ -151,11 +164,11 @@ class MainActivity : FragmentActivity() {
                     onDynamicColorChange = { enabled -> saveAppearance { repository.setDynamicColor(enabled) } },
                     onShowMessageInfoChange = { enabled -> saveAppearance { repository.setShowMessageInfo(enabled) } },
                     pickProfilePhoto = { result ->
+                        pendingPhotoScope = profileScope(nod.home.value.origin)
                         profilePhotoResult = result
                         launchProfilePhotoPicker(
-                            primary = { profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            fallback = { profileDocumentPicker.launch(arrayOf("image/*")) },
-                        ).also { if (!it) profilePhotoResult = null }
+                            primary = { profileDocumentPicker.launch(arrayOf("image/*")) },
+                        ).also { if (!it) { profilePhotoResult = null; pendingPhotoScope = null } }
                     },
                 )
             }

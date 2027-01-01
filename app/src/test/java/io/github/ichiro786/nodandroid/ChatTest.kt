@@ -7,15 +7,15 @@ import org.junit.Test
 
 class ChatTest {
     @Test fun selectedChatOwnsEventsAndRequests() {
-        val events = listOf(null, "b", "c").map { Event("delta", "t", "turn", botId = it, text = it ?: "main") }
-        assertEquals("b", Streams().appendFrame("t", events, "b").active.values.single().text)
-        val home = Home(Connection.Connected, thread = "t", botId = "b")
-        assertEquals("b", home.withActivity(listOf(Step("1", "", botId = "b"), Step("2", ""))).current.single().botId)
+        val events = listOf(null, botUuid, "3b2e6110-0911-40c0-ade8-23abdb488acb").map { Event("delta", "t", "turn", botId = it, text = it ?: "main") }
+        assertEquals(botUuid, Streams().appendFrame("t", events, botUuid).active.values.single().text)
+        val home = Home(Connection.Connected, thread = "t", botId = botUuid)
+        assertEquals(botUuid, home.withActivity(listOf(Step("1", "", botId = botUuid), Step("2", ""))).current.single().botId)
         val body = home.payload("hi", "id", "reply", listOf(Attachment("a", "file")))
-        assertEquals(JsonPrimitive("b"), body["botId"])
+        assertEquals(JsonPrimitive(botUuid), body["botId"])
         assertEquals("""["a"]""", body["attachmentIds"].toString())
         assertFalse("botId" in home.copy(botId = null).payload("hi", "id", null))
-        assertFalse(home.canAnswer(Message("m", "assistant", answerChoicesPending = true)))
+        assertFalse(home.canAnswer(Message(messageUuid, "assistant", answerChoicesPending = true)))
     }
 
     @Test fun presentationsFailIndependentlyOfMessages() {
@@ -34,7 +34,7 @@ class ChatTest {
     }
 
     @Test fun slackRepliesNeedAnIdentifiableDestinationAndCompleteDraft() {
-        val reply = Approval("a", "pending", "Reply in thread", "Slack", "slack",
+        val reply = Approval(approvalUuid, "pending", "Reply in thread", "Slack", "slack",
             listOf(Field("Channel", "#pricing")), "Here are the plans")
         assertTrue(reply.allowed)
         assertFalse(reply.copy(fields = null).allowed)
@@ -44,9 +44,15 @@ class ChatTest {
         assertFalse(reply.copy(body = "Pay with Visa").allowed)
         assertFalse(reply.copy(body = null).allowed)
         assertFalse(reply.copy(fields = listOf(Field("Channel", "#pricing and 3 more"))).allowed)
-        assertFalse(Approval("a", "pending", "Create a schedule").allowed)
-        assertFalse(Message("m", "assistant", approval = reply, text = "Enter the verification code").computerOnly)
-        assertTrue(Message("m", "assistant", approval = reply.copy(body = "Pay with Visa"), text = "Send this?").computerOnly)
+        assertFalse(Approval(approvalUuid, "pending", "Create a schedule").allowed)
+        val home = Home(Connection.Connected)
+        val card = Message(messageUuid, "assistant", approval = reply, text = "Send this?")
+        assertFalse(card.computerOnly)
+        assertTrue(home.canAnswer(card))
+        val conflict = card.copy(text = "Enter the verification code")
+        assertTrue(conflict.computerOnly)
+        assertFalse(home.canAnswer(conflict))
+        assertTrue(Message(messageUuid, "assistant", approval = reply.copy(body = "Pay with Visa"), text = "Send this?").computerOnly)
     }
 
     @Test fun briefUsesDeliveredMessagesAndRespectsChatScope() {

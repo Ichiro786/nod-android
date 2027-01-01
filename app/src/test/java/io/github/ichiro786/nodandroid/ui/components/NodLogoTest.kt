@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.sin
 
 class NodLogoTest {
     @Test fun everyPoseHasADistinctAccessibleName() {
@@ -77,8 +78,9 @@ class NodLogoTest {
             this[NodState.Idle.ordinal] = 0.5f
             this[NodState.NeedsYou.ordinal] = 0.5f
         }
-        assertEquals(61f, blendDotSize(needsMid, pulse = 1f, wave = 0f, beat = 0f), 0.001f)
-        assertEquals(8f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
+        assertEquals(58.5f, blendDotSize(needsMid, pulse = 1f, wave = 0f, beat = 0f), 0.001f)
+        // Needs-you never bounces: the ring stays put and the ball beats in the centre.
+        assertEquals(0f, blendRise(needsMid, t = 0f, pulse = 1f), 0.001f)
 
         // Zero weights fall back cleanly to target pose without NaN.
         val zero = FloatArray(NodState.entries.size)
@@ -103,7 +105,50 @@ class NodLogoTest {
         }
     }
 
+    @Test fun needsYouBallBeatsInTheCentreOfAStaticRing() {
+        val pure = FloatArray(NodState.entries.size).apply { this[NodState.NeedsYou.ordinal] = 1f }
+        // Centred ring, ball exactly on the hub: no sideways offset in the settled pose.
+        assertEquals(1f, blendCentring(pure), 0.001f)
+        val ball = blendDotPosition(pure, NodState.NeedsYou, wave = 0f)
+        assertEquals(NodHub.x, ball.x, 0.001f)
+        assertEquals(NodHub.y, ball.y, 0.001f)
+        assertEquals(0f, blendRise(pure, t = 0.16f, pulse = 1f), 0.001f)
+        // Heartbeat: two thumps then rest, always within 0..1, and the ball grows on a thump.
+        val samples = (0..160).map { heartbeat(it / 100f) }
+        assertTrue(samples.all { it in 0f..1f })
+        assertTrue(heartbeat(0.16f) > .9f)
+        assertTrue(heartbeat(0.48f) > .6f)
+        assertTrue(heartbeat(1.2f) < .05f)
+        assertTrue(blendDotSize(pure, pulse = heartbeat(0.16f), wave = 0f, beat = 0f) >
+            blendDotSize(pure, pulse = heartbeat(1.2f), wave = 0f, beat = 0f) + 10f)
+    }
+
     private val frame = 1f / 60f
+
+    @Test fun thinkingSwingsAroundTheTopEvenAfterWorking() {
+        val motor = OrbitMotor().apply { rest(NodState.Working) }
+        repeat(180) { motor.step(NodState.Working, frame) }
+        val top = NodState.Thinking.dotAngle(0f)
+        val swings = (1..480).map { tick ->
+            motor.step(NodState.Thinking, frame, sin(tick * frame * NodTau / 2.4f))
+            shortestAngleDelta(top, motor.angle)
+        }.takeLast(240)
+        assertTrue(swings.all { it in -0.45f..0.45f })
+        assertTrue(swings.min() < -.2f && swings.max() > .2f)
+        motor.rest(NodState.Thinking)
+        assertEquals(top, motor.angle, .001f)
+        assertEquals(0f, motor.speed, .001f)
+    }
+
+    @Test fun interruptedThinkingCoastStillSettlesAtIdle() {
+        for (phase in 0..40) {
+            val motor = OrbitMotor().apply { rest(NodState.Working) }
+            repeat(120 + phase * 3) { motor.step(NodState.Working, frame) }
+            repeat(12) { motor.step(NodState.Thinking, frame) }
+            repeat(600) { motor.step(NodState.Idle, frame) }
+            assertTrue("stalled at phase $phase", motor.settled(NodState.Idle))
+        }
+    }
 
     @Test fun theDotNeverTeleportsHoweverPosesChange() {
         // The fastest the dot may go in one frame, a little over the working orbit.

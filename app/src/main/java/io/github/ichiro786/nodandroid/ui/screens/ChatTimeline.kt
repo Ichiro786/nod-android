@@ -70,10 +70,27 @@ internal fun WorkingRow(home: Home, modifier: Modifier = Modifier) {
                 }
             }
         }
-        val sheet = LocalAgentSheet.current
-        if (sheet != null) AnimatedVisibility(home.browsing != null, enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
-            BrowserCard(home, { sheet.show(AgentTab.Browser) }, Modifier.padding(start = 40.dp, top = 8.dp))
+
+    }
+}
+
+/** Independent of the waiting pill: tool and handoff activity can overlap streamed prose. */
+@Composable
+internal fun BrowserRow(home: Home, modifier: Modifier = Modifier) {
+    val sheet = LocalAgentSheet.current ?: return
+    val open = { sheet.show(AgentTab.Browser) }
+    Column(modifier) {
+        if (home.handoffTurn != null) {
+            // The Browser pane validates live privacy, origin, revision and offer before granting control.
+            Surface(open, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ControlCue(BrowserControl.Offered)
+                    Text("Review handoff", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        } else {
+            BrowserCard(home, open)
         }
     }
 }

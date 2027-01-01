@@ -112,3 +112,17 @@ internal fun Home.sendResult(id: String, failure: String?): Home {
     return copy(outgoing = outgoing - pending, messages = if (visible) messages + pending else messages,
         failedSends = failedSends - id, failures = failures - id)
 }
+
+/** The original lazy-list key survives multiple retries, even across snapshots and app restarts. */
+internal fun Home.rootsAfterSend(id: String, replaces: String?) = if (replaces == null) retryRoots
+    else retryRoots + (id to (retryRoots[replaces] ?: replaces))
+
+internal fun Home.retryTarget(message: Message) = messages.singleOrNull {
+    online && it.id == message.id && it.botId == botId && it.role == "user" && it.id !in hidden &&
+        it.id !in submitting && it.text == message.text && it.attachments == message.attachments &&
+        outgoing.none { pending -> retryRoots[pending.id] == (retryRoots[it.id] ?: it.id) }
+}
+
+internal fun Home.deliveryId(unconfirmed: String?): String? =
+    if (unconfirmed == null) java.util.UUID.randomUUID().toString()
+    else unconfirmed.takeUnless { id -> messages.any { it.id == id } }

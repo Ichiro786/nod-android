@@ -63,20 +63,28 @@ class HomeShots : ScreenRig() {
         org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         launch(); await("On it.")
         rule.onNodeWithContentDescription("Record voice message").performClick()
-        await("Listening ·")
+        pump { rule.onAllNodesWithContentDescription("Send voice message").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Send voice message").assertHasClickAction()
         shot("voice-listening")
-        rule.onNodeWithText("Cancel").performClick(); settle()
+        rule.onNodeWithContentDescription("Cancel recording").performClick(); settle()
         rule.onNodeWithContentDescription("Record voice message").assertHasClickAction()
-        rule.onNodeWithText("Message Nod…").assertExists()
+        rule.onNodeWithText("Message Nod").assertExists()
     }
 
-    @Test fun compactModelButtonKeepsTheNameInTheSheet() {
+    @Test fun longPressPlusKeepsTheNameInTheSheet() {
         launch(); await("On it.")
-        rule.onNodeWithContentDescription("Choose chat model").assertHasClickAction().performClick()
+        rule.onNodeWithContentDescription("Attachments and chat options").performTouchInput { longClick() }
         await("Model and reasoning")
         await("Claude Sonnet")
         shot("chat-model-control")
+    }
+
+    @Test fun swipeOnComposerOpensModels() {
+        launch(); await("On it."); settle()
+        rule.onNodeWithContentDescription("Attachments and chat options").performTouchInput {
+            swipe(center, center - androidx.compose.ui.geometry.Offset(0f, height * 1.2f), 280L)
+        }
+        await("Model and reasoning")
     }
 
     @Test fun drawerPinsAndSearches() {
