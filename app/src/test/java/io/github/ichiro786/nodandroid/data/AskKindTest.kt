@@ -42,6 +42,37 @@ class AskKindTest {
         assertNotEquals(AskKind.Slider, ask("3", "2", "1").askKind())
     }
 
+    @Test fun structuredLabelsAreStillExactOptions() {
+        val cases = listOf(
+            AskKind.Date to ask("2028-02-29", "2027-01-01"),
+            AskKind.Time to ask("23:59", "00:00"),
+            AskKind.Color to ask("#0033fF", "#ffffff"),
+            AskKind.Rating to ask("★★★", "★", "★★"),
+        )
+        for ((kind, question) in cases) {
+            assertEquals(kind, question.askKind())
+            val second = question.options[1]
+            val answer = question.answer(listOf(second.id), "")
+            assertEquals(listOf(second.id), answer?.ids)
+            assertEquals(second.label, answer?.text)
+            assertNull(question.answer(listOf(second.label), ""))
+            assertNull(question.answer(emptyList(), ""))
+            val multi = question.copy(multiple = true)
+            assertEquals(if (kind == AskKind.Rating) AskKind.MultiToggle else kind, multi.askKind())
+            val ids = question.options.map { it.id }
+            assertEquals(ids, multi.answer(ids.reversed(), "")?.ids)
+        }
+    }
+
+    @Test fun invalidMixedOrAmbiguousLabelsUseOrdinaryControls() {
+        for (question in listOf(
+            ask("2027-02-29", "2027-02-28"), ask("2027-01-01", "Tomorrow"),
+            ask("23:00", "24:00"), ask("08:30", "08:60"), ask("09:00", "09:00Z"),
+            ask("#FFFFFF", "#00000g"), ask("#FFFFFF", "#123"), ask("★", "★★☆"),
+        )) assertEquals(AskKind.Segmented, question.askKind())
+        assertEquals(AskKind.Rows, ask("#ffffff", "#FFFFFF").askKind())
+    }
+
     @Test fun snapOnlyToOriginalOptionsOrNoSelection() {
         val question = ask("10", "20", "30")
         for (stop in listOf(Float.NaN, Float.POSITIVE_INFINITY, -1f, 0f)) assertNull(question.optionAtStop(stop))

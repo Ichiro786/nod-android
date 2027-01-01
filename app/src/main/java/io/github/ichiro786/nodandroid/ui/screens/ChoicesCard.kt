@@ -8,6 +8,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -58,9 +59,10 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
         }
     }
     val locked = !message.openQuestion || expiredNow
-    val enabled = !locked && home.canAnswer(message)
+    val enabled = !locked && home.currentCard(message)
     var selected by remember(id, interaction, choices, message.text) { mutableStateOf(emptyList<String>()) }
     var custom by remember(id, interaction, choices, message.text) { mutableStateOf("") }
+    var cleared by remember(id, interaction, choices, message.text) { mutableStateOf<Pair<List<String>, String>?>(null) }
     val kind = remember(choices) { choices.askKind() }
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
@@ -96,6 +98,7 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
                         next.size < selected.size -> HapticFeedbackType.ToggleOff
                         else -> HapticFeedbackType.ToggleOn
                     })
+                    cleared = null
                     selected = next
                     if (!choices.multiple && next.isNotEmpty()) custom = ""
                 }
@@ -107,12 +110,27 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
             } else {
                 OutlinedTextField(custom, {
                     if (repository.safeInput(it)) {
+                        cleared = null
                         custom = it
                         if (it.isNotBlank() && !choices.multiple) selected = emptyList()
                     }
                 }, Modifier.fillMaxWidth(), enabled = enabled, shape = MaterialTheme.shapes.large,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surfaceContainerLow),
                     label = { Text("Write your own answer") })
+                if (selected.isNotEmpty() || custom.isNotEmpty() || cleared != null) {
+                    TextButton(enabled = enabled, onClick = {
+                        val restore = cleared
+                        if (restore == null) {
+                            cleared = selected to custom
+                            selected = emptyList()
+                            custom = ""
+                        } else {
+                            selected = restore.first
+                            custom = restore.second
+                            cleared = null
+                        }
+                    }) { Text(if (cleared == null) "Clear answer" else "Undo clear") }
+                }
                 val answer = choices.answer(selected, custom)?.takeIf { repository.safeInput(it.text) }
                 if (answer == null && custom.isNotBlank()) {
                     Text(if (custom.clearsChat()) "A chat command can’t be used as an answer." else "Shorten your answer.",
@@ -124,9 +142,15 @@ internal fun ChoicesCard(message: Message, home: Home, repository: NodRepository
                     }
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = pressMorph(),
                     enabled = enabled && answer != null) {
-                    Text("Submit", style = MaterialTheme.typography.titleMedium)
+                    Text(if (id in home.failures) "Try submitting again" else "Submit", style = MaterialTheme.typography.titleMedium)
                 }
-                ProgressOrError(home, id)
+                Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    ProgressOrError(home, id)
+                    if (id in home.failures && enabled) {
+                        Text("Check the chat before submitting again. Your answer may have arrived.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
     }
@@ -169,10 +193,10 @@ private fun AskControls(
                 })
             Text(options.joinToString(" · ") { it.caption }, style = MaterialTheme.typography.bodySmall)
         }
-        AskKind.MultiToggle -> FlowRow(group, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        AskKind.Date, AskKind.Time, AskKind.Color, AskKind.Rating, AskKind.MultiToggle -> FlowRow(group, horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
-                AskOption(option, option.id in selected, true, enabled, kind, Modifier, pick)
+                AskOption(option, option.id in selected, choices.multiple, enabled, kind, Modifier, pick)
             }
         }
         else -> BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -231,7 +255,22 @@ private fun AskOption(
         } else if (checked) {
             Text("✓ ", Modifier.clearAndSetSemantics {}, color = colors.onPrimaryContainer)
         }
-        Text(option.caption, style = if (row) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
+        val label = option.label.trim()
+        if (kind == AskKind.Color) {
+            val swatch = androidx.compose.ui.graphics.Color(0xFF000000L or label.drop(1).toLong(16))
+            val circle = androidx.compose.foundation.shape.CircleShape
+            Box(Modifier.size(20.dp).background(swatch, circle).border(1.dp, colors.outline, circle))
+            Spacer(Modifier.width(8.dp))
+        }
+        val caption = when (kind) {
+            AskKind.Date -> java.time.LocalDate.parse(label).dayOfWeek.getDisplayName(
+                java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " · " + option.caption
+            AskKind.Rating -> "${option.caption} (${label.length})"
+            else -> option.caption
+        }
+        Text(caption, modifier = if (kind == AskKind.Rating) Modifier.clearAndSetSemantics {
+            contentDescription = if (label.length == 1) "1 star" else "${label.length} stars"
+        } else Modifier, style = if (row) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
             fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
             color = when {
                 checked -> colors.onPrimaryContainer
