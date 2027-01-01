@@ -15,11 +15,18 @@ import javax.crypto.spec.GCMParameterSpec
 /** Device-local, excluded from cloud and device transfer. No key in saved instance state. */
 internal class VoiceSettings(context: Context) {
     private val prefs = context.getSharedPreferences("nod_voice", Context.MODE_PRIVATE)
-    val model get() = prefs.getString("model", null)
+    val catalog get() = LiveCatalog.cached(prefs.getString("catalog", null))
+    val selectedModel get() = prefs.getString("choice", null)
+    val model get() = if (!prefs.contains("sealed")) null else prefs.getString("model", null).let {
+        if (it.isNullOrBlank() || it.contains("transcribe", true)) catalog.models.first() else it
+    }
+    val voice get() = prefs.getString("voice", null) ?: "Kore"
+    /** What a person reads. A replicated voice is stored as an opaque ID. */
+    val voiceLabel get() = voice.let { id -> if (!id.startsWith("voice_")) id else catalog.voices.find { it.name == id }?.label ?: "Your voice" }
     val suffix get() = prefs.getString("suffix", null)
     var consent: Boolean
-        get() = prefs.getBoolean("consent", false)
-        set(value) = prefs.edit().putBoolean("consent", value).apply()
+        get() = prefs.getBoolean("consentDirect", false)
+        set(value) = prefs.edit().putBoolean("consentDirect", value).apply()
 
     private fun secret(): SecretKey {
         val alias = "nod.voice.google"
@@ -38,8 +45,9 @@ internal class VoiceSettings(context: Context) {
         cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 
-    suspend fun save(key: String, model: String?, remove: Boolean = false) = withContext(Dispatchers.IO) {
-        val edit = prefs.edit().remove("consent")
+    suspend fun save(key: String, model: String?, remove: Boolean = false,
+        choices: LiveCatalog = catalog, voice: String = this.voice) = withContext(Dispatchers.IO) {
+        val edit = prefs.edit().remove("consentDirect")
         if (remove) edit.clear() else {
             if (key.isNotBlank()) {
                 require(key.length > 8)
@@ -49,7 +57,10 @@ internal class VoiceSettings(context: Context) {
                 val sealed = cipher.iv + cipher.doFinal(key.encodeToByteArray())
                 edit.putString("sealed", Base64.encodeToString(sealed, Base64.NO_WRAP)).putString("suffix", key.takeLast(4))
             }
-            if (model != null) liveSetup(model)
+            if (model != null) {
+                liveSetup(model, voice)
+                edit.putString("choice", model).putString("voice", voice).putString("catalog", choices.encode())
+            }
             edit.putString("model", model)
         }
         check(edit.commit())

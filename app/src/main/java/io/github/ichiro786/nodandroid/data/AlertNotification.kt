@@ -9,6 +9,7 @@ import android.os.Build
 import io.github.ichiro786.nodandroid.R
 
 internal const val AlertReplyText = "nod.reply"
+private const val HandoffMillis = 2_500L
 
 internal fun Context.alertNotification(
     item: Alert,
@@ -30,10 +31,10 @@ internal fun Context.alertNotification(
 
     if (livePhase != null) notification.live(this, item.key, livePhase)
     if (handoff) {
-        // Avoid an orphaned ongoing state if Android reclaims us during the short handoff.
-        notification.setTimeoutAfter(10_000)
+        // Android removes this brief state itself, so nothing is left behind if the process is frozen.
+        notification.setTimeoutAfter(HandoffMillis)
     }
-    for (action in item.actions) {
+    if (!handoff) for (action in item.actions) {
         val intent = actionIntent(action) ?: continue
         val label = when (action) {
             AlertAction.Approve -> item.approveLabel
@@ -43,7 +44,8 @@ internal fun Context.alertNotification(
         val button = Notification.Action.Builder(null, label, intent).setAllowGeneratedReplies(false)
         if (Build.VERSION.SDK_INT >= 31) button.setAuthenticationRequired(true)
         if (action == AlertAction.Reply) {
-            button.addRemoteInput(RemoteInput.Builder(AlertReplyText).setLabel(label).setAllowFreeFormInput(true).build())
+            button.addRemoteInput(RemoteInput.Builder(AlertReplyText).setLabel(label).setAllowFreeFormInput(true)
+                .apply { if (item.choices.isNotEmpty()) setChoices(item.choices.toTypedArray()) }.build())
             if (Build.VERSION.SDK_INT >= 28) button.setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
         }
         notification.addAction(button.build())

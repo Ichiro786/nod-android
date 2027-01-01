@@ -15,8 +15,8 @@ class CallSetupShots : ScreenRig() {
         rule.onNodeWithContentDescription("End call").assertDoesNotExist()
         shot("call-setup")
         rule.onNodeWithText("Add key").performClick()
-        await("Call transcription")
-        rule.onNodeWithText("Test connection").assertIsNotEnabled()
+        await("Call voice")
+        rule.onNodeWithText("Save and check key").assertIsNotEnabled()
         shot("call-settings")
     }
 }

@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ReplyWidthTest {
     @Test fun greetingUsesNaturalWidthEvenWithEmoji() {
-        for (text in listOf("Good morning!", "Good morning! ☀️", "こんにちは！👋", "a".repeat(48))) {
+        for (text in listOf("Good morning!", "Good morning! ☀️", "こんにちは！👋", "Done: 5:30 works (for now).", "Well-known / $5 & 20%", "a".repeat(48))) {
             assertTrue(plainReply(text))
             assertEquals(.82f, replyWidthFraction(text), 0f)
         }
@@ -15,7 +15,7 @@ class ReplyWidthTest {
 
     @Test fun longAndStructuredRepliesKeepTheFullAvailableWidth() {
         assertEquals(1f, replyWidthFraction("a".repeat(49)), 0f)
-        for (text in listOf("**bold**", "```kt\n```", "    code", "a | b", "https://example.org", "a\nb")) {
+        for (text in listOf("**bold**", "```kt\n```", "    code", "a | b", "https://example.org", "- item", "1. item", "example.org/a", "a &amp; b", "\$x\$", "---", "a\nb")) {
             assertFalse(plainReply(text))
             assertEquals(1f, replyWidthFraction(text), 0f)
         }

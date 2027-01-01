@@ -21,6 +21,22 @@ class GeminiLiveTest {
         assertTrue("audio" in obj(liveAudio("xxx", false))["realtimeInput"]!!.jsonObject)
         assertTrue("mediaChunks" in obj(liveAudio("xxx", true))["realtimeInput"]!!.jsonObject)
     }
+    @Test fun setupMatchesTheDocumentedVoiceLanguageAndSessionFields() {
+        fun setup(model: String, voice: String, language: String? = null, tools: Boolean = true) =
+            obj(liveSetup(model, voice, language = language, tools = tools))["setup"]!!.jsonObject
+        fun speech(setup: JsonObject) = setup["generationConfig"]!!.jsonObject["speechConfig"]!!.jsonObject
+        val custom = speech(setup("gemini-live-1", "voice_abc", "en-IN"))
+        assertEquals("""{"voice":"voice_abc"}""", custom["voiceConfig"].toString())
+        assertEquals("en-IN", custom.field("languageCode"))
+        assertEquals("""{"prebuiltVoiceConfig":{"voiceName":"Kore"}}""", speech(setup("gemini-3.8-live", "Kore"))["voiceConfig"].toString())
+        assertNull(speech(setup("gemini-3.8-live", "Kore", "xx-YY")).field("languageCode"))
+        assertNull(speech(setup("gemini-3.1-flash-live-preview", "Kore", "en-IN")).field("languageCode"))
+        assertTrue("slidingWindow" in setup("gemini-3.8-live", "Kore")["contextWindowCompression"]!!.jsonObject)
+        assertFalse("tools" in setup("gemini-3.8-live", "Kore", tools = false))
+        assertEquals("say \"hi\"", obj(liveText("say \"hi\""))["realtimeInput"]!!.jsonObject.field("text"))
+        assertTrue(waitsForTools("gemini-3.1-flash-live-preview"))
+        assertFalse(waitsForTools("gemini-3.8-live"))
+    }
     @Test fun bothCaptionsSurviveOneFrameAndDrainOnce() {
         val turns = LiveTurns()
         turns.append(obj("""{"inputTranscription":{"text":"Good "}}"""))

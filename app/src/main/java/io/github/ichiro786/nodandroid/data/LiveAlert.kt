@@ -23,7 +23,8 @@ internal fun RunPhase.livePhaseInfo() = when (this) {
 }
 
 internal fun Notification.Builder.live(context: Context, key: String, phase: LivePhase) {
-    setOngoing(true).setAutoCancel(false).setOnlyAlertOnce(true)
+    // Work updates stay quiet. A request for the owner must sound even when it replaces one in the same slot.
+    setOngoing(true).setAutoCancel(false).setOnlyAlertOnce(phase.chip != "Needs you")
     extras.putString(LiveKey, key)
     if (Build.VERSION.SDK_INT < 36) return
     // The builder setter requires 36.1. The platform extra also works on base 36.

@@ -1,12 +1,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="640" android:viewportHeight="640">
-    <!-- 18% inset per side around the original 400-unit artwork, centered at 320. -->
-    <group android:translateX="120" android:translateY="120"
-        android:pivotX="200" android:pivotY="200"
-        android:scaleX="0.64" android:scaleY="0.64">
+    <!-- Centers ring and dot together. Leaves about 21% of the visible 72dp icon clear on every side. -->
+    <group android:translateX="121.75" android:translateY="130.25"
+        android:pivotX="198.25" android:pivotY="189.75"
+        android:scaleX="0.72" android:scaleY="0.72">
         <path android:strokeColor="#FFFFFF" android:strokeWidth="53"
-            android:pathData="M208,70 A133,133 0,1 0,317,183" />
+            android:pathData="M232.4,76.7 A133,133 0,1 0,310.7,157.5" />
         <path android:fillColor="#FFFFFF"
             android:pathData="@string/nod_dot_path" />
     </group>

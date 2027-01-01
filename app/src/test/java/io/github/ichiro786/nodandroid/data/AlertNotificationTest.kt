@@ -64,6 +64,33 @@ class AlertNotificationTest {
         assertTrue(context.alertNotification(review, token("tap")) { null }.actions.isNullOrEmpty())
     }
 
+    @Test fun terminalPreviewUsesOngoingBigTextThenNormalMessaging() {
+        val item = Alert("reply:$messageUuid", DONE, body = "Here is the list", messaging = true)
+        val live = context.alertNotification(item, token("tap"), LivePhase("Replied")) { null }
+        assertPrivate(live)
+        assertEquals(ONGOING, live.channelId)
+        assertTrue(live.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals(item.key, live.extras.getString(LiveKey))
+        assertFalse(live.extras.containsKey(PromotionExtra))
+        assertTrue(live.timeoutAfter in 1..5_000)
+        val needs = context.alertNotification(review, token("tap"), LivePhase("Needs you")) { token(it.name) }
+        assertEquals(0, needs.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+        assertEquals(0L, needs.timeoutAfter)
+        assertEquals(2, needs.actions.size)
+        assertEquals(item.body, live.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        val final = context.alertNotification(item, token("tap")) { null }
+        assertEquals(DONE, final.channelId)
+        assertEquals(0, final.flags and Notification.FLAG_ONGOING_EVENT)
+        assertTrue(final.extras.containsKey(Notification.EXTRA_MESSAGES))
+    }
+
+    @Test fun singleChoiceQuestionsOfferTheirOwnWords() {
+        val ask = review.copy(actions = listOf(AlertAction.Reply), choices = listOf("Now", "Later"))
+        val input = context.alertNotification(ask, token("tap")) { token("reply", PendingIntent.FLAG_MUTABLE) }.actions.single().remoteInputs.single()
+        assertEquals(listOf("Now", "Later"), input.choices.map { it.toString() })
+        assertTrue(input.allowFreeFormInput)
+    }
+
     @Suppress("DEPRECATION")
     @Test @Config(sdk = [26, 33])
     fun messageHasSenderAndFreeFormReplyOnly() {

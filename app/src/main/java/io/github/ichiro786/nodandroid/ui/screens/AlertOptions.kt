@@ -29,7 +29,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
     var allowed by remember { mutableStateOf(alerts.allowed) }
     var dismissed by remember { mutableStateOf(alerts.prefs.getBoolean("dismissed", false)) }
     var asked by remember { mutableStateOf(alerts.prefs.getBoolean("asked", false)) }
-    var ongoing by remember { mutableStateOf(alerts.prefs.getBoolean("ongoing", false)) }
+    var ongoing by remember { mutableStateOf(alerts.liveChosen) }
     var promoted by remember { mutableStateOf(alerts.promotionAllowed) }
     val scope = rememberCoroutineScope()
     var stopping by remember { mutableStateOf(false) }

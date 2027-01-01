@@ -17,7 +17,7 @@ internal data class Alert(
     val message: String? = null, val actions: List<AlertAction> = emptyList(),
     val title: String = "Nod", val body: String = "Open Nod for an update",
     val messaging: Boolean = false, val approveLabel: String = "Approve", val declineLabel: String = "Decline",
-    val turn: String? = null, val revision: String? = null,
+    val turn: String? = null, val revision: String? = null, val choices: List<String> = emptyList(),
 ) {
     // Persist only identifiers, never preview text. Either source may arrive first.
     val keys get() = buildSet {
@@ -52,6 +52,24 @@ internal fun Snapshot.reviewCard(
 
 private val likelyCode = Regex("""(?<!\p{Nd})(?:\p{Nd}[ -]?){5,8}(?!\p{Nd})""")
 internal fun String.previewable() = safeApprovalText(this) && !likelyCode.containsMatchIn(this)
+
+// Joiners hold emoji families together. Other invisible characters can reorder or disguise text.
+private val invisible = Regex("""(?!\u200D)[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}]""")
+private val secretKey = Regex("""(?i)\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w.-]{8,}|\b(?:bearer|basic)\s+\S{8,}|nodpair:\S+""")
+// "The code is ready" is ordinary speech, so only password values are masked without a digit.
+private val secretValue = Regex("""(?i)\b((?:pass[\s-]?(?:word|code|phrase|key)|pwd|passwd)(?=\s*(?:[:=]|\bis\b))|(?:secret|token|api[\s_-]?key|pin|otp|code|cookie)(?=\s*(?:[:=]|\bis\b)\s*\S*\d))(\s*(?:[:=]|\bis\b)\s*)(["'`*]*)[^\s"'`*]+""")
+private val codeTalk = Regex("""(?i)\b(?:codes?|otp|pin|2fa|mfa|passcode|verif\w*|one[\s-]?time)\b""")
+
+/** Masks the secret, not the message. Dates, amounts and everyday words such as "token" stay readable. */
+internal fun String.redacted(): String {
+    var text = replace(invisible, "").replace(secretKey, "••••••").replace(secretValue, "$1$2$3••••••")
+    if (codeTalk.containsMatchIn(text)) text = likelyCode.replace(text) {
+        if (it.value.trim().matches(Regex("""\d{4}-\d{2}-\d{2}"""))) it.value else "••••••" + it.value.takeLastWhile(Char::isWhitespace)
+    }
+    return text.trim()
+}
+private val String.exposesNothing get() = redacted() == replace(invisible, "").trim()
+
 private fun String.preview(limit: Int = 360): String {
     val plain = trim().replace(Regex("""\s+"""), " ")
     if (plain.length <= limit) return plain
@@ -81,23 +99,25 @@ private fun Message.pendingAlert(): Alert? {
     }
     if (!openQuestion || answerChoices == null) return null
     val key = "question:$id"
-    if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id, body = "Open Nod to review a question")
+    if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id, title = "Nod has a question",
+        body = (displayText ?: text).redacted().preview().ifBlank { "Open Nod to review a question" })
     val options = answerChoices.options.joinToString(" · ") { it.caption.preview(80) }
     return Alert(key, NEEDS, bot = botId, message = id, actions = actions,
-        title = "Nod has a question", body = "${text.preview(220)}\n${options.preview(240)}", revision = alertRevision())
+        title = "Nod has a question", body = "${text.preview(220)}\n${options.preview(240)}", revision = alertRevision(),
+        choices = if (answerChoices.multiple) emptyList() else answerChoices.options.map { it.caption })
 }
 
 // Rendering visible text and authorizing a follow-up are separate decisions.
 internal fun Message.completionText(): String? {
     if (row != ChatRow.Reply || pending || choiceAnswer != null || cardAnswer || cardChoice) return null
-    return (displayText ?: replyText).takeIf { it.previewable() }?.preview()
+    return (displayText ?: replyText).redacted().preview().ifBlank { null }
 }
 
 private fun List<Message>.canFollowUp(target: Message) = lastOrNull() == target &&
     count { it.id == target.id } == 1 && none { it.pending } && target.presentation == null &&
     target.suggestions == null && target.attachments.isEmpty() && target.displayText == null &&
     actionId.matches(target.id) && target.answerChoices == null && !target.answerChoicesPending &&
-    target.interaction == null && target.failure() == null && target.audioCaption == null && !target.retryable
+    target.replyText.exposesNothing && target.interaction == null && target.failure() == null && target.audioCaption == null && !target.retryable
 
 internal fun List<Message>.replyPreview(latest: Message): String? = latest.completionText()
     ?: if (latest.turnId == null || latest.displayText != null || latest.replyText.isNotBlank()) null
@@ -137,12 +157,12 @@ internal fun alerts(tasks: List<Task>, messages: List<Message>, ongoing: Boolean
         val page = chats[task.botId].orEmpty()
         // messageId is often the *user's* request. Only a finishMessageId can authorize a follow-up.
         val finish = if (channel == DONE) page.singleOrNull { it.id == task.finishMessageId && it.role == "assistant" } else null
-        val title = task.title.takeIf { it.previewable() }?.preview(100)
+        val title = task.title.redacted().preview(100).ifBlank { null }
         val reply = finish?.let(page::replyPreview)
         val detail = (if (channel == ERRORS) plainFailure(task.result.ifBlank { task.headline }) else task.headline)
-            .takeIf { it.previewable() }?.preview()
+            .redacted().preview().ifBlank { null }
         val canReply = title != null && finish != null && finish.completionText() != null && page.canFollowUp(finish) &&
-            task.result.let { it.isBlank() || it.previewable() }
+            task.result.exposesNothing && task.title.exposesNothing
         Alert("task:${task.id}:${task.status}", channel, task.id, task.botId, finish?.id,
             actions = if (canReply) listOf(AlertAction.Reply) else emptyList(),
             title = if (title == null) "Nod · $status" else "$status · $title",

@@ -63,7 +63,12 @@ internal data class AlertReview(val target: AlertTarget, val home: Home, val car
         if (!text.safeAlertReply()) return null
         // One immutable key per posted target, so an ambiguous response never duplicates the reply.
         val clientId = UUID.nameUUIDFromBytes(target.intentAction.encodeToByteArray()).toString()
-        if (target.key.startsWith("question:")) return home.choiceRequest(card, emptyList(), text, clientId)
+        if (target.key.startsWith("question:")) {
+            // A tapped suggestion or the exact words select the real option instead of a written answer.
+            val option = card.answerChoices?.takeIf { !it.multiple }?.options?.singleOrNull { it.caption.trim() == text.trim() }
+            return if (option != null) home.choiceRequest(card, listOf(option.id), "", clientId)
+                else home.choiceRequest(card, emptyList(), text, clientId)
+        }
         if (!home.canQueue || home.refusesCode(text) || home.verification.isNotEmpty() || home.messages.lastOrNull() != card ||
             card.row != ChatRow.Reply || card.pending || card.answerChoices != null || card.interaction != null) return null
         val reply = text.trim()

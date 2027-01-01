@@ -43,7 +43,7 @@ class AlertTargetTest {
 
     @Test fun sensitiveReplyStaysGenericWithoutActions() {
         val item = checkNotNull(state.copy(messages = listOf(reply.copy(text = "Your code is 482913"))).alert())
-        assertEquals("Your reply is ready", item.body)
+        assertEquals("Your code is ••••••", item.body)
         assertTrue(item.actions.isEmpty())
     }
 

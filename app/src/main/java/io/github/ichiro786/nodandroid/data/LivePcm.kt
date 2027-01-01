@@ -52,17 +52,22 @@ internal suspend fun captureLive(socket: WebSocket, legacy: Boolean, level: (Flo
 }
 
 /** Nonblocking writes keep barge-in independent of the amount of speech queued by the server. */
-internal class LivePlayback(private val level: (Float?) -> Unit) {
-    private val chunks = Channel<ByteArray>(256)
+internal class LivePlayback(usage: Int = AudioAttributes.USAGE_VOICE_COMMUNICATION, private val level: (Float?) -> Unit) {
+    // Gemini sends speech much faster than it plays. A bounded queue would end the call on a long answer.
+    private val chunks = Channel<ByteArray>(Channel.UNLIMITED)
+    var idle = true
+        private set
     private val track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(AudioFormat.Builder().setEncoding(pcm).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setSampleRate(24000).build())
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(maxOf(4800, AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, pcm))).build()
     private var generation = 0
     fun queue(data: String) {
         val bytes = Base64.decode(data, Base64.DEFAULT)
-        check(bytes.size % 2 == 0 && chunks.trySend(bytes).isSuccess)
+        if (bytes.isEmpty() || bytes.size % 2 != 0) return
+        idle = false
+        chunks.trySend(bytes)
     }
     fun flush() {
         generation++
@@ -70,12 +75,14 @@ internal class LivePlayback(private val level: (Float?) -> Unit) {
         track.pause()
         track.flush()
         track.play()
+        idle = true
         level(null)
     }
     suspend fun play() {
         track.play()
         while (currentCoroutineContext().isActive) {
             val bytes = withTimeoutOrNull(130) { chunks.receive() } ?: run {
+                idle = true
                 level(null)
                 chunks.receive()
             }

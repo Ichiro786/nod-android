@@ -5,8 +5,6 @@ import android.app.job.*
 import android.content.*
 import io.github.ichiro786.nodandroid.MainActivity
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import java.time.*
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -34,7 +32,9 @@ internal class PhoneAlerts(private val context: Context) {
     val prefs = context.getSharedPreferences("local_alerts", Context.MODE_PRIVATE)
     val enabled get() = prefs.getBoolean("enabled", false)
     val allowed get() = manager.areNotificationsEnabled()
-    val liveEnabled get() = enabled && prefs.getBoolean("ongoing", false)
+    /** On with alerts unless the owner turns it off. */
+    val liveChosen get() = prefs.getBoolean("ongoing", true)
+    val liveEnabled get() = enabled && liveChosen
     val promotionAllowed get() = Build.VERSION.SDK_INT >= 36 && runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
     private fun liveKey() = manager.activeNotifications.firstOrNull { it.id == LiveId && it.tag == null }
         ?.notification?.extras?.getString(LiveKey)?.takeUnless { it == "transfer" }
@@ -73,7 +73,7 @@ internal class PhoneAlerts(private val context: Context) {
 
     fun viewed(home: Home) {
         if (!enabled || !allowed || !home.online || home.refreshing) return
-        val items = alerts(home.tasks, home.messages, prefs.getBoolean("ongoing", false))
+        val items = alerts(home.tasks, home.messages, liveChosen)
         // Mark the exact reply, not its turn: the same turn may still finish with another message.
         val replies = home.messages.filter { it.role == "assistant" }.takeLast(50).map { "reply:${it.id}" }
         val keys = (items.map { it.key } + replies).toSet()
@@ -111,7 +111,7 @@ internal class PhoneAlerts(private val context: Context) {
         val items = alerts(tasks.filter {
             it.status !in listOf("done", "failed", "error") ||
                 runCatching { Instant.parse(it.updatedAt) >= since }.getOrDefault(false)
-        }, pages.values.flatten(), prefs.getBoolean("ongoing", false)) +
+        }, pages.values.flatten(), liveChosen) +
             pages.mapNotNull { (bot, page) -> state.completedReply(bot, page, since) }
         if (generation != session || !enabled || !allowed) return
         val repository = (context.applicationContext as NodApplication).repository
@@ -181,17 +181,9 @@ internal class PhoneAlerts(private val context: Context) {
             ERRORS -> LivePhase("Error")
             else -> LivePhase(if (item.task != null) "Done" else "Replied")
         }
+        // The saved alert goes up at once. Deferring it would lose the reply if Android froze the process here.
         post(item, state, phase)
-        if (item.channel == NEEDS) return
-        val session = generation
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (session == generation && enabled && allowed) runCatching {
-                if (liveKey() == item.key) {
-                    manager.cancel(LiveId)
-                    post(item, state)
-                }
-            }
-        }, 1_500)
+        if (item.channel != NEEDS) post(item, state)
     }
 
     fun isPosted(key: String) = liveKey() == key || manager.activeNotifications.any { it.tag == key && it.id == 1 }
