@@ -15,7 +15,7 @@ import java.util.Locale
 
 /** Main-thread, one instance per call. The controller owns turn boundaries and mute policy.
  * SpeechRecognizer doesn't expose its audio session for echo cancellation: use tap-to-interrupt.
- * Gemini uses the same focus and speech output but never starts this recognizer. */
+ * Gemini uses only the route and service lease, never Android recognition or TTS. */
 internal class CallAudio(
     context: Context,
     private val language: String,
@@ -47,13 +47,14 @@ internal class CallAudio(
     private val initTimeout = Runnable { fail("Speech output did not start. Check Android text-to-speech settings.") }
     private val listenTimeout = Runnable { fail("Speech recognition stopped responding. Try again.") }
 
-    fun start(background: Boolean) {
+    fun start(background: Boolean, direct: Boolean = false) {
         if (closed || engine != null) return
         if (!runCatching { route.acquire() }.getOrDefault(false)) {
             return fail("Audio is in use. Finish your other call and try again.")
         }
         if (background) lease.start(app)
         if (closed) return
+        if (direct) return onPrepared()
         main.postDelayed(initTimeout, 12_000)
         try {
             engine = TextToSpeech(app) { status -> main.post { prepared(status) } }

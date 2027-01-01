@@ -43,6 +43,7 @@ private val Context.pairingStore by preferencesDataStore("pairing")
 internal val appSignInKey = stringPreferencesKey("appSignIn")
 private val signInKey = stringPreferencesKey("modelSignIn")
 private val summaryKey = stringPreferencesKey("workSummary")
+private val liveKey = stringPreferencesKey("liveLines")
 private val chatKey = stringPreferencesKey("chatCache")
 private val retriesKey = stringPreferencesKey("retryRoots")
 private val unsentKey = stringPreferencesKey("unsent")
@@ -91,6 +92,7 @@ internal class PairingStore(internal val context: Context) {
             store.edit {
                 it.remove(summaryKey)
                 it.remove(chatKey)
+                it.remove(liveKey)
                 it.remove(unsentKey)
                 it.remove(retriesKey)
                 it.remove(drawerKey)
@@ -125,6 +127,11 @@ internal class PairingStore(internal val context: Context) {
     }
 
     // Same envelope as every other saved value: Keystore AES-GCM, bound to this pairing.
+    suspend fun liveLines() = signIn(liveKey)?.let { wire.decodeFromString<List<LiveLine>>(it) }.orEmpty()
+
+    suspend fun saveLive(lines: List<LiveLine>) = saveSignIn(
+        wire.encodeToString(kotlinx.serialization.builtins.ListSerializer(LiveLine.serializer()), lines), liveKey)
+
     suspend fun chat(): ChatCache? = signIn(chatKey)?.let { wire.decodeFromString<ChatCache>(it) }
 
     suspend fun saveChat(chat: ChatCache) = saveSignIn(wire.encodeToString(ChatCache.serializer(), chat), chatKey)

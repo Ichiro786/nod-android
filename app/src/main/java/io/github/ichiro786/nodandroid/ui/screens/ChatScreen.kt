@@ -185,7 +185,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     }
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val messages = remember(home.messages, home.outgoing, home.failedSends, home.retryRoots) { timeline(home.messages, home.outgoing, home.failedSends, home.retryRoots) }
+    val messages = remember(home.messages, home.outgoing, home.failedSends, home.retryRoots, home.liveLines, home.thread, home.botId, home.cleared) {
+        timeline(home.displayMessages(), home.outgoing, home.failedSends, home.retryRoots)
+    }
     val structure = home.streams
     val entries = remember(messages, structure, home.retryRoots) { chatEntries(messages, structure, home.retryRoots) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
@@ -532,9 +534,9 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 }
                             }
                         }
-                        val canReply = message.answerChoices == null && !message.pending && message.id !in home.hidden &&
+                        val canReply = !message.id.startsWith("live:") && message.answerChoices == null && !message.pending && message.id !in home.hidden &&
                             message.turnId !in home.verification && message.id !in home.failedSends
-                        val react: ((String) -> Unit)? = if (home.canReact(message) && "react:${message.id}" !in home.submitting) {
+                        val react: ((String) -> Unit)? = if (!message.id.startsWith("live:") && home.canReact(message) && "react:${message.id}" !in home.submitting) {
                             { emoji ->
                                 if (emoji != home.ownReaction(message)) recent = ArrayList((listOf(emoji) + recent).take(64))
                                 repository.react(message, emoji)

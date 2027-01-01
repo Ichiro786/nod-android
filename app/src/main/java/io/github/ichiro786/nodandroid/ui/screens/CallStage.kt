@@ -109,6 +109,7 @@ internal fun CallPanel(pose: CallPose, transcript: String, speaker: Boolean, rou
             val canvasWidth = minOf(if (compact) 184.dp else 200.dp, (maxWidth - 96.dp).coerceAtLeast(0.dp))
             val flight = LocalAgentSheet.current?.flight
             CallMark(Modifier.width(canvasWidth).fillMaxHeight()
+                .semantics { contentDescription = pose.label; liveRegion = LiveRegionMode.Polite }
                 .onGloballyPositioned {
                     flight?.stage = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
                 }.graphicsLayer {
@@ -118,7 +119,7 @@ internal fun CallPanel(pose: CallPose, transcript: String, speaker: Boolean, rou
                 Icon(if (speaker) NodIcons.Speak else Icons.Default.Call, "Speakerphone")
             }
         }
-        Text(notice ?: pose.label, Modifier.padding(horizontal = 16.dp).heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        if (notice != null) Text(notice, Modifier.padding(horizontal = 16.dp).heightIn(min = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -260,20 +261,20 @@ internal fun CallSetup() {
             }
             Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (model == null) "This phone’s voice" else "Gemini transcription · $model",
+                    Text(if (model == null) "This phone’s voice" else "Gemini Live · $model",
                         style = MaterialTheme.typography.titleMedium)
                     val recognition = when {
-                        model != null -> "Audio goes to Google for transcription."
+                        model != null -> "Google receives call audio and speaks directly. Host requests and results are shared with Gemini. Transcripts appear in this chat on this phone. API fees may apply."
                         voice.onDevice -> "Speech is recognized on this phone."
                         else -> "Speech is recognized by this phone’s speech service."
                     }
-                    Text("$recognition The transcript goes to your Nod. Android reads replies aloud. Its speech services may use the network.", color = colors.onSurfaceVariant,
+                    Text(if (model != null) recognition else "$recognition The transcript goes to your Nod. Android reads replies aloud. Its speech services may use the network.", color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium)
                     if (model == null) {
-                        Text("Add a Google AI Studio key to use Gemini for transcription.",
+                        Text("Add a Google AI Studio key to talk directly with Gemini Live.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         TextButton({ voice.settings() }) { Text("Add key") }
-                    } else TextButton({ voice.settings() }) { Text("Change speech service") }
+                    } else TextButton({ voice.settings() }) { Text("Choose model and voice") }
                     HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {

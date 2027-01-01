@@ -17,6 +17,7 @@ import io.github.ichiro786.nodandroid.data.*
 import io.github.ichiro786.nodandroid.ui.components.LocalVoicePose
 import io.github.ichiro786.nodandroid.ui.components.VoicePose
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.util.UUID
 
@@ -77,6 +78,7 @@ internal class VoiceController(private val app: Context, private val repository:
     val canStart get() = !active && !pose.mediaBusy && !pose.speaking
     private val home get() = repository.home.value
     private var audio: CallAudio? = null
+    private var live: GeminiLive? = null
     private var session = CallModel()
     private var input: Job? = null
     private var watcher: Job? = null
@@ -95,6 +97,7 @@ internal class VoiceController(private val app: Context, private val repository:
     fun configured() { configure = false; model = preferences.model; setup() }
     fun setup() {
         if (!canStart) return
+        model = preferences.model
         dismissEnded()
         error = null
         showSetup = true
@@ -161,17 +164,17 @@ internal class VoiceController(private val app: Context, private val repository:
                 if (!foreground) end()
             }, onSpoken = {
                 if (review) end() else { phase = CallPhase.Thinking; reply(home) }
-            }, onPrepared = { prepared = true; if (home.pendingReview) review() else listen() }, onRoute = { speaker = it })
+            }, onPrepared = { prepared = true; if (home.pendingReview) review() else model?.let { direct(owner, start, it) } ?: listen() }, onRoute = { speaker = it })
         audio = engine
         repository.keepCallLink(locked)
-        engine.start(locked)
+        engine.start(locked, direct = model != null)
         if (!active) return
         watcher = scope.launch {
             repository.home.collect { current ->
                 if (session !== owner || !active) return@collect
                 when {
                     !start.matches(current) -> end()
-                    !current.awake -> fail("Nod disconnected. Reconnect before trying again.")
+                    !current.awake && live == null -> fail("Nod disconnected. Reconnect before trying again.")
                     current.verification.isNotEmpty() -> fail("Finish payment verification on screen.")
                     current.pendingReview -> review()
                     turn != null -> reply(current)
@@ -184,7 +187,7 @@ internal class VoiceController(private val app: Context, private val repository:
                 if (!granted(RECORD_AUDIO)) { fail("Microphone permission was removed."); break }
                 val now = elapsedRealtime()
                 if (connected) seconds = ((now - since) / 1000).toInt()
-                if (home.holdsCall(phase, turn)) idle = now
+                if (home.holdsCall(phase, turn) || live != null && phase == CallPhase.Thinking) idle = now
                 prompting = now - idle >= 60000
                 if (now - idle >= 90000) fail(if (turn == null) "Ended after silence." else "Check chat for Nod’s reply.")
             }
@@ -211,27 +214,79 @@ internal class VoiceController(private val app: Context, private val repository:
         if (!active || muted || !prepared || turn != null || review) return
         val owner = session
         val id = owner.listen()
-        val google = model
-        val previous = input
         input = scope.launch {
-            previous?.join()
             delay(wait)
-            if (!owner.accepts(id)) return@launch
-            if (google == null) { audio?.listen(); return@launch }
-            phase = if (wait > 0) CallPhase.Reconnecting else CallPhase.Connecting
+            if (owner.accepts(id)) audio?.listen()
+        }
+    }
+
+    private fun direct(owner: CallModel, start: VoiceTarget, google: String) {
+        var busy = false
+        var playing = false
+        fun current() = active && session === owner && start.matches(home) && home.verification.isEmpty()
+        fun pose() {
+            phase = when {
+                busy -> CallPhase.Thinking
+                playing -> CallPhase.Speaking
+                else -> CallPhase.Listening
+            }
+        }
+        val call = GeminiLive(
+            onMic = { amplitude ->
+                if (current() && !muted) {
+                    if (!connected) signal(owner, owner.token, true, true)
+                    if (!playing) level = amplitude
+                    pose()
+                }
+            },
+            onSpeech = { amplitude ->
+                if (current()) {
+                    playing = amplitude != null
+                    level = amplitude ?: 0f
+                    pose()
+                }
+            },
+            onTranscript = { if (current()) { transcript = it; idle = elapsedRealtime() } },
+            save = { rows ->
+                if (start.matches(home) && session === owner && home.verification.isEmpty()) {
+                    val safe = rows.filter { repository.safeInput(it.second) }
+                    for ((role, text) in safe) history.add(if (role == "user") "You: $text" else "Nod: $text")
+                    repository.mirrorLive(safe)
+                }
+            },
+            ask = { query -> if (current() && focused && !muted) hostAnswer(start, query) else null },
+            busy = { if (current()) { busy = it; pose() } },
+            notice = { if (current()) error = it },
+            onRetry = {
+                busy = false
+                playing = false
+                phase = CallPhase.Reconnecting
+                level = 0f
+            })
+        live = call
+        val context = "Caller locale: ${locale.toLanguageTag()}. " +
+            if (home.botId == null) "Main Nod chat." else "A dedicated agent chat is selected."
+        input = scope.launch {
             try {
-                val text = transcribe(preferences.read(), google,
-                    ready = { signal(owner, id, true, false) },
-                    level = { signal(owner, id, false, true); if (owner.accepts(id)) level = it },
-                    partial = { partial(owner, id, it) })
-                finishTurn(owner, id, text)
+                call.run(preferences.read(), google, preferences.voice, context)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (!owner.accepts(id)) return@launch
-                val reconnect = if (e is LiveFailure && e.retry) owner.retry() else null
-                if (reconnect != null) { phase = CallPhase.Reconnecting; listen(reconnect) }
-                else fail((e as? LiveFailure)?.reason ?: "Couldn’t open the microphone or saved key. Check Voice settings.")
+                if (session === owner && active) fail((e as? LiveFailure)?.reason ?: "Check audio access and your Gemini Live settings.")
             }
+        }
+    }
+
+    private suspend fun hostAnswer(start: VoiceTarget, query: String): String? {
+        val id = UUID.randomUUID().toString()
+        if (!home.canSend || home.pendingReview || !repository.send(query, retryId = id)) return null
+        return withTimeoutOrNull(60000) {
+            val result = repository.home.first { state ->
+                !start.matches(state) || !state.online || state.pendingReview || state.verification.isNotEmpty() ||
+                    id in state.failedSends || state.stopped || state.spokenReply(id)?.complete == true ||
+                    state.messages.any { it.id == id && it.turnId != null && it.turnId == state.failedTurn?.id }
+            }
+            if (start.matches(result) && result.online && !result.pendingReview && result.verification.isEmpty())
+                result.spokenReply(id)?.takeIf { it.complete }?.text?.takeIf(repository::safeInput) else null
         }
     }
     private fun finishTurn(owner: CallModel, id: Long, value: String) {
@@ -251,6 +306,7 @@ internal class VoiceController(private val app: Context, private val repository:
     }
     private fun review() {
         if (review || !prepared) return
+        if (live != null) return fail("Review the pending request in chat. Voice cannot approve it.")
         if (!connected) return fail("Review the pending request in chat before calling.")
         review = true
         session.listen() // Invalidate queued microphone events before announcing review.
@@ -290,6 +346,7 @@ internal class VoiceController(private val app: Context, private val repository:
     fun interrupt() {
         if (phase != CallPhase.Speaking) return
         if (review) return end()
+        live?.let { it.interrupt(); return }
         audio?.interrupt()
         turn = null
         listen()
@@ -297,6 +354,7 @@ internal class VoiceController(private val app: Context, private val repository:
     private fun focus(gained: Boolean) {
         focused = gained
         if (!gained) {
+            if (live != null) return fail("Call ended because audio focus changed.")
             audio?.interrupt()
             if (review) return end()
             if (phase == CallPhase.Speaking) phase = CallPhase.Thinking
@@ -309,6 +367,12 @@ internal class VoiceController(private val app: Context, private val repository:
         muted = !muted
         session.mute(muted)
         audio?.setMuted(muted)
+        live?.let {
+            it.mute(muted)
+            level = 0f
+            idle = elapsedRealtime()
+            return
+        }
         if (muted) {
             input?.cancel()
             audio?.stopListening()
@@ -330,6 +394,8 @@ internal class VoiceController(private val app: Context, private val repository:
         phase = if (connected) CallPhase.Ended else CallPhase.Failed
         if (connected) seconds = ((elapsedRealtime() - since) / 1000).toInt()
         input?.cancel()
+        live?.finish()
+        live = null
         watcher?.cancel()
         clock?.cancel()
         try { audio?.close() } finally {

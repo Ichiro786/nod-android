@@ -36,6 +36,7 @@ internal data class Home(
     val hidden: Set<String> = emptySet(),
     val jump: String? = null,
     val messages: List<Message> = emptyList(),
+    val liveLines: List<LiveLine> = emptyList(),
     val retryRoots: Map<String, String> = emptyMap(),
     val outgoing: List<Message> = emptyList(),
     val streams: Streams = Streams(),
@@ -258,7 +259,9 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 val places = saved?.let { runCatching { store.drawer() }.getOrNull() }
                 val unsent = saved?.let { runCatching { store.unsent() }.getOrNull() }.orEmpty()
                 val roots = saved?.let { runCatching { store.retryRoots() }.getOrNull() }.orEmpty()
+                val live = saved?.let { runCatching { store.liveLines() }.getOrNull() }.orEmpty()
                 switch(saved?.first?.let(connect), saved?.second ?: PhoneSetup.Done, chat, unsent, roots)
+                data = data.copy(liveLines = live)
                 if (places != null) drawerState.value = places
                 saved?.let { runCatching { store.health() }.getOrNull() }?.let { healthState.value = it }
             } catch (_: Exception) {
@@ -595,7 +598,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             val victim = chats.entries.firstOrNull { it.value.outgoing.isEmpty() } ?: break
             chats.remove(victim.key)
         }
-        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, retryRoots = data.retryRoots, phoneSetup = data.phoneSetup,
+        data = Home(Connection.Checking, data.origin, bots = data.bots, botId = id, liveLines = data.liveLines, retryRoots = data.retryRoots, phoneSetup = data.phoneSetup,
             submitting = cached?.let { it.submitting.intersect(it.outgoing.map(Message::id).toSet()) }.orEmpty(),
             thread = cached?.thread.orEmpty(), cleared = cached?.cleared, messages = cached?.messages.orEmpty(),
             outgoing = cached?.outgoing.orEmpty(), failedSends = cached?.failedSends.orEmpty(), held = cached?.held.orEmpty(),
@@ -809,6 +812,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
         val (settled, due) = data.release(old)
         data = settled
         for (message in due) deliver(message)
+        val retained = data.liveLines.filter { it.thread == data.thread && (it.message.botId != botId || it.cleared == data.cleared) }
+        if (retained.size != data.liveLines.size) updateLive(retained)
         if (botId == null && carried.isNotEmpty()) {
             val mine = carried.filter { it.thread == s.threadId && it.cleared == s.chatClearedAt }
             carried = emptyList()
@@ -818,8 +823,8 @@ internal class NodRepository(private val store: PairingStore, private val connec
             pendingSends.forEach(::deliver)
         }
         keepUnsent()
+        if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context, s, old, data)
         if (ended) {
-            if (!foreground && old.syncReply && !data.syncReply) ReplyService.completed(store.context, s, old, data.tasks)
             doneJob?.cancel()
             doneJob = session.launch {
                 delay(3000)
@@ -990,6 +995,25 @@ internal class NodRepository(private val store: PairingStore, private val connec
         }
         checkNotNull(api).voice(file, body)
         refresh()
+    }
+
+    private val liveLock = Mutex()
+    private fun updateLive(lines: List<LiveLine>) {
+        data = data.copy(liveLines = lines)
+        session.launch {
+            liveLock.withLock {
+                runCatching { store.saveLive(data.liveLines) }.onFailure {
+                    ensureActive()
+                    data = data.copy(error = "Could not save this phone’s call history.")
+                }
+            }
+        }
+    }
+
+    fun mirrorLive(lines: List<Pair<String, String>>) {
+        if (data.thread.isBlank() || data.verification.isNotEmpty() || data.pairing) return
+        val safe = lines.filter { (role, text) -> role in setOf("user", "assistant") && safeInput(text) }
+        if (safe.isNotEmpty()) updateLive(data.withLiveLines(safe))
     }
 
     fun safeInput(text: String) = api?.pair?.safeInput(text) == true
