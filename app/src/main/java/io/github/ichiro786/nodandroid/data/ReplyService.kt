@@ -4,9 +4,9 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import io.github.ichiro786.nodandroid.MainActivity
-import io.github.ichiro786.nodandroid.R
+import android.os.SystemClock
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 
 /** The repository owns the socket. This service protects only an owner-initiated transfer. */
 internal class ReplyService : Service() {
@@ -17,10 +17,33 @@ internal class ReplyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         monitor?.cancel()
         try {
-            startForeground(TRANSFER, notification("Receiving a reply…"))
             val repository = (application as NodApplication).repository
+            val alerts = PhoneAlerts(applicationContext)
+            val manager = checkNotNull(getSystemService(NotificationManager::class.java))
+            manager.createNotificationChannel(NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW))
+            val tap = PendingIntent.getActivity(this, LiveId, Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+            fun update(home: Home) = home.workingAlert(alerts.liveEnabled)
+            var shown = update(repository.home.value)
+            startForeground(LiveId, notification(shown, tap))
+            active = this
             monitor = scope.launch {
+                var last = SystemClock.elapsedRealtime()
+                val updates = launch {
+                    repository.home.map(::update).distinctUntilChanged().conflate().collect {
+                        delay((last + 2_000 - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                        val home = repository.home.value
+                        val next = update(home)
+                        if (home.syncReply && next != shown) {
+                            runCatching { manager.notify(LiveId, notification(next, tap)) }
+                            shown = next
+                            last = SystemClock.elapsedRealtime()
+                        }
+                    }
+                }
                 repository.home.first { !it.syncReply }
+                updates.cancel()
+                finishTransfer()
                 stopSelf(startId)
             }
         } catch (_: RuntimeException) {
@@ -30,31 +53,38 @@ internal class ReplyService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun notification(update: Pair<Alert, LivePhase?>, tap: PendingIntent): Notification {
+        val (item, phase) = update
+        val notice = alertNotification(item, tap, phase) { null }
+        notice.flags = (notice.flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_ONLY_ALERT_ONCE) and
+            Notification.FLAG_AUTO_CANCEL.inv()
+        return notice
+    }
+
+    private fun finishTransfer() {
+        if (active !== this) return
+        active = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
     override fun onDestroy() {
+        finishTransfer()
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
-        private const val TRANSFER = 735
+        // Main-thread only. Release the service slot before posting a snapshot-backed terminal update.
+        private var active: ReplyService? = null
 
         fun start(context: Context) {
             runCatching { context.startForegroundService(Intent(context, ReplyService::class.java)) }
         }
 
-        fun completed(context: Context, state: Snapshot, old: Home, tasks: List<Task>) {
-            runCatching { PhoneAlerts(context).completed(state, old.botId, tasks) }
-        }
-
-        private fun Context.notification(text: String): Notification {
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(ONGOING, "Work in progress", NotificationManager.IMPORTANCE_LOW))
-            val tap = PendingIntent.getActivity(this, TRANSFER, Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(this, ONGOING).setSmallIcon(R.drawable.nod_status)
-                .setContentTitle("Nod").setContentText(text).setContentIntent(tap)
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).build()
+        fun completed(context: Context, state: Snapshot, old: Home, current: Home) {
+            active?.finishTransfer()
+            runCatching { PhoneAlerts(context.applicationContext).completed(state, old, current) }
         }
     }
 }

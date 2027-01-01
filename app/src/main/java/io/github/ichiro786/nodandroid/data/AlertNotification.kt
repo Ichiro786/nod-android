@@ -13,9 +13,11 @@ internal const val AlertReplyText = "nod.reply"
 internal fun Context.alertNotification(
     item: Alert,
     tap: PendingIntent,
+    livePhase: LivePhase? = null,
     actionIntent: (AlertAction) -> PendingIntent?,
 ): Notification {
-    fun builder() = Notification.Builder(this, item.channel)
+    val handoff = livePhase != null && item.channel in listOf(DONE, ERRORS)
+    fun builder() = Notification.Builder(this, if (handoff) ONGOING else item.channel)
         .setSmallIcon(R.drawable.nod_status)
         .apply { if (Build.VERSION.SDK_INT >= 29) setAllowSystemGeneratedContextualActions(false) }
 
@@ -24,8 +26,13 @@ internal fun Context.alertNotification(
         .setContentTitle(item.title).setContentText(item.body)
         .setContentIntent(tap).setAutoCancel(true)
         .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
-        .setStyle(if (item.messaging) item.messageStyle() else Notification.BigTextStyle().bigText(item.body))
+        .setStyle(if (item.messaging && livePhase == null) item.messageStyle() else Notification.BigTextStyle().bigText(item.body))
 
+    if (livePhase != null) notification.live(this, item.key, livePhase)
+    if (handoff) {
+        // Avoid an orphaned ongoing state if Android reclaims us during the short handoff.
+        notification.setTimeoutAfter(10_000)
+    }
     for (action in item.actions) {
         val intent = actionIntent(action) ?: continue
         val label = when (action) {

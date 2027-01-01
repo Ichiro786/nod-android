@@ -4,7 +4,9 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import io.github.ichiro786.nodandroid.MainActivity
-import io.github.ichiro786.nodandroid.R
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.time.*
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -32,6 +34,16 @@ internal class PhoneAlerts(private val context: Context) {
     val prefs = context.getSharedPreferences("local_alerts", Context.MODE_PRIVATE)
     val enabled get() = prefs.getBoolean("enabled", false)
     val allowed get() = manager.areNotificationsEnabled()
+    val liveEnabled get() = enabled && prefs.getBoolean("ongoing", false)
+    val promotionAllowed get() = Build.VERSION.SDK_INT >= 36 && runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+    private fun liveKey() = manager.activeNotifications.firstOrNull { it.id == LiveId && it.tag == null }
+        ?.notification?.extras?.getString(LiveKey)?.takeUnless { it == "transfer" }
+
+    fun setLive(enabled: Boolean) {
+        prefs.edit().putBoolean("ongoing", enabled).apply()
+        if (!enabled && liveKey() != null) manager.cancel(LiveId)
+    }
+
     val generation get() = prefs.getString("generation", null)
 
     fun disableRemote() = PushConfig.enable(context, false)
@@ -66,6 +78,7 @@ internal class PhoneAlerts(private val context: Context) {
         val replies = home.messages.filter { it.role == "assistant" }.takeLast(50).map { "reply:${it.id}" }
         val keys = (items.map { it.key } + replies).toSet()
         remember(keys)
+        if (liveKey() in keys) manager.cancel(LiveId)
         manager.activeNotifications.filter { posted ->
             val tag = posted.tag ?: return@filter false
             tag in keys || home.tasks.any { tag.startsWith("task:${it.id}:") } ||
@@ -110,40 +123,87 @@ internal class PhoneAlerts(private val context: Context) {
 
     private fun reconcile(items: List<Alert>, latest: List<String>, silent: Boolean, repository: NodRepository, state: Snapshot) {
         val current = items.flatMap { it.keys }.toSet() + latest
-        manager.activeNotifications.filter { it.tag != null && it.tag !in current }.forEach { manager.cancel(it.tag, it.id) }
+        val stale = manager.activeNotifications.filter { it.tag != null && it.tag !in current }
         val seen = seen().toMutableSet()
         val added = mutableListOf<String>()
-        for (item in items.take(200)) {
+        val active = liveKey()
+        if (active != null && active !in current) manager.cancel(LiveId)
+        val canUseSlot = !repository.home.value.syncReply
+        var slotFree = canUseSlot && (active == null || active !in current)
+        for (item in items.preferredAlerts().take(200)) {
             // A task and its reply share identifiers, so whichever arrives first is the only alert.
             val known = item.keys.any { it in seen }
             seen += item.keys
             added += item.keys
-            if (!known && !silent && (!repository.isVisible || repository.home.value.botId != item.bot)) post(item, state)
+            if (silent || (repository.isVisible && repository.home.value.botId == item.bot)) continue
+            if (item.channel == ONGOING) {
+                if (liveEnabled && (slotFree || (canUseSlot && active == item.key))) {
+                    post(item, state, LivePhase("Working", 1))
+                    slotFree = false
+                }
+            } else if (!known || upgrade(item)) {
+                if (slotFree && liveEnabled && (item.channel == NEEDS || item.task != null && active?.startsWith("task:${item.task}:") == true)) {
+                    transition(item, state)
+                    slotFree = false
+                } else post(item, state)
+            }
         }
+        stale.forEach { manager.cancel(it.tag, it.id) }
         remember(added)
     }
 
     /** A reply that finished while the app was in the background, from the snapshot that ended it. */
-    fun completed(state: Snapshot, bot: String?, tasks: List<Task>) {
+    fun completed(state: Snapshot, old: Home, current: Home) {
         if (!enabled || !allowed) return
-        val page = state.alertPage(bot, state.messages)
-        val last = page.lastOrNull { it.role == "assistant" && actionId.matches(it.id) }
-        val item = state.completedReply(bot, page) ?: alerts(emptyList(), page, false).lastOrNull()
-            ?: last?.let { Alert("reply:${it.id}", DONE, bot = bot, message = it.id, body = "Your reply is ready") } ?: return
+        val item = state.terminalAlert(old, current) ?: return
         val known = seen().toSet()
-        if (item.keys.any { it in known }) return
-        val linked = tasks.filter { it.status == "done" && it.botId == bot && it.finishMessageId == item.message }
+        if (item.keys.any { it in known } && !upgrade(item)) return
+        val linked = current.tasks.filter { item.message != null && it.status == "done" && it.botId == item.bot && it.finishMessageId == item.message }
             .map { "task:${it.id}:done" }
         remember(item.keys + linked)
-        post(item, state)
+        if (liveEnabled) transition(item, state) else post(item, state)
     }
 
-    fun isPosted(key: String) = manager.activeNotifications.any { it.tag == key && it.id == 1 }
-    fun dismiss(key: String) = manager.cancel(key, 1)
+    // A late message may enrich a still-visible placeholder, but must never resurrect a dismissed one.
+    private fun upgrade(item: Alert): Boolean {
+        if (!item.messaging) return false
+        val stale = manager.activeNotifications.firstOrNull {
+            it.id == 1 && it.notification.extras.getBoolean("nod.placeholder") &&
+                (it.tag in item.keys || item.turn != null && item.turn == it.notification.extras.getString("nod.turn"))
+        } ?: return false
+        if (stale.tag != item.key) manager.cancel(stale.tag, stale.id)
+        return true
+    }
+
+    private fun transition(item: Alert, state: Snapshot) {
+        val phase = when (item.channel) {
+            NEEDS -> LivePhase("Needs you")
+            ERRORS -> LivePhase("Error")
+            else -> LivePhase(if (item.task != null) "Done" else "Replied")
+        }
+        post(item, state, phase)
+        if (item.channel == NEEDS) return
+        val session = generation
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (session == generation && enabled && allowed) runCatching {
+                if (liveKey() == item.key) {
+                    manager.cancel(LiveId)
+                    post(item, state)
+                }
+            }
+        }, 1_500)
+    }
+
+    fun isPosted(key: String) = liveKey() == key || manager.activeNotifications.any { it.tag == key && it.id == 1 }
+    fun dismiss(key: String) {
+        if (liveKey() == key) manager.cancel(LiveId)
+        manager.cancel(key, 1)
+    }
 
     /** Replaces a used Reply button. Direct reply keeps its spinner until the notification is updated. */
     fun status(target: AlertTarget, text: String) {
         if (!enabled || !allowed || generation != target.generation) return
+        if (liveKey() == target.key) manager.cancel(LiveId)
         val channel = if (target.key.startsWith("question:")) NEEDS else DONE
         val item = Alert(target.key, channel, target.task, target.bot, target.message, body = text)
         val notification = context.alertNotification(item, tap(item)) { null }
@@ -160,12 +220,16 @@ internal class PhoneAlerts(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun post(item: Alert, state: Snapshot) {
+    private fun post(item: Alert, state: Snapshot, phase: LivePhase? = null) {
         val session = generation ?: return
-        val notification = context.alertNotification(item, tap(item)) { action ->
+        val notification = context.alertNotification(item, tap(item), phase) { action ->
             item.target(state, session, action)?.let(context::alertAction)
         }
-        manager.notify(item.key, 1, notification)
+        if (item.channel == DONE && !item.messaging) {
+            notification.extras.putBoolean("nod.placeholder", true)
+            notification.extras.putString("nod.turn", item.turn)
+        }
+        if (phase == null) manager.notify(item.key, 1, notification) else manager.notify(LiveId, notification)
     }
 }
 

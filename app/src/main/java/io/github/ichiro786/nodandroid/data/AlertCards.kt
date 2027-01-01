@@ -51,7 +51,7 @@ internal fun Snapshot.reviewCard(
 }
 
 private val likelyCode = Regex("""(?<!\p{Nd})(?:\p{Nd}[ -]?){5,8}(?!\p{Nd})""")
-private fun String.previewable() = safeApprovalText(this) && !likelyCode.containsMatchIn(this)
+internal fun String.previewable() = safeApprovalText(this) && !likelyCode.containsMatchIn(this)
 private fun String.preview(limit: Int = 360): String {
     val plain = trim().replace(Regex("""\s+"""), " ")
     if (plain.length <= limit) return plain
@@ -87,16 +87,23 @@ private fun Message.pendingAlert(): Alert? {
         title = "Nod has a question", body = "${text.preview(220)}\n${options.preview(240)}", revision = alertRevision())
 }
 
-private fun Message.completionText(): String? {
-    if (row != ChatRow.Reply || !actionId.matches(id) || approval != null || answerChoices != null ||
-        answerChoicesPending || interaction != null || choiceAnswer != null || failure() != null ||
-        cardAnswer || cardChoice || audioCaption != null || retryable) return null
-    return (displayText ?: text).takeIf { it.previewable() }?.preview()
+// Rendering visible text and authorizing a follow-up are separate decisions.
+internal fun Message.completionText(): String? {
+    if (row != ChatRow.Reply || pending || choiceAnswer != null || cardAnswer || cardChoice) return null
+    return (displayText ?: replyText).takeIf { it.previewable() }?.preview()
 }
 
 private fun List<Message>.canFollowUp(target: Message) = lastOrNull() == target &&
     count { it.id == target.id } == 1 && none { it.pending } && target.presentation == null &&
-    target.suggestions == null && target.attachments.isEmpty() && target.displayText == null
+    target.suggestions == null && target.attachments.isEmpty() && target.displayText == null &&
+    actionId.matches(target.id) && target.answerChoices == null && !target.answerChoicesPending &&
+    target.interaction == null && target.failure() == null && target.audioCaption == null && !target.retryable
+
+internal fun List<Message>.replyPreview(latest: Message): String? = latest.completionText()
+    ?: if (latest.turnId == null || latest.displayText != null || latest.replyText.isNotBlank()) null
+    else asReversed().firstNotNullOfOrNull {
+        if (it.turnId == latest.turnId && it.botId == latest.botId) it.completionText() else null
+    }
 
 internal fun Snapshot.completedReply(bot: String?, page: List<Message>, since: Instant? = null): Alert? {
     val visible = alertPage(bot, page)
@@ -104,8 +111,8 @@ internal fun Snapshot.completedReply(bot: String?, page: List<Message>, since: I
     if (latest.role != "assistant" || latest.pending || !actionId.matches(latest.id)) return null
     val turn = turns.singleOrNull { it.id == latest.turnId && it.botId == bot && it.owner && it.status == "succeeded" } ?: return null
     if (!actionId.matches(turn.id) || (since != null && runCatching { Instant.parse(latest.createdAt) >= since }.getOrDefault(false).not())) return null
-    val text = latest.completionText()
-    val canReply = text != null && visible.canFollowUp(latest) && verificationRequests.isEmpty()
+    val text = visible.replyPreview(latest)
+    val canReply = latest.completionText() != null && visible.canFollowUp(latest) && verificationRequests.isEmpty()
     val sender = latest.speakerName ?: bots.singleOrNull { it.id == bot }?.name
     return Alert("reply:${latest.id}", DONE, bot = bot, message = latest.id, turn = turn.id,
         actions = if (canReply) listOf(AlertAction.Reply) else emptyList(),
@@ -131,14 +138,52 @@ internal fun alerts(tasks: List<Task>, messages: List<Message>, ongoing: Boolean
         // messageId is often the *user's* request. Only a finishMessageId can authorize a follow-up.
         val finish = if (channel == DONE) page.singleOrNull { it.id == task.finishMessageId && it.role == "assistant" } else null
         val title = task.title.takeIf { it.previewable() }?.preview(100)
-        val reply = finish?.completionText()
-        val detail = task.headline.takeIf { it.previewable() }?.preview()
-        val canReply = title != null && finish != null && reply != null && page.canFollowUp(finish) &&
+        val reply = finish?.let(page::replyPreview)
+        val detail = (if (channel == ERRORS) plainFailure(task.result.ifBlank { task.headline }) else task.headline)
+            .takeIf { it.previewable() }?.preview()
+        val canReply = title != null && finish != null && finish.completionText() != null && page.canFollowUp(finish) &&
             task.result.let { it.isBlank() || it.previewable() }
         Alert("task:${task.id}:${task.status}", channel, task.id, task.botId, finish?.id,
             actions = if (canReply) listOf(AlertAction.Reply) else emptyList(),
             title = if (title == null) "Nod · $status" else "$status · $title",
-            body = if (title == null) "Open Nod for an update" else reply ?: detail ?: "Open Nod for details",
+            body = reply ?: detail ?: "Open Nod for details", messaging = reply != null,
             turn = finish?.turnId, revision = if (canReply) finish?.alertRevision(task) else null)
     }).distinctBy { it.key }
+}
+
+/** Only the just-ended owner turn can contribute a fallback. Never borrow a previous answer. */
+internal fun Snapshot.terminalAlert(old: Home, current: Home): Alert? {
+    if (old.thread != threadId || current.stopped || current.syncExpired) return null
+    val bot = old.botId
+    val page = alertPage(bot, messages)
+    val sent = old.outgoing.map { it.id }.toSet() + old.accepted
+    val candidates = old.turns + old.awaitingTurns + old.delegated.map { it.turnId } +
+        page.filter { it.id in sent }.mapNotNull { it.turnId }
+    val turn = turns.filter { it.botId == bot && it.id in candidates && it.owner }.maxByOrNull { it.createdAt }
+    val last = page.lastOrNull { it.role == "assistant" && it.turnId in candidates && actionId.matches(it.id) }
+    if (last?.pending == true) return last.pendingAlert()
+    val changed = current.tasks.filter { task -> task.botId == bot && old.tasks.any { it.id == task.id && it.status == "working" } }
+    val task = alerts(changed, page, false).firstOrNull { it.task != null }
+    if (turn == null) return task
+    if (turn.status == "failed") {
+        val reason = last?.takeIf { it.turnId == turn.id && it.failure() != null }?.completionText()
+        return task ?: Alert("error:${turn.id}", ERRORS, bot = bot, title = "Nod couldn’t finish",
+            body = reason ?: "Open the chat to review or retry")
+    }
+    if (turn.status != "succeeded") return task
+    completedReply(bot, page)?.takeIf { it.turn == turn.id }?.let { return it }
+    if (last == null || last.turnId != turn.id) return task
+    val text = page.replyPreview(last)
+    return Alert("reply:${last.id}", DONE, bot = bot, message = last.id, turn = turn.id,
+        body = text ?: "Your reply is ready", messaging = text != null)
+}
+
+internal fun List<Alert>.preferredAlerts(): List<Alert> = sortedByDescending {
+    when {
+        it.channel == NEEDS -> 4
+        it.messaging && it.actions.isNotEmpty() -> 3
+        it.messaging -> 2
+        it.channel == ONGOING -> 0
+        else -> 1
+    }
 }

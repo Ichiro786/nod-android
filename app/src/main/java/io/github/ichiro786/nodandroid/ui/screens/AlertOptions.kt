@@ -30,6 +30,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
     var dismissed by remember { mutableStateOf(alerts.prefs.getBoolean("dismissed", false)) }
     var asked by remember { mutableStateOf(alerts.prefs.getBoolean("asked", false)) }
     var ongoing by remember { mutableStateOf(alerts.prefs.getBoolean("ongoing", false)) }
+    var promoted by remember { mutableStateOf(alerts.promotionAllowed) }
     val scope = rememberCoroutineScope()
     var stopping by remember { mutableStateOf(false) }
     var remoteFailure by remember { mutableStateOf(false) }
@@ -37,6 +38,7 @@ internal fun AlertOptions(prompt: Boolean = false) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         allowed = alerts.allowed
         enabled = alerts.enabled
+        promoted = alerts.promotionAllowed
     }
     fun enable() {
         enabled = alerts.enable()
@@ -69,10 +71,19 @@ internal fun AlertOptions(prompt: Boolean = false) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(ongoing, {
                     ongoing = it
-                    alerts.prefs.edit().putBoolean("ongoing", it).apply()
+                    alerts.setLive(it)
                 })
-                Text("Include work in progress")
+                Text("Live Alerts for work in progress")
             }
+            if (Build.VERSION.SDK_INT >= 36) {
+                TextButton({
+                    fun open(action: String) = runCatching {
+                        context.startActivity(Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                    open(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                        .onFailure { open(Settings.ACTION_APP_NOTIFICATION_SETTINGS) }
+                }) { Text(if (promoted) "Live updates allowed · Manage" else "Live updates off · Open Android settings") }
+            } else Text("This Android version shows ongoing notifications without a status chip.")
         }
         if (remoteFailure) Text("Local alerts are off. The host did not confirm device removal. Revoke this phone on your computer.")
         if (enabled || prompt) FilledTonalButton({
