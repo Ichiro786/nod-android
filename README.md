@@ -1,80 +1,131 @@
-# Nod for Android
+<p align="center"><img src="docs/assets/banner.svg" alt="Nod for Android" width="100%"></p>
 
-An unofficial native Android client for [Nod](https://github.com/n8n-io/nod).
-The Nod name and logo belong to n8n. This project is independent of n8n.
+<p align="center">
+  <a href="https://github.com/Ichiro786/nod-android/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/Ichiro786/nod-android/actions/workflows/android.yml/badge.svg"></a>
+  <img alt="Version 0.19.6" src="https://img.shields.io/badge/version-0.19.6-ff9ebc">
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84">
+  <img alt="Kotlin Compose" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff">
+</p>
 
-The app connects to your self-hosted Nod server. Your computer runs the agent and
-needs to stay online. This client targets Nod **v0.11.4**, still works with
-v0.11.2 servers, and needs Android 8.0 or newer. The v0.11.4 support was checked against
-Nod's source, not yet against a live v0.11.4 server (see `docs/PARITY.md`).
+**Nod for Android** is an unofficial, native Android client for
+[Nod](https://github.com/n8n-io/nod), n8n's open-source personal agent. Your
+self-hosted Nod server runs the agent; this app is the polished phone remote
+for it: chat, approvals, browser handoffs, voice calls, tasks, memory, vault,
+models, and proactivity, designed feel-first with Material 3 Expressive.
 
-## Features
+> The Nod name and logo belong to n8n. This project is independent of n8n.
+> It targets Nod **v0.11.4** (v0.11.2 servers still work) and Android **8.0+**.
 
-- Main and bot chats with streaming Markdown, swipe to reply, long-press reactions,
-  quote selection, queued follow-ups, steering, retry, attachments, captioned audio and offline read-aloud.
-- Pick a bot with @, review delegated tasks and jump to the question or result in chat.
-  Use **+ → Clear chat** in the main conversation to start fresh.
-- Approve supported actions, answer questions, and take control of the browser
-  when Nod requests it. Add logins through a biometric vault form. Review eligible payment checks in a secure biometric sheet.
-  Finish unsupported or ambiguous requests on your computer. Never send codes in chat.
-- Manage model connections and reasoning, apps, channels, tasks, schedules, memory,
-  skills and alert preferences. Review spending and pending decisions in Activity.
-- Preview artifacts and save new versions of supported CSV, TSV and XLSX sheets.
-- A nine-pose avatar, floating navigation, system, light, dark and AMOLED themes,
-  and Material You on Android 12 or newer.
+## Highlights
 
-Live updates use SSE. Optional background checks use Android JobScheduler. See [compatibility and release checks](docs/PARITY.md).
+- **Feel-first chat** — streaming Markdown, swipe-to-reply, long-press blur
+  popout with reactions and emoji, queued follow-ups, steering, retry-in-place
+  (one bubble, no duplicates), tappable link pills, adaptive bubbles, and a
+  nine-pose living avatar (thinking, working, listening, needs-you heartbeat…).
+- **Floating dock** — one-bar composer with dictation mic and live-call button
+  that morphs into Send as you type; the pill nav floats, hides on scroll, and
+  returns on idle. Swipe up or long-press the composer for model & reasoning.
+- **AGUI in chat** — agent questions render as native controls: switches,
+  segmented pills, toggle chips, sliders snapped to real host options,
+  date/time/color/rating chips, and bounded agent-generated cards. Malformed
+  cards degrade to inert text, never to unsafe actions.
+- **Approvals that respect you** — complete, safe, read-only approvals
+  (including MCP) can be approved in-app; credential, payment, sign-in, and
+  ambiguous requests stay on your computer. Biometric vault and payment sheets.
+- **Rich notifications + Live Alerts** — reply previews, Approve/Decline, and
+  validated inline replies from the lock screen; Android 16 promoted ongoing
+  notifications surface Working / Needs you / Replied as a live activity
+  (ColorOS 17 Live Alerts included, OEM permitting).
+- **Gemini Live voice calls** — optional, with your own Google AI Studio key:
+  direct audio-to-audio talk, fetched models and voices, barge-in, transcripts
+  mirrored into chat, and actions routed through your Nod host so tools work.
+  No key? Honest on-device speech fallback.
+- **Browser work, visible** — live browser cards while streaming, handoff and
+  takeover through the verified Browser pane.
+- **Background continuation** — replies keep streaming after you leave the app,
+  with a completion notification when they're ready.
+- **Everything else** — bots and delegated tasks, apps/channels, schedules,
+  memory and trust controls, skills, artifacts, spending and Activity,
+  model/provider management (including OpenAI-compatible endpoints),
+  light/dark/AMOLED/Material You themes, and reduced-motion support.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screens/after/chat-working.webp" width="24%" alt="Chat">
+  <img src="docs/screens/after/cards-approval-dark.webp" width="24%" alt="Approval card">
+  <img src="docs/screens/after/tasks.webp" width="24%" alt="Tasks">
+  <img src="docs/screens/after/settings.webp" width="24%" alt="Settings">
+</p>
+<p align="center">
+  <img src="docs/screens/after/drawer.webp" width="24%" alt="Sidebar">
+  <img src="docs/screens/after/trust-vault.webp" width="24%" alt="Vault">
+  <img src="docs/screens/after/activity.webp" width="24%" alt="Activity">
+  <img src="docs/screens/after/amoled-chat.webp" width="24%" alt="AMOLED chat">
+</p>
 
 ## Pair your phone
 
-1. Run Nod in self-hosted server mode and configure a model on your computer.
-   The desktop app's local-only mode cannot accept a phone connection.
-2. Set `NOD_PUBLIC_URL` to the HTTPS origin your phone can reach, such as
-   `https://nod.example.com`. Keep `NOD_AUTH_TOKEN` enabled. Restart the server
-   and check that Nod opens from the phone.
-3. Tap **Start nodding** to scan a privately generated QR code. A valid scan
-   starts connecting immediately. Tap **Connect to a Nod server** from Welcome
-   to go straight to the manual form. Paste a link in this format or enter the
-   HTTPS origin and token.
+1. Run Nod in **self-hosted server mode** and configure a model. The desktop
+   app's local-only mode cannot accept a phone connection; your computer needs
+   to stay online.
+2. Set `NOD_PUBLIC_URL` to the HTTPS origin your phone can reach (for example
+   `https://nod.example.com`), keep `NOD_AUTH_TOKEN` enabled, restart, and
+   confirm Nod opens from the phone.
+3. In the app, tap **Start nodding** to scan a privately generated QR code, or
+   **Connect to a Nod server** and paste a pairing link:
 
    ```text
    nodpair://v1?u=https%3A%2F%2Fnod.example.com&t=<NOD_AUTH_TOKEN>
    ```
 
-4. For pasted or manual details, check the address and tap **Connect**. The app verifies `/api/session` before
-   storing the pairing encrypted with an Android Keystore key.
+4. The app verifies `/api/session` before storing the pairing encrypted with
+   an Android Keystore key.
 
-The token and QR grant full owner access. Never share them or put them in screenshots.
-Use **Settings → Change server URL** only for a trusted new address of the same
-server. It sends your saved token to that address. **Disconnect** removes the
-local pairing. If the phone or token is lost, rotate the server token and pair again.
+The token and QR grant full owner access: never share them or put them in
+screenshots. **Disconnect** removes the local pairing; if the phone or token
+is lost, rotate the server token and pair again.
 
-## Cloudflare Tunnel
+### Cloudflare Tunnel
 
-A private HTTPS network is also suitable. For a named Cloudflare Tunnel, route a
-stable HTTPS hostname through cloudflared to `http://127.0.0.1:4310` on the
-server host. Keep the port bound to loopback. Preserve the public Host header,
-match `NOD_PUBLIC_URL` exactly and allow streaming on `/api/events`.
-A public hostname exposes the agent to the internet. Restrict access and rate-limit
-authentication attempts. The app supports bearer authentication and cannot complete
-a browser-based access challenge. If a temporary hostname changes, update Nod,
-restart it and change the URL on the phone.
+Route a stable HTTPS hostname through cloudflared to `http://127.0.0.1:4310`,
+keep the port on loopback, match `NOD_PUBLIC_URL` exactly, and allow streaming
+on `/api/events`. A public hostname exposes the agent to the internet:
+restrict access and rate-limit authentication. The app uses bearer auth and
+cannot complete a browser-based access challenge.
 
 ## Build
 
-Use JDK 17, SDK Platform 37.2 and Build Tools 36.0.0. Set `ANDROID_HOME` or
-configure `local.properties`.
+JDK 17, SDK Platform 37.2, Build Tools 36.0.0. Set `ANDROID_HOME` or
+`local.properties`, then:
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Install `app/build/outputs/apk/debug/app-debug.apk` for development.
-See [PR notes](PR-NOTES.md) for CI signing, compatibility and phone checks.
+CI builds and tests every push and pull request, and produces signed release
+artifacts (universal + arm64 APK, AAB) when signing secrets are present.
+See [PR notes](PR-NOTES.md) for signing and phone checks.
 
-## Screenshots
+## Documentation
 
-Phone screenshots will be added after device testing.
+| Doc | What's inside |
+| --- | --- |
+| [Parity](docs/PARITY.md) | Host compatibility and feature parity |
+| [AGUI](docs/AGUI.md) | Dynamic asks, cards, and their safety bounds |
+| [Cards](docs/CARDS.md) | Presentation card schema |
+| [Browser](docs/BROWSER.md) | Browser pane, handoff, takeover |
+| [Live Alerts](docs/LIVE-ALERTS.md) | Android 16 / ColorOS 17 live activity |
+| [Perfect audit](docs/PERFECT-AUDIT.md) | Daily-agent completeness audit |
+| [Changelog](CHANGELOG.md) | Release history |
 
-Geist and Geist Mono (Vercel) and Roboto Flex (Google) are bundled under the SIL Open Font
-License 1.1. See [licenses](licenses/).
+## Status
+
+`0.19.6` is the first public release line: feature-complete against the
+v0.11.4 host for daily personal-agent use, with a small set of host-blocked
+items capability-gated until Nod's host advertises them (see
+[Parity](docs/PARITY.md)). Device feel is the verdict; reports with
+screenshots or video are gold.
+
+Geist, Geist Mono, and Roboto Flex are bundled under the SIL Open Font
+License 1.1; see [licenses](licenses/).

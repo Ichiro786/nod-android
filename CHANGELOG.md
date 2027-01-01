@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.19.6 (34) — first public release line
+
+- Full-ring Nod mark everywhere: launcher (light/dark/themed), splash,
+  avatar, notification and Live Alert icons. No notch where the dot sits.
+- Gemini Live direct voice calls with fetched models/voices, barge-in,
+  transcripts in chat, and host-routed actions; on-device fallback.
+- Android 16 / ColorOS 17 Live Alerts for Working / Needs you / Replied.
+- Notification reply previews always shown; no lingering generic alerts.
+- Adaptive chat bubbles that hug short replies.
+- AGUI audit: date/time/color/rating chips, written responses, draft undo.
+
+## 0.19.4 (32)
+
+- Floating dock: pill nav truly floats 8dp under a one-bar composer, hides
+  on scroll, composer drops to the bottom.
+- Duet-style composer: dictation mic + live-call button morphing to Send.
+- Model picker by swipe-up / long-press on the composer.
+- Voice call stage with reactive Nod ring/waveform and ended-duration card.
+- Avatar sheet close animation lands exactly on the header mark.
+- Muse-style soft top fade; daily-agent completeness audit.
+
+## 0.19.3 (31)
+
+- In-app M3E approval cards for complete, safe, read-only approvals.
+- Dynamic AGUI asks mapped to real host options; bounded agent cards.
+- Rich notifications with previews, actions, and validated inline replies.
+
+## 0.19.2 (30)
+
+- Tappable, copyable link pills in chat; host-relative sign-in links open.
+- Needs-you avatar: still centered ring, heartbeat ball in the middle.
+
+## 0.19.1 (29)
+
+- Profile photo picker that survives ColorOS; dark sheet contrast fix.
+- Background continuation with completion notification.
+- Retry-in-place without duplicate bubbles; distinct thinking/working motion.
+- Browser handoff visible while streaming.
+
+## 0.18.2 (27)
+
+- Sidebar reorganization, bot switch/reorder, profile photo and name,
+  stronger connection handling, themed splash with no white flash.

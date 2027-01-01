@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0b0f"/><stop offset=".55" stop-color="#17121c"/><stop offset="1" stop-color="#241423"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".78" cy=".2" r=".65">
+      <stop offset="0" stop-color="#ff8fb3" stop-opacity=".35"/><stop offset="1" stop-color="#ff8fb3" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="360" fill="url(#bg)"/><rect width="1200" height="360" fill="url(#glow)"/>
+  <g transform="translate(150 72)">
+    <circle cx="108" cy="108" r="82" fill="none" stroke="#ffffff" stroke-width="34"/>
+    <circle cx="172" cy="44" r="34" fill="#ff9ebc"/>
+  </g>
+  <text x="430" y="158" font-family="Inter,system-ui,sans-serif" font-size="92" font-weight="800" fill="#ffffff" letter-spacing="-3">Nod for Android</text>
+  <text x="434" y="218" font-family="Inter,system-ui,sans-serif" font-size="34" fill="#d8cdd8">Your personal agent, beautifully in your pocket.</text>
+  <text x="434" y="272" font-family="Inter,system-ui,sans-serif" font-size="24" fill="#ff9ebc">Native Kotlin · Jetpack Compose · Material 3 Expressive</text>
+</svg>
