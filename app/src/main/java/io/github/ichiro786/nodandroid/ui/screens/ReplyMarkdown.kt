@@ -228,7 +228,7 @@ internal fun ReplyText(text: String, links: UriHandler, streaming: Boolean = fal
 
 @Composable
 private fun ReplyBlock(text: String, keep: Boolean) {
-    if (text.all { it.isLetterOrDigit() || it in " ,.!?…’'" }) {
+    if (plainReply(text)) {
         Text(text, style = MaterialTheme.typography.bodyLarge)
         return
     }

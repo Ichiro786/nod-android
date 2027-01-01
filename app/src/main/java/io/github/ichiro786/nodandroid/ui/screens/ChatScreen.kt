@@ -494,7 +494,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                         if (entry.streaming) {
                             val rendered = flowingText(streamText(repository, message).orEmpty())
                             if (rendered.isBlank()) ReplyPill("Writing")
-                            else Bubble(available) { ReplyText(rendered, links, streaming = true) }
+                            else Bubble(available, reply = rendered) { ReplyText(rendered, links, streaming = true) }
                             if (canRead && speaking?.key != entry.key && message.turnId !in home.background) {
                                 TextButton({ read(entry) }, Modifier.padding(start = ReplyGutter - 12.dp)) { Text("Read live reply") }
                             }
@@ -647,7 +647,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                     if (text.isNotBlank()) {
                                         if (message.id in deliveries) ReplyText(text, links)
                                         else ReplySwipe(textEnabled && canReply, { startReply(message) }) {
-                                            Bubble(available, older, newer) { quoteBlock(); ReplyText(text, links) }
+                                            Bubble(available, older, newer, reply = if (quote == null) text else null) { quoteBlock(); ReplyText(text, links) }
                                         }
                                     }
                                     if (card != null) Presentation(card, repository, links)
@@ -853,19 +853,20 @@ internal val ReplyGutter = 16.dp
 @Composable
 private fun Bubble(
     available: androidx.compose.ui.unit.Dp, older: Boolean = false, newer: Boolean = false,
-    mine: Boolean = false, body: @Composable () -> Unit,
+    mine: Boolean = false, reply: String? = null, body: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
     val top by animateDpAsState(if (older) 8.dp else 24.dp, motion, label = "Older corner")
     val bottom by animateDpAsState(if (newer) 8.dp else 24.dp, motion, label = "Newer corner")
     val shape = if (mine) RoundedCornerShape(24.dp, top, bottom, 24.dp) else RoundedCornerShape(top, 24.dp, 24.dp, bottom)
-    val limit = if (mine) minOf(480.dp, available * .88f) else minOf(552.dp, available)
+    val limit = if (mine) minOf(480.dp, available * .88f) else minOf(552.dp, available * (reply?.let(::replyWidthFraction) ?: 1f))
+    val resize = if (mine) Modifier else Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(Modifier.widthIn(max = limit), shape = shape,
             color = if (mine) colors.secondaryContainer else colors.surfaceContainerHigh,
             contentColor = if (mine) colors.onSecondaryContainer else colors.onSurface) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(resize.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 body()
             }
         }
