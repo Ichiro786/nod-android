@@ -175,7 +175,8 @@ internal data class Message(
             if (words.length > 4_000) return ReviewBlock.Incomplete
             if (words.isNotBlank()) textBlock(words)?.let { return it }
         }
-        return if (request.questionOnly) request.questionBlock(text) else null
+        if (!request.questionOnly) return null
+        return request.questionBlock(text) ?: ReviewBlock.Mismatch.takeIf { request.questionWrite && !request.describedBy(text) }
     }
     val row get() = when {
         unsupported -> ChatRow.Unsupported
@@ -236,6 +237,7 @@ internal enum class ReviewBlock(val reason: String) {
     Money("This may involve money."),
     Risky("This may delete, replace, send, publish, grant access or commit you to something."),
     Compound("This may do more than one thing."),
+    Mismatch("The question doesn’t describe the action Nod named."),
     Unclear("Nod sent no tool details, and the title isn’t a simple action this phone can approve."),
     Destination("The recipient or message needs a full check."),
 }
@@ -299,6 +301,12 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
 
     /** The title names one reversible edit, such as "Pin repository". */
     val questionWrite get() = questionOnly && writeTitle.matches(title)
+
+    /** The question must be about the named edit. "Create page" with a question about reading posts is not reviewable. */
+    fun describedBy(text: String): Boolean {
+        val verb = title.substringBefore(' ').lowercase().removeSuffix("e")
+        return Regex("\\b" + Regex.escape(verb), RegexOption.IGNORE_CASE).containsMatchIn(Normalizer.normalize(text, Normalizer.Form.NFKC))
+    }
 
     /** Checks the words of a question that came without tool details. Reads and edits have separate lists. */
     fun questionBlock(words: String): ReviewBlock? {

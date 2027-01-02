@@ -61,6 +61,7 @@ class ApprovalReviewTest {
             "Pin nod-android and…" to ReviewBlock.Incomplete,
             "Pin nod-android and..." to ReviewBlock.Incomplete,
             "" to ReviewBlock.Incomplete,
+            "Can Nod check your profile?" to ReviewBlock.Mismatch,
             "Pin nod-android?" + " x".repeat(2_000) to ReviewBlock.Incomplete,
             "Pin n\u0435w-repo?" to ReviewBlock.Malformed,
             "Pin nod\u202Eandroid?" to ReviewBlock.Malformed,
