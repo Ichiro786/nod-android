@@ -83,8 +83,8 @@ class SettingsModelTest {
         assertEquals("22:00–08:00 · Europe/London", quietSummary(on))
         assertEquals("22:00–08:00 · UTC", quietSummary(PhonePreferences()))
         assertEquals("Off", quietSummary(on.copy(quietHoursEnabled = false)))
-        assertEquals("Default check-ins · preparation paused", notificationSummary(on))
-        assertEquals("Custom instructions · preparation on",
+        assertEquals("Default check-ins · Proactive work paused", notificationSummary(on))
+        assertEquals("Custom instructions · Proactive work on",
             notificationSummary(on.copy(notificationRule = "Only urgent", proactivePaused = false)))
     }
 

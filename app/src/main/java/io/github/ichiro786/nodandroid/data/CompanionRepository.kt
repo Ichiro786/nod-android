@@ -21,7 +21,7 @@ internal class CompanionRepository(private val api: NodApi) {
 
     suspend fun updatePreferences(fields: JsonObject): PhonePreferences = preferenceLock.withLock {
         require(safeInput(fields.toString()))
-        val response = wire.parseToJsonElement(api.request("preferences", fields, "PATCH")).jsonObject
+        val response = wire.parseToJsonElement(api.request("preferences", fields, "PATCH").ifBlank { "{}" }).jsonObject
         val accepted = mergePreferences(lastPreferences, JsonObject(fields + response))
         lastPreferences = accepted
         if (!response.keys.containsAll(fields.keys)) {
