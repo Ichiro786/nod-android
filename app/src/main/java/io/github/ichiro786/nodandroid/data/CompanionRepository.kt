@@ -1,13 +1,74 @@
 package io.github.ichiro786.nodandroid.data
 
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-internal class CompanionRepository(private val api: NodApi) {
+/** [pausedReported] is false when the host left the switch out and [value] only holds what this phone remembers. */
+internal data class PreferenceReading(val value: PhonePreferences, val pausedReported: Boolean)
+
+internal class CompanionRepository(private val api: NodApi, private val store: PairingStore? = null) {
     fun safeInput(value: String) = api.pair.safeInput(value)
-    suspend fun preferences() = api.get<PhonePreferences>("preferences")
-    suspend fun updatePreferences(fields: JsonObject): PhonePreferences {
+    private val preferenceLock = Mutex()
+    private var lastPreferences = PhonePreferences()
+
+    private var knownPaused: Boolean? = null
+
+    // A partial preferences GET after process death must not undo a successful PATCH.
+    // This fallback is never sent to the host. Explicit host values always win.
+    private suspend fun rememberPaused(value: Boolean) {
+        if (knownPaused == value) return
+        knownPaused = value
+        try {
+            store?.saveSignIn(value.toString(), proactiveKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A local cache failure is not a rejected host write.
+        }
+    }
+
+    private fun mergePreferences(base: PhonePreferences, fields: JsonObject): PhonePreferences {
+        val previous = wire.encodeToJsonElement(PhonePreferences.serializer(), base).jsonObject
+        return wire.decodeFromJsonElement(JsonObject(previous + fields))
+    }
+
+    suspend fun preferences() = readPreferences().value
+
+    suspend fun readPreferences(): PreferenceReading = preferenceLock.withLock {
+        val fields = api.get<JsonObject>("preferences")
+        if ("proactivePaused" !in fields && knownPaused == null) {
+            knownPaused = store?.signIn(proactiveKey)?.toBooleanStrictOrNull()
+        }
+        val base = knownPaused?.let { lastPreferences.copy(proactivePaused = it) } ?: lastPreferences
+        lastPreferences = mergePreferences(base, fields)
+        val reported = "proactivePaused" in fields
+        if (reported) rememberPaused(lastPreferences.proactivePaused)
+        PreferenceReading(lastPreferences, reported)
+    }
+
+    suspend fun updatePreferences(fields: JsonObject): PhonePreferences = preferenceLock.withLock {
         require(safeInput(fields.toString()))
-        return wire.decodeFromString(api.request("preferences", fields, "PATCH"))
+        val response = wire.parseToJsonElement(api.request("preferences", fields, "PATCH").ifBlank { "{}" }).jsonObject
+        val accepted = mergePreferences(lastPreferences, JsonObject(fields + response))
+        lastPreferences = accepted
+        var hasPaused = "proactivePaused" in response || "proactivePaused" in fields
+        if (!response.keys.containsAll(fields.keys)) {
+            // A successful write may return only an acknowledgement. Never turn an
+            // unavailable verification read into a rollback of an accepted write.
+            try {
+                val verified = api.get<JsonObject>("preferences")
+                lastPreferences = mergePreferences(accepted, verified)
+                hasPaused = hasPaused || "proactivePaused" in verified
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep accepted fields until the next successful refresh.
+            }
+        }
+        if (hasPaused) rememberPaused(lastPreferences.proactivePaused)
+        lastPreferences
     }
 
     suspend fun configuration() = api.get<HostConfiguration>("configuration")

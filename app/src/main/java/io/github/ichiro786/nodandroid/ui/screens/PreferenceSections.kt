@@ -71,8 +71,8 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
 private val clocks = mapOf("auto" to "Automatic", "h12" to "12-hour", "h23" to "24-hour")
 
 @Composable
-internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, openAlerts: (() -> Unit)? = null) {
-    val read = workRead(repository, online) { repository.preferences() }
+internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, budget: PreparationLimit?, openAlerts: (() -> Unit)? = null) {
+    val read = LocalPhoneSettings.current.read
     val action = rememberWorkAction()
     val saved = read.value
     var editor by remember { mutableStateOf<String?>(null) }
@@ -81,6 +81,7 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         editor = null
     }
     SettingsGroup("Notifications") {
+        ProactiveWork(online, budget)
         AlertOptions()
         SettingsRow("Telegram", "Alternative delivery for time-sensitive alerts.",
             Icons.Default.Info, openAlerts)
@@ -89,8 +90,6 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         if (saved == null && !read.error) WorkLoading()
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SwitchRow("Automatic preparation", "Nod can prepare work before you ask.", !saved.proactivePaused,
-                { enabled -> save(buildJsonObject { put("proactivePaused", !enabled) }) }, canEdit)
             SwitchRow("Quiet hours", "Delay proactive check-ins during these hours.", saved.quietHoursEnabled,
                 { enabled -> save(buildJsonObject { put("quietHoursEnabled", enabled) }) }, canEdit)
             SettingsRow("Quiet hours schedule", "${saved.quietStart}–${saved.quietEnd} · ${saved.timeZone ?: "UTC"}",
@@ -142,6 +141,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
         retention = false
     }
     SettingsGroup("Privacy & data") {
+        LinkSharingReset()
         WorkError(action.error)
         WorkError("Couldn’t load account preferences.".takeIf { read.error }) { read.retry++ }
         if (read.value == null && !read.error) WorkLoading()
@@ -214,9 +214,11 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
 
 
 @Composable
-internal fun NotificationsScreen(repository: CompanionRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+internal fun NotificationsScreen(repository: CompanionRepository, work: WorkRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+    val spend = workRead(work, online, keep = "trust") { work.trust() }
+    phonePreferences()
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding) {
-        item { NotificationPreferences(repository, online, openAlerts) }
+        item { NotificationPreferences(repository, online, spend.value?.preparation, openAlerts) }
     }
 }
 @Composable

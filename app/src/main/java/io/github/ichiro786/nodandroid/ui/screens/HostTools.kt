@@ -125,21 +125,53 @@ private fun AddExclusion(feature: Extension, client: HostExtensions) {
 @Composable
 private fun ProactiveIssues(client: HostExtensions) {
     ExtensionRead(client, { client.issues() }) { issues, reload ->
-        val action = rememberWorkAction()
-        WorkError(action.error)
         if (issues.isEmpty()) Text("No pending check-ins.")
         issues.forEach { issue ->
-            Panel {
-                Text(issue.title, style = MaterialTheme.typography.titleMedium)
-                if ("snooze" in issue.actions) FilledTonalButton({
-                    action.perform(unconfirmed) { client.feedback(issue, Instant.now().plusSeconds(3600)); reload() }
-                }, enabled = !action.busy) { Text("Snooze for an hour") }
-                if ("dismiss" in issue.actions) TextButton({
-                    action.perform(unconfirmed) { client.feedback(issue, null); reload() }
-                }, enabled = !action.busy) { Text("Dismiss") }
+            key(issue.id) {
+                Panel {
+                    Text(issue.title, style = MaterialTheme.typography.titleMedium)
+                    IssueActions(client, issue, reload)
+                }
             }
         }
     }
+}
+
+private val feedbackLabels = mapOf("useful" to "Useful", "not_useful" to "Not useful", "dismiss" to "Dismiss")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun IssueActions(client: HostExtensions, issue: ProactiveIssue, reload: () -> Unit) {
+    val action = rememberWorkAction()
+    var choosing by remember(issue.id) { mutableStateOf(false) }
+    fun send(name: String, until: Instant? = null) {
+        choosing = false
+        action.perform(unconfirmed) {
+            client.feedback(issue, name, until)
+            reload()
+        }
+    }
+    WorkError(action.error)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if ("snooze" in issue.actions) {
+            FilledTonalButton({ choosing = true }, enabled = !action.busy) { Text("Snooze") }
+        }
+        feedbackLabels.forEach { (name, label) ->
+            if (name in issue.actions) TextButton({ send(name) }, enabled = !action.busy) { Text(label) }
+        }
+        if (issue.actions.none { it in feedbackLabels || it == "snooze" }) Text("No actions offered by this host.")
+    }
+    if (choosing && "snooze" in issue.actions) AlertDialog(
+        onDismissRequest = { choosing = false }, title = { Text("Snooze for") },
+        text = {
+            Column {
+                for ((hours, label) in listOf(1L to "1 hour", 4L to "4 hours", 24L to "24 hours", 168L to "1 week")) {
+                    TextButton({ send("snooze", Instant.now().plusSeconds(hours * 3600)) }) { Text(label) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ choosing = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

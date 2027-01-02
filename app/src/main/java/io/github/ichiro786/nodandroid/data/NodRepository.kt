@@ -110,9 +110,7 @@ internal data class Home(
      */
     val replying get() = working || (online && !stopped && phase != RunPhase.TimedOut && delegated.isNotEmpty())
     val stoppable get() = online && phase != RunPhase.Sending && (working || phase == RunPhase.TimedOut)
-    val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() ||
-        messages.any { it.pending && it.id !in answered && it.id !in hidden } ||
-        tasks.any { it.status == "needs_you" }
+    val needsYou get() = bot?.status == "needs_you" || verification.isNotEmpty() || waiting().count > 0
     // Reconnecting with this chat already on screen is quiet: Nod only sleeps once the server is known to be gone.
     val awake get() = online || (connection == Connection.Checking && thread.isNotBlank())
     val state get() = pose
@@ -393,10 +391,10 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 if (api === client) data = data.copy(startingSchedules = data.startingSchedules + id)
             })
         }
-        models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model, store) }
+        models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model, store, ::connectionRefreshed) }
         library = next?.let { LibraryRepository(it, session, store) }
         trust = next?.let(::TrustRepository)
-        companion = next?.let(::CompanionRepository)
+        companion = next?.let { CompanionRepository(it, store) }
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup, retryRoots = roots)
             .let { fresh -> if (chat == null) fresh else fresh.restore(chat) }
@@ -651,6 +649,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                         messages = chatPage.messages, hasEarlierMessages = chatPage.hasMore, chatClearedAt = null,
                         hiddenMessageIds = emptyList(),
                     ), known)
+                    settleOlder(client, botId, (chatPage?.messages ?: snapshot.messages).map { it.id }.toSet())
                 } catch (e: Exception) {
                     ensureActive()
                     lost(e)
@@ -719,9 +718,24 @@ internal class NodRepository(private val store: PairingStore, private val connec
     /** What this chat uses: the bot's own model, or Nod's chat model. */
     fun chatModel(): ModelSelection? = data.bot?.model.selection() ?: models?.state?.value?.snapshot?.selection
 
+    private var observedModel: Pair<String?, ModelSelection>? = null
+    private var modelSince = 0L
+
+    private fun connectionRefreshed(connection: ModelConnection) = saveHealth(healthState.value.refreshed(connection))
+
     private fun learnHealth() {
         val snapshot = models?.state?.value?.snapshot
-        val next = healthState.value.learn(data.messages, chatModel(), snapshot?.connections.orEmpty())
+        val choice = chatModel()
+        val model = choice?.let { data.botId to it.copy(effort = "") }
+        if (model != null && model != observedModel) {
+            // Opening another chat is not a change of model. Only a change within this one dates the choice.
+            modelSince = if (observedModel != null && observedModel?.first == data.botId) System.currentTimeMillis() else 0
+            observedModel = model
+        }
+        saveHealth(healthState.value.learn(data.messages, choice, snapshot?.connections.orEmpty(), modelSince))
+    }
+
+    private fun saveHealth(next: ModelHealth) {
         if (next == healthState.value) return
         healthState.value = next
         session.launch { runCatching { store.saveHealth(next) }; ensureActive() }
@@ -830,6 +844,25 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 delay(3000)
                 data = data.copy(finished = false)
             }
+        }
+    }
+
+    /** The snapshot holds only recent messages. Read older waiting approvals again, or one that closed stays open here. */
+    private suspend fun settleOlder(client: NodApi, botId: String?, latest: Set<String>) {
+        val left = data.messages.filter { it.approval?.state == "pending" && it.id !in latest && actionId.matches(it.id) }
+            .map { it.id }.takeLast(3).toMutableList()
+        while (left.isNotEmpty()) {
+            val id = left.removeAt(left.lastIndex)
+            val page = try { client.around(id, botId) } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                continue
+            }
+            if (client !== api || data.botId != botId) return
+            val fresh = page.filter { it.botId == botId }.associateBy { it.id }
+            left.removeAll(fresh.keys)
+            data = data.copy(messages = data.messages.map { old ->
+                if (old.id in latest) old else fresh[old.id]?.withPending(data.pendingQuestions) ?: old
+            })
         }
     }
 
@@ -1195,7 +1228,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             } catch (e: Exception) {
                 ensureActive()
                 if (outgoing != null) {
-                    finishSend(e.explanation())
+                    finishSend(e.serverMessage() ?: e.explanation())
                     if (data.botId == botId) {
                         if (e is HttpFailure && e.code == 401) lost(e) else refresh()
                     }
@@ -1216,7 +1249,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 val reason = when {
                     path.endsWith("/pass") && e is HttpFailure && e.code == 409 -> "Open the other bot to resolve its pending question."
                     path.endsWith("/pass") && e is HttpFailure && e.code == 404 -> "This bot is no longer available."
-                    else -> e.explanation()
+                    else -> e.serverMessage() ?: e.explanation()
                 }
                 data = data.copy(failures = data.failures + (id to reason))
                 if (e is HttpFailure && e.code == 409) {

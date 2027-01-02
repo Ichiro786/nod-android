@@ -39,6 +39,15 @@ class ChatCardShots : ScreenRig() {
 
     @Test fun approvalDark() { host.messages = Fixtures.messages().takeLast(2) + taskApproval(); launch(dark = true); await("Yes, reply"); shot("cards-approval-dark") }
 
+    /** Two copies of one approval that disagree: the button is off and the card says why, instead of ignoring the tap. */
+    @Test fun conflictingCopiesSayWhyTheyCannotBeApproved() {
+        val changed = taskApproval().replace(uuid(20), uuid(21)).replace("Hi Dana, the 2027", "Hello Dana, the 2027")
+        host.messages = Fixtures.messages().takeLast(2) + taskApproval() + changed
+        launch(); await("Nod sent copies of this request that don’t match"); await("Asked again below")
+        rule.onNodeWithText("Yes, reply").assertIsNotEnabled()
+        assertTrue(posted().isEmpty())
+    }
+
     /** Editing never approves: the owner's words go back as a reply, which the host reads as a no to the old draft. */
     @Test fun rewordingAsksAgain() {
         host.messages = Fixtures.messages().takeLast(2) + taskApproval()

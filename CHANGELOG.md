@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.19.8 (36)
+
+- Pin, unpin, star or unstar a GitHub repository in chat or from the notification, when the question names it and asks for nothing else. Nod's missing tool details are stated on the card. Every other edit without details stays on the computer.
+- Say which rule sent an approval to the computer instead of one generic message. Hidden content is never repeated.
+- Count each waiting item once. A task and the card it waits on are one item. Similar requests each show and count, because details Nod withheld may differ.
+- Explain why an approval can't be answered when Nod sent copies that don't match.
+- Read older waiting approvals again on refresh, so settled ones stop asking. Show closed and working approvals as receipts.
+- Post a waiting notification again when its request changes, so its buttons keep working.
+- Stop showing an old timeout as a current model failure. Usage limits clear after a day, and a successful connection refresh clears earlier sign-in errors and outages for good.
+- Show the computer's own reason when a send or answer is refused, and stop calling every server error unreachable.
+- Show provider errors as readable lines instead of raw JSON, including schedule runs.
+
+## 0.19.7 (35)
+
+- Check account usage data and host analytics before sharing a site. Enable usage data in the dialog or remember a refusal until reset in Settings.
+- Control Proactive work in Settings and Inbox. See quiet hours, reconnect guidance and host errors. Verify partial saves without resetting the switch.
+- Reload proactive state on each visit and after returning to the app. If a save loses its reply, show what the host kept or say it is unconfirmed. Show budget pauses.
+- Skip the site sharing prompt when the host cannot share.
+- Search main and bot history for prepared links. Show the queue, feedback and snooze choices only where supported by the host.
+- Search cached chat offline, retry failed searches and page through matches or older messages.
+
 ## 0.19.6 (34) — first public release line
 
 - Full-ring Nod mark everywhere: launcher (light/dark/themed), splash,

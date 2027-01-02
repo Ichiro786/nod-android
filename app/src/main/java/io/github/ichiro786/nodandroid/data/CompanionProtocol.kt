@@ -271,7 +271,7 @@ internal fun Home.preparedLinks(extraRuns: List<Run> = emptyList()): List<Prepar
             val label = link.label.trim().takeIf { it.isNotEmpty() && !it.equals("Details", ignoreCase = true) }
             found.putIfAbsent(id, PreparedLink(id, label ?: "Prepared work", message.createdAt, message.id))
         }
-        val content = listOfNotNull(message.text, message.displayText).joinToString("\n")
+        val content = message.displayText ?: message.text
         extractPreparedLinks(content, base).forEach { (id, label) ->
             found.putIfAbsent(id, PreparedLink(id, label ?: "Prepared work", message.createdAt, message.id))
         }

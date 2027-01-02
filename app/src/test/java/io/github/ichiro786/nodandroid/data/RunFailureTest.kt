@@ -20,11 +20,12 @@ class RunFailureTest {
         assertEquals("Anthropic · Work", failure.suggestion)
         assertEquals("OpenAI refused GPT-6 Luna for your account. Trying again won’t change that.", failure.cause("GPT-6 Luna"))
         assertFalse(failure.kind.retryHelps)
-        for (internals in listOf("{", "HTTP", "phase", "403", "access_denied")) {
+        for (internals in listOf("HTTP", "phase", "403", "access_denied")) {
             assertFalse(internals, internals in failure.title + failure.cause("GPT-6 Luna"))
             assertTrue(internals, internals in failure.details)
         }
         assertFalse("Settings >" in failure.details)
+        assertFalse("no raw JSON", "{" in failure.details)
     }
 
     @Test fun theRecordedUsageLimitIsUnderstood() {
@@ -90,7 +91,59 @@ class RunFailureTest {
         val chosen = ModelSelection(openai.id, "gpt-main", "medium")
         val failing = ModelHealth(listOf(ModelRecord("openai", "gpt-main", failedAt = java.time.Instant.parse("2026-12-29T12:00:00Z").toEpochMilli(), kind = FailureKind.UsageLimit)))
         val health = failing.learn(listOf(message("Hi!", "s2", "2026-12-29T10:05:00Z", "ok")), chosen, models.connections)
-        assertTrue(health.blocked(openai, "gpt-main"))
+        val failed = checkNotNull(failing.records.single().failedAt)
+        assertEquals(failing, health)
+        assertTrue(health.blocked(openai, "gpt-main", failed + 60_000))
+        assertFalse("a limit resets", health.blocked(openai, "gpt-main", failed + 25 * 3_600_000L))
+    }
+
+    @Test fun aTimeoutDoesNotBrandAModelFailedForever() {
+        val slow = ModelRecord("openai", "gpt-main", failedAt = 1_000, kind = FailureKind.ModelUnavailable)
+        assertTrue(slow.failing(61_000))
+        assertFalse(slow.failing(1_000 + 15 * 60_000L))
+        assertTrue(slow.copy(kind = FailureKind.SignIn).failing(Long.MAX_VALUE / 2))
+        assertTrue(ModelHealth(listOf(slow)).refreshed(openai).records.isEmpty())
+        val limit = ModelHealth(listOf(slow.copy(kind = FailureKind.UsageLimit)))
+        assertEquals("a refresh says nothing about usage", limit.records, limit.refreshed(openai).records)
+    }
+
+    /** Opus review, P1-3. The failed message stays in the chat and is read again on every snapshot. */
+    @Test fun aRefreshedSignInStaysClearedWhenTheOldFailureIsReadAgain() {
+        fun ms(at: String) = java.time.Instant.parse(at).toEpochMilli()
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        fun failed(reason: String, at: String = "2026-12-29T10:00:00Z") =
+            listOf(message("I couldn't finish this. The model request failed: openai / gpt-main: $reason", at = at))
+        val signIn = failed("Incorrect key (HTTP 401)")
+        val broken = ModelHealth().learn(signIn, chosen, models.connections)
+        assertTrue(broken.blocked(openai, "gpt-main"))
+        val fixed = broken.refreshed(openai, ms("2026-12-29T11:00:00Z"))
+        assertEquals("the old message teaches nothing new", fixed, fixed.learn(signIn, chosen, models.connections))
+        assertEquals("nor with another model chosen", fixed, fixed.learn(signIn, null, models.connections))
+        val saved = wire.decodeFromString<ModelHealth>(wire.encodeToString(ModelHealth.serializer(), fixed))
+        assertFalse("nor after a restart", saved.learn(signIn, chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("a failure after the refresh counts",
+            fixed.learn(failed("Incorrect key (HTTP 401)", "2026-12-29T12:00:00Z"), chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("a usage limit isn't settled by a refresh",
+            fixed.learn(failed("insufficient_quota (HTTP 429)"), chosen, models.connections).records.single().kind == FailureKind.UsageLimit)
+        val behind = broken.refreshed(openai, ms("2026-12-29T09:00:00Z"))
+        assertTrue("a phone clock behind the host", behind.learn(signIn, chosen, models.connections).records.isEmpty())
+        val other = ModelHealth().refreshed(models.connections.first { it.provider != "openai" }, ms("2026-12-29T11:00:00Z"))
+        assertTrue("another provider's refresh", other.learn(signIn, chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("records saved by an older version", wire.decodeFromString<ModelHealth>("""{"records":[]}""").refreshes.isEmpty())
+    }
+
+    @Test fun anAnswerBeforeTheModelWasChosenProvesNothing() {
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        val reply = listOf(message("Hi!", "s2", "2026-12-29T10:05:00Z", "ok"))
+        val at = java.time.Instant.parse("2026-12-29T10:05:00Z").toEpochMilli()
+        assertTrue(ModelHealth().learn(reply, chosen, models.connections, at + 1).records.isEmpty())
+        assertEquals(at, ModelHealth().learn(reply, chosen, models.connections, at).records.single().okAt)
+    }
+
+    @Test fun providerJsonReadsAsPlainLines() {
+        val raw = "{\"error\":{\"message\":\"Model is overloaded\",\"code\":503}}"
+        assertEquals("message: Model is overloaded\ncode: 503", parseFailure(raw).details)
+        assertFalse("{" in plainFailure(raw))
     }
 
     @Test fun theHostsSuggestionWins() {

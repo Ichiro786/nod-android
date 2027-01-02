@@ -34,9 +34,10 @@ internal enum class DigestTab(val label: String) {
 }
 
 internal fun Home.inboxItems(): List<InboxItem> {
-    val rows = inbox()
+    val open = waiting()
+    val cards = open.cards.map { it.id }.toSet()
+    val rows = inbox().filter { !it.pending || it.id in cards }
     val name = bot?.name ?: "Nod"
-    val asked = rows.map { it.id }.toSet()
     val runByMessage = runs.mapNotNull { run -> run.messageId?.let { it to run } }.toMap()
     val scheduleTitles = schedules.associate { it.id to it.title }
     val messages = rows.map { message ->
@@ -59,8 +60,7 @@ internal fun Home.inboxItems(): List<InboxItem> {
         ).distinct().joinToString(" · ")
         InboxItem(message.id, title, detail, message.createdAt, message = message)
     }
-    val waiting = tasks.filter { it.status == "needs_you" && it.questionMessageId !in asked }
-        .map { InboxItem(it.id, it.title, it.question ?: it.now, it.updatedAt, task = it) }
+    val waiting = open.tasks.map { InboxItem(it.id, it.title, it.question ?: it.now, it.updatedAt, task = it) }
     return (messages.filter { it.pending } + waiting) + messages.filterNot { it.pending }
 }
 
@@ -73,6 +73,7 @@ internal fun Inbox(
     openPrepared: ((String) -> Unit)? = null,
     openSchedule: (() -> Unit)? = null,
     work: WorkRepository? = null,
+    budget: PreparationLimit? = null,
 ) {
     val rows = remember(home.messages, home.tasks, home.runs, home.schedules, home.answered, home.hidden, home.verification, home.firstBriefIds) {
         home.inboxItems()
@@ -101,7 +102,7 @@ internal fun Inbox(
     @Composable fun Mark(item: InboxItem) = WorkShape(if (item.pending) "needs_you" else "done", raised = item.pending)
     val (pending, delivered) = rows.partition { it.pending }
     val needsScheduleReview = home.schedules.any { it.needsInstruction || it.lastRun?.modelFailed == true }
-    val canOpenCenter = rows.isNotEmpty() || prepared.isNotEmpty() || home.runs.isNotEmpty() || home.schedules.isNotEmpty() || work != null
+    val canOpenCenter = openPrepared != null || rows.isNotEmpty() || prepared.isNotEmpty() || home.runs.isNotEmpty() || home.schedules.isNotEmpty() || work != null
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pending.isEmpty()) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.tertiaryContainer,
@@ -135,6 +136,7 @@ internal fun Inbox(
             RailCard(item.title, item.detail, moment(item.at), Modifier.onPlaced(spot::place), urgent = true, enabled = !action.busy,
                 mark = { Mark(item) }) { open(item, spot.origin()) }
         }
+        SettingsGroup(null) { ProactiveWork(home.online, budget) }
         if (delivered.isNotEmpty()) Rail("Delivered", delivered.take(8), { it.id }, all = view) { item ->
             RailCard(item.title, item.detail, moment(item.at), enabled = !action.busy, mark = { Mark(item) }) { open(item, null) }
         }
@@ -155,7 +157,7 @@ internal fun Inbox(
     if (all) DigestCenterSheet(
         home = home,
         rows = rows,
-        initialPrepared = prepared,
+        repository = repository,
         selectedTab = tab,
         onSelectTab = { tab = it },
         work = work,
@@ -173,7 +175,7 @@ internal fun Inbox(
 private fun DigestCenterSheet(
     home: Home,
     rows: List<InboxItem>,
-    initialPrepared: List<PreparedLink>,
+    repository: NodRepository,
     selectedTab: DigestTab,
     onSelectTab: (DigestTab) -> Unit,
     work: WorkRepository?,
@@ -201,9 +203,24 @@ private fun DigestCenterSheet(
         merged.filter { it.scheduleId in scopedScheduleIds || (it.messageId != null && it.messageId in scopedMessageIds) || it.title == "Your first morning brief" }
             .sortedByDescending { it.createdAt }
     }
-    val prepared = remember(home.messages, home.runs, home.schedules, home.hidden, home.verification, home.origin, remoteRuns) {
-        home.preparedLinks(remoteRuns)
-    }.ifEmpty { initialPrepared }
+    val api = repository.remote
+    val client = if (api != null && home.offers(Extension.Issues)) remember(api, home.thread) {
+        HostExtensions(api) { repository.home.value }
+    } else null
+    val issues = client?.let { workRead(it, Unit) { it.issues() } }
+    val history = if (selectedTab == DigestTab.Prepared && api != null && home.online) {
+        // Bot status and order change while work runs. Only a different set of chats needs another scan.
+        val chats = remember(home.bots) { home.bots.map { it.id }.toSet() }
+        key(home.thread, home.botId, chats, home.hidden, home.verification) {
+            workRead(api, Unit) { api.preparedHistory(home) }
+        }
+    } else null
+    val prepared = remember(home.messages, home.runs, home.schedules, home.hidden, home.verification,
+        home.origin, home.botId, remoteRuns, history?.value, issues?.value) {
+        val linked = home.preparedLinks(remoteRuns) + history?.value?.links.orEmpty()
+        val queue = issues?.value.orEmpty().map { PreparedLink(it.id, it.title, "") }
+        (queue + linked).distinctBy { it.id }
+    }
     val cursor = if (extraRuns.isEmpty()) firstRuns?.nextCursor else nextCursor
     val (waiting, delivered) = rows.partition { it.pending }
     val colors = MaterialTheme.colorScheme
@@ -274,12 +291,31 @@ private fun DigestCenterSheet(
                         DigestRow(item, false, !action.busy) { onOpenItem(item) }
                     }
                 }
+                if (selectedTab == DigestTab.Prepared) item(key = "prepared-status") {
+                    Column {
+                        when {
+                            !home.online || api == null -> Text("Offline · Only loaded links are shown. Reconnect to search history.")
+                            issues == null -> Text("Full queue and feedback · Needs host support (proactive-v1).")
+                            issues.error -> WorkError("Couldn’t load the host queue.") { issues.retry++ }
+                            issues.value == null -> Text("Checking the host queue…")
+                            else -> Text("${issues.value.orEmpty().size} host check-ins · Historical links may include closed work.")
+                        }
+                        if (history != null) when {
+                            history.error -> WorkError("Couldn’t search chat history.") { history.retry++ }
+                            history.value == null -> Text("Searching main chat and bots…")
+                            else -> {
+                                Text("Includes links from host search results. Older or unlinked drafts may be missing.")
+                                if (history.value!!.failures > 0) WorkError("Some chats couldn’t be searched.") { history.retry++ }
+                            }
+                        }
+                    }
+                }
                 if (showPrepared && prepared.isNotEmpty()) {
                     item(key = "hdr-prepared") { Text("Prepared work", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
                     items(prepared, key = { "prep:${it.id}" }) { ref ->
                         Panel {
                             Text(ref.title, style = MaterialTheme.typography.titleMedium)
-                            Caption(moment(ref.at))
+                            Caption(if (ref.at.isBlank()) "Host check-in" else moment(ref.at))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (onOpenPrepared != null) {
                                     FilledTonalButton({ onOpenPrepared(ref.id) }, Modifier.heightIn(min = 48.dp)) {
@@ -348,7 +384,7 @@ private fun DigestCenterSheet(
                     DigestTab.All -> waiting.isEmpty() && delivered.isEmpty() && prepared.isEmpty() && runs.isEmpty()
                     DigestTab.Waiting -> waiting.isEmpty()
                     DigestTab.Digests -> delivered.isEmpty()
-                    DigestTab.Prepared -> prepared.isEmpty()
+                    DigestTab.Prepared -> prepared.isEmpty() && (history == null || history.value != null) && (issues == null || issues.value != null)
                     DigestTab.Runs -> runs.isEmpty() && (firstRuns != null || work == null)
                 }
                 if (empty) {
@@ -357,7 +393,7 @@ private fun DigestCenterSheet(
                             when (selectedTab) {
                                 DigestTab.Waiting -> "Nothing is waiting on you."
                                 DigestTab.Digests -> "No delivered digests yet."
-                                DigestTab.Prepared -> "No prepared drafts linked in this chat yet."
+                                DigestTab.Prepared -> "No prepared items found in the available results."
                                 DigestTab.Runs -> "No schedule runs recorded yet."
                                 DigestTab.All -> "Your digest center is quiet right now."
                             },

@@ -1,8 +1,14 @@
-# Android 0.16.0 (23) against Nod 0.11.4
+# Android 0.19.8 (36) against Nod 0.11.4
 
 Checked GitHub `releases/latest` and [the tag](https://github.com/n8n-io/nod/releases/tag/nod-v0.11.4) on 2026-12-30: `06ac45b156f514ab4f60ff5d8f19924de22c90ce`. This is a source and fixture audit, not a claim about a particular paired server. The [180-method register](HOST-ROUTES.md) is separate from the feature counts below. A supported operation does not imply all optional fields, policy cases or device paths work.
 
-## Feature matrix: 28 Done, 0 Shallow, 7 Host-blocked, 0 Missing
+## Current grade: 20 Done / 6 Shallow / 1 Missing
+
+Use the 27-surface [daily audit](PERFECT-AUDIT.md), not the historical principal-path count. Shallow: proactivity, compatible bridge, calls, background continuation, message search and localisation. Missing: measured baseline profile. At least 11 host gaps remain, including Google owner sign-in, draft-only transcription/native live transport and the three restrictions below the extension list. The route register counts 177 Done and 3 host-owned, not 180 complete features.
+
+PR A (2027-01-02) verifies both analytics gates before sharing an origin, remembers declined sites and supports account opt-in. Proactive work shares one settings state across Settings, Notifications and Inbox. Digest center → Prepared merges loaded links, main and bot search results and an advertised queue. Search pages local matches and can load older history, with retry and offline cache fallback. These are not exhaustive server indexes. PR B (host queue and feedback enforcement) and PR C (push provisioning and sender) are separate.
+
+## Principal paths (historical inventory, not grades)
 
 Done = principal client path exists. Shallow = partial. Missing = not implemented on Android, including deliberate exclusions. Host-blocked = no matching owner API. Tests named below are evidence for the implemented part, not live-device sign-off.
 
@@ -46,13 +52,13 @@ Done = principal client path exists. Shallow = partial. Missing = not implemente
 
 ### Required host extensions (not in Nod 0.11.4)
 
-Android 0.16.0 includes clients, disabled controls and synthetic tests, **not** server implementations. Except for the separate [browser handshake](BROWSER.md), advertise the exact string in `GET /api/state` → `configuration.androidCapabilities` (array of strings). Example: `{"configuration":{"androidCapabilities":["bot-grants-v1"]}}`. No inference from server version, untrusted chat content or probing. Require bearer authentication, current owner and thread, UUIDs for resource identities, and nonnegative integer revisions. Paths below are relative to `/api/`. Mutations require an explicit `{"ok":true}` response. Reject stale revisions with 409 and unauthorized requests with 403, never partially apply a write. `HostExtensionsTest` exercises missing, stale and enabled cases. See `HostTools` in Settings and revision controls in message details.
+Android 0.19.8 includes clients, disabled controls and synthetic tests, **not** server implementations. Except for the separate [browser handshake](BROWSER.md), advertise the exact string in `GET /api/state` → `configuration.androidCapabilities` (array of strings). Example: `{"configuration":{"androidCapabilities":["bot-grants-v1"]}}`. No inference from server version, untrusted chat content or probing. Require bearer authentication, current owner and thread, UUIDs for resource identities, and nonnegative integer revisions. Paths below are relative to `/api/`. Mutations require an explicit `{"ok":true}` response. Reject stale revisions with 409 and unauthorized requests with 403, never partially apply a write. `HostExtensionsTest` exercises missing, stale and enabled cases. See `HostTools` in Settings and revision controls in message details.
 
 1. **`message-revisions-v1`**: include `revision` with stored messages. PATCH `messages/:id` with `{expectedRevision,text}`, DELETE with `{expectedRevision}`, POST `turns/:turnId/regenerate` with `{expectedRevision}` referring to the displayed assistant message. Authorize original role and chat. Do not replay tools, purchases or approvals implicitly.
 2. **`bot-grants-v1`**: GET `bots/:id/grants` → `{botId,revision,services,available}`. Both lists contain service IDs. PUT `{expectedRevision,services}` replaces this bot’s grants only. Enforce at MCP invocation, not just in UI.
 3. **`thread-memory-v1`**: GET `memory?scope=thread&threadId=:id` → `{scope:"thread",threadId,revision,notes:[string]}`. PATCH `memory` with the same scope, thread and replacement notes plus `expectedRevision`. Isolate storage, retrieval, indexing, export and deletion. No global fallback.
 4. **`file-exclusions-v1`** and **`desktop-exclusions-v1`** are independent. POST `local-files/keep-out` with `{path}` (absolute path) or `computer-use/keep-out` with `{bundle}` (bundle identifier). Host must canonicalize paths, enforce exclusions before access and reflect them in subsequent reads. Existing DELETE support is not an advertisement.
-5. **`proactive-v1`**: GET `proactive` → `{issues:[{id,title,actions:["dismiss","snooze"]}]}`. POST `prepared/:id/feedback` with `{action:"dismiss"}` or `{action:"snooze",until:"2027-01-02T12:00:00Z"}`. Enforce offered actions and future UTC deadlines in subsequent delivery.
+5. **`proactive-v1`**: GET `proactive` → `{issues:[{id,title,actions:["dismiss","snooze"]}]}`. POST `prepared/:id/feedback` with `{action:"dismiss"}` or `{action:"snooze",until:"2027-01-02T12:00:00Z"}`. Only expose `useful` and `not_useful` if explicitly included in that issue’s `actions`, sent as `action` without `until`. Enforce offered actions and future UTC deadlines in subsequent delivery.
 6. **`push-refresh-v1`**: POST `devices` with `{deviceId,provider:"fcm",token,wake:"refresh"}` (upsert token), DELETE `devices/:deviceId` with `{}`. Require explicit enrollment, a Firebase-configured build and authenticated sender. Send only FCM data `{wake:"refresh",deviceId}`. No notification payload, destinations or actions. Revoke old bindings and expire abandoned ones. The phone matches the local pairing generation and performs authenticated refresh under local notification rules. A local disconnect cannot prove remote deletion while offline.
 7. **`browser-control-v1`**: see [browser contract](BROWSER.md) for the current-browser advertisement, forced takeover request, pause/resume, frame metadata, cursor, origin and input preconditions.
 

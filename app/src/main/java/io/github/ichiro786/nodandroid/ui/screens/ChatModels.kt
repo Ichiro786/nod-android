@@ -26,7 +26,8 @@ internal fun ModelSheet(models: ModelsRepository, health: ModelHealth, onDismiss
     val name = choice?.let { current.snapshot?.modelName(it) }
     val colors = MaterialTheme.colorScheme
     val known = when {
-        record?.broken == true -> "last request failed"
+        record?.failing() == true -> "last request failed"
+        record?.broken == true -> "not tried since an earlier failure"
         record?.okAt != null -> "working"
         else -> "not used yet"
     }

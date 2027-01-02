@@ -141,8 +141,9 @@ internal class PhoneAlerts(private val context: Context) {
                     post(item, state, LivePhase("Working", 1))
                     slotFree = false
                 }
-            } else if (!known || upgrade(item)) {
-                if (slotFree && liveEnabled && (item.channel == NEEDS || item.task != null && active?.startsWith("task:${item.task}:") == true)) {
+            } else if (!known || upgrade(item) || revised(item)) {
+                if (active == item.key && canUseSlot && liveEnabled) transition(item, state)
+                else if (slotFree && liveEnabled && (item.channel == NEEDS || item.task != null && active?.startsWith("task:${item.task}:") == true)) {
                     transition(item, state)
                     slotFree = false
                 } else post(item, state)
@@ -173,6 +174,13 @@ internal class PhoneAlerts(private val context: Context) {
         } ?: return false
         if (stale.tag != item.key) manager.cancel(stale.tag, stale.id)
         return true
+    }
+
+    /** A request edited in place leaves buttons that no longer verify, so a still visible alert is posted again. */
+    private fun revised(item: Alert): Boolean {
+        if (item.channel != NEEDS) return false
+        val posted = manager.activeNotifications.firstOrNull { it.tag == item.key && it.id == 1 || it.id == LiveId && liveKey() == item.key }
+        return posted != null && posted.notification.extras.getString("nod.revision") != item.revision
     }
 
     private fun transition(item: Alert, state: Snapshot) {
@@ -217,6 +225,7 @@ internal class PhoneAlerts(private val context: Context) {
         val notification = context.alertNotification(item, tap(item), phase) { action ->
             item.target(state, session, action)?.let(context::alertAction)
         }
+        notification.extras.putString("nod.revision", item.revision)
         if (item.channel == DONE && !item.messaging) {
             notification.extras.putBoolean("nod.placeholder", true)
             notification.extras.putString("nod.turn", item.turn)

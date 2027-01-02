@@ -67,6 +67,8 @@ internal fun Brief(time: String?, content: @Composable ColumnScope.() -> Unit) {
 
 internal enum class ReceiptKind { Approved, Skipped, Expired, Answered, Computer }
 
+internal const val questionDisclosure = "Nod sent no tool details with this question. Approve only if you recognize it."
+
 /** What became of an approval, for its receipt row. */
 internal data class ApprovalReceipt(val label: String, val kind: ReceiptKind)
 
@@ -141,7 +143,7 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
 private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String?, home: Home, repository: NodRepository) {
     val id = message.id
     val colors = MaterialTheme.colorScheme
-    val enabled = approval.state == "pending" && home.canAnswer(message)
+    val enabled = approval.state == "pending" && home.currentCard(message)
     val task = message.work?.takeIf { work ->
         work.kind == "task" && home.tasks.any { it.id == work.id && it.botId == home.botId }
     }
@@ -198,9 +200,12 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
                     (if (task != null && !approval.generic) "Skip this step" else approval.label(false)) to { repository.approve(message, false) },
                     ("Stop the task" to { repository.stopTask(message) }).takeIf { task != null })
                 ConnectedActions(rest, enabled)
-                Text(if (approval.questionOnly) "Nod sent no tool details with this question. Approve only if you recognize it."
+                Text(if (approval.questionOnly) questionDisclosure
                     else if (approval.generic) "Approve only if you recognize this action." else "Nothing is sent until you nod.",
                     Modifier.align(Alignment.CenterHorizontally), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            home.answerConflict(message)?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error, style = MaterialTheme.typography.bodyMedium)
             }
             ProgressOrError(home, id)
         }

@@ -28,6 +28,7 @@ internal class ModelsRepository(
     private val scope: CoroutineScope,
     newPairing: Boolean,
     private val store: PairingStore,
+    private val refreshed: (ModelConnection) -> Unit = {},
 ) {
     private val mutable = MutableStateFlow(ModelsState(if (newPairing) ModelSetup.Checking else ModelSetup.None))
     val state = mutable.asStateFlow()
@@ -135,6 +136,7 @@ internal class ModelsRepository(
         if (connection.managed || connection.status == "reconnect") return
         operate("Nod couldn’t refresh this connection. Check your provider or try again.") {
             save("models/connections/${connection.id.checkedId()}/refresh", null, "POST")
+            data.snapshot?.connections?.find { it.id == connection.id && it.status == "connected" }?.let(refreshed)
         }
     }
 
@@ -216,6 +218,9 @@ internal class ModelsRepository(
                     operate("Couldn’t reload your connections. Try refreshing Models.") {
                         val snapshot = request("models")
                         store.saveSignIn(null)
+                        if (connected && "error" !in result) snapshot.connections.filter {
+                            it.provider == signIn.provider && it.status == "connected" && it.method in setOf("subscription", "oauth")
+                        }.forEach(refreshed)
                         data = data.copy(snapshot = snapshot, signIn = null, error = when {
                             !connected -> "Sign-in ended. Start a new connection."
                             "error" in result -> "Account connected. Refresh the connection to load its models."

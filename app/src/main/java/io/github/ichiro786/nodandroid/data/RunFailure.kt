@@ -2,6 +2,10 @@ package io.github.ichiro786.nodandroid.data
 
 import java.time.Instant
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Why a run failed, in terms of what the owner can do about it. */
 @Serializable
@@ -95,7 +99,7 @@ internal fun parseFailure(raw: String, stream: String? = null): RunFailure {
     val wait = retryDelay.find(text)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { s ->
         if (s < 60) "about $s seconds" else if (s < 3600) "about ${(s + 59) / 60} minutes" else "about ${(s + 3599) / 3600} hours"
     }
-    return RunFailure(kind, subject?.groupValues?.get(1), subject?.groupValues?.get(2), suggestion, redactDetails(text), wait)
+    return RunFailure(kind, subject?.groupValues?.get(1), subject?.groupValues?.get(2), suggestion, redactDetails(readableDetails(text)), wait)
 }
 
 private val secrets = listOf(
@@ -107,6 +111,24 @@ private val secrets = listOf(
     Regex("""\b[A-Za-z0-9_-]{40,}\b"""),
 )
 
+/** Providers answer in JSON. Keep every value they sent, one per line, without the braces. */
+private fun readableDetails(text: String): String {
+    val start = text.indexOf('{')
+    val end = text.lastIndexOf('}')
+    if (start < 0 || end <= start) return text
+    val root = runCatching { wire.parseToJsonElement(text.substring(start, end + 1)) }.getOrNull() ?: return text
+    val lines = mutableListOf<String>()
+    fun read(value: JsonElement, label: String?) {
+        when (value) {
+            is JsonObject -> value.forEach { (key, item) -> read(item, key) }
+            is JsonArray -> value.forEach { read(it, label) }
+            is JsonPrimitive -> lines += listOfNotNull(label, value.content).joinToString(": ")
+        }
+    }
+    read(root, null)
+    return listOf(text.substring(0, start).trim(), lines.joinToString("\n"), text.substring(end + 1).trim()).filter(String::isNotBlank).joinToString("\n")
+}
+
 /** The host redacts what it knows; this removes anything that still looks like a credential or an address. */
 internal fun redactDetails(text: String) = secrets.fold(text) { value, pattern -> value.replace(pattern, "[redacted]") }.take(2_000)
 
@@ -117,11 +139,25 @@ internal data class ModelRecord(
     val failedAt: Long? = null, val kind: FailureKind? = null, val message: String? = null, val okAt: Long? = null,
 ) {
     val broken get() = failedAt != null && (okAt ?: 0) < failedAt
+
+    /** A timeout says little about now, and a usage limit resets. Only a refused account stays failed until it answers. */
+    fun failing(now: Long = System.currentTimeMillis()) = broken && now - checkNotNull(failedAt) < when (kind) {
+        FailureKind.AccessDenied, FailureKind.SignIn -> Long.MAX_VALUE
+        FailureKind.UsageLimit -> 24 * 3_600_000L
+        else -> 15 * 60_000L
+    }
 }
+
+/** When the host last reached [connection] again after a refresh or sign-in. Epoch ms. */
+@Serializable
+internal data class RefreshMark(val provider: String, val connection: String, val at: Long)
+
+/** A refresh of the connection settles these. A plan's access and usage don't change with it. */
+private val FailureKind?.clearable get() = this != FailureKind.AccessDenied && this != FailureKind.UsageLimit
 
 /** The one store behind the error card, the composer warning and Models. */
 @Serializable
-internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
+internal data class ModelHealth(val records: List<ModelRecord> = emptyList(), val refreshes: List<RefreshMark> = emptyList()) {
     fun of(connection: ModelConnection, model: String) = records.filter {
         it.provider == connection.provider && it.model == model && (it.connection == null || it.connection == connection.id)
     }.maxByOrNull { maxOf(it.failedAt ?: 0, it.okAt ?: 0) }
@@ -129,21 +165,40 @@ internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
     /** The latest word on any model of [connection]. */
     fun of(connection: ModelConnection) = connection.models.mapNotNull { of(connection, it.id) }.maxByOrNull { maxOf(it.failedAt ?: 0, it.okAt ?: 0) }
 
-    fun blocked(connection: ModelConnection, model: String) = of(connection, model)?.let { it.broken && it.kind?.blocks == true } == true
+    fun blocked(connection: ModelConnection, model: String, now: Long = System.currentTimeMillis()) =
+        of(connection, model)?.let { it.failing(now) && it.kind?.blocks == true } == true
+
+    /**
+     * The host just reached [connection] again. That settles a bad sign-in or an outage, not a plan's access or usage.
+     * The time is kept because the old failure is still in the chat, and [learn] will read it again.
+     */
+    fun refreshed(connection: ModelConnection, now: Long = System.currentTimeMillis()): ModelHealth {
+        val settled = records.filter {
+            it.provider == connection.provider && (it.connection == null || it.connection == connection.id) && it.broken && it.kind.clearable
+        }
+        // The host stamps failures with its own clock, which may run ahead of this phone's.
+        val at = maxOf(now, settled.maxOfOrNull { it.failedAt ?: 0 } ?: 0)
+        val mark = RefreshMark(connection.provider, connection.id, at)
+        return copy(records = records - settled.toSet(), refreshes = (listOf(mark) + refreshes.filterNot { it.connection == connection.id }).take(40))
+    }
+
+    /** A failure tied to no connection is settled by a refresh of any connection of its provider, as in [refreshed]. */
+    private fun settled(failure: RunFailure, connection: String?, time: Long) = failure.kind.clearable &&
+        refreshes.any { it.provider == failure.provider && (connection == null || it.connection == connection) && time <= it.at }
 
     private fun put(record: ModelRecord): ModelHealth {
         val old = records.find { it.provider == record.provider && it.model == record.model && it.connection == record.connection }
         val newer = if (old == null) record else record.copy(
             failedAt = listOfNotNull(old.failedAt, record.failedAt).maxOrNull(), okAt = listOfNotNull(old.okAt, record.okAt).maxOrNull(),
         ).let { if ((record.failedAt ?: 0) >= (old.failedAt ?: 0) && record.kind != null) it else it.copy(kind = old.kind, message = old.message) }
-        return if (newer == old) this else ModelHealth((listOf(newer) + (records - setOfNotNull(old))).take(40))
+        return if (newer == old) this else copy(records = (listOf(newer) + (records - setOfNotNull(old))).take(40))
     }
 
     /**
      * Reads the chat's own evidence: failures name their model; an answer after the last failure means the
-     * [selection] works. Reading the same messages again changes nothing.
+     * [selection] works, unless it came before the model was chosen at [since]. Reading the same messages again changes nothing.
      */
-    fun learn(messages: List<Message>, selection: ModelSelection?, connections: List<ModelConnection>): ModelHealth {
+    fun learn(messages: List<Message>, selection: ModelSelection?, connections: List<ModelConnection>, since: Long = 0): ModelHealth {
         fun at(message: Message) = runCatching { Instant.parse(message.createdAt).toEpochMilli() }.getOrNull()
         var next = this
         val replies = messages.filter { it.role == "assistant" && it.turnId != null && !it.unsupported }
@@ -153,10 +208,12 @@ internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
             if (failure.provider == null || failure.model == null || failure.kind == FailureKind.Offline) continue
             val account = connections.find { it.id == selection?.connectionId }
                 ?.takeIf { it.provider == failure.provider && selection?.modelId == failure.model }?.id
+            if (settled(failure, account, time)) continue
             next = next.put(ModelRecord(failure.provider, failure.model, account, time, failure.kind, failure.title))
         }
         val answer = replies.lastOrNull()?.takeIf { it.failure() == null } ?: return next
         val time = at(answer) ?: return next
+        if (time < since) return next
         val account = connections.find { it.id == selection?.connectionId } ?: return next
         // The host doesn't say which model answered. An old answer proves nothing about a model chosen since.
         val known = next.of(account, selection!!.modelId)
@@ -183,7 +240,7 @@ internal data class ModelWarning(val model: String, val record: ModelRecord, val
 
 internal fun ModelsSnapshot.warning(choice: ModelSelection?, health: ModelHealth): ModelWarning? {
     val connection = connections.find { it.id == choice?.connectionId } ?: return null
-    val record = health.of(connection, choice!!.modelId)?.takeIf { it.broken && it.kind?.blocks == true } ?: return null
+    val record = health.of(connection, choice!!.modelId)?.takeIf { it.failing() && it.kind?.blocks == true } ?: return null
     val instead = alternative(choice, null, health)
     return ModelWarning(modelName(choice), record, instead, instead?.let(::modelName))
 }
@@ -193,7 +250,7 @@ internal fun ModelsSnapshot.modelName(choice: ModelSelection) =
 
 /** A task, schedule or turn error in plain words, for places too small for a card. */
 internal fun plainFailure(raw: String): String =
-    if (named.containsMatchIn(raw) || "[request phase:" in raw || status.containsMatchIn(raw)) parseFailure(raw).let { "${it.title}. ${it.cause()}" }
+    if (raw.trimStart().startsWith("{") || "{\"" in raw || named.containsMatchIn(raw) || "[request phase:" in raw || status.containsMatchIn(raw)) parseFailure(raw).let { "${it.title}. ${it.cause()}" }
     else redactDetails(raw.replace(settingsLink, "").replace(alternative, "").trim())
 
 /** The owner's request a failed run belongs to, ready to send again. */

@@ -94,6 +94,8 @@ internal fun ActivityScreen(
             .forEach { add(ActivityRecord(it.at, "vault:${it.id}", use = it)) }
     }.sortedByDescending { instant(it.at) }
     val selected = ledger.find { it.id == picked }
+    // The Inbox below lives in a lazy item, which comes and goes while scrolling.
+    if (rails != null) phonePreferences()
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val hostZone = view?.month?.timeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
@@ -201,7 +203,7 @@ internal fun ActivityScreen(
                 }
             }
             if (rails != null && home.inboxItems().any { it.pending }) item(key = "inbox") {
-                Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+                Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work, view?.preparation)
             }
             if (view != null) item(key = "spend") {
                 SpendCard(view, home, usage = usage.value, usageError = usage.error, retryUsage = { usage.retry++ }) { editing = true }
@@ -271,7 +273,7 @@ internal fun ActivityScreen(
                 }
                 activityRails(home, rails)
                 if (home.inboxItems().none { it.pending }) item(key = "inbox") {
-                    Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+                    Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work, view?.preparation)
                 }
             }
             if (rails == null && ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null))) item {

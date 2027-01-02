@@ -293,7 +293,7 @@ private fun ModelOverview(
     snapshot.connections.forEach { connection ->
         val record = health.of(connection)
         ModelRow(connection.name, listOfNotNull(connection.detail, record?.summary()).joinToString("\n"), Icons.Default.Lock, enabled,
-            connected = connection.status == "connected" && record?.broken != true, provider = connection.provider) { manage(connection) }
+            connected = connection.status == "connected" && record?.failing() != true, provider = connection.provider) { manage(connection) }
     }
     ModelRow("Add a provider", "Search the provider catalog", Icons.Default.Add, enabled, onClick = openCatalog)
 
@@ -740,7 +740,7 @@ internal fun ModelPicker(
                     }
                 } else {
                     ModelRow(model.name, listOfNotNull("Favourite".takeIf { "${connection.id}/${model.id}" in favourites },
-                        health.of(connection, model.id)?.takeIf { it.broken }?.summary() ?: priceLabel(connection, model) ?: model.id).joinToString(" · "),
+                        health.of(connection, model.id)?.takeIf { it.failing() }?.summary() ?: priceLabel(connection, model) ?: model.id).joinToString(" · "),
                         NodIcons.Spark, enabled, provider = connection.provider,
                         current = saved?.modelId == model.id && saved.connectionId == connection.id) { selected = ModelSelection(connection.id, model.id, model.defaultEffort) }
                 }
@@ -758,8 +758,8 @@ internal fun HealthLine(record: ModelRecord) {
     val summary = record.summary() ?: return
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(8.dp).background(if (record.broken) colors.error else colors.tertiary, androidx.compose.foundation.shape.CircleShape))
-        Text(summary, style = MaterialTheme.typography.bodyMedium, color = if (record.broken) colors.error else colors.onSurfaceVariant)
+        Box(Modifier.size(8.dp).background(if (record.failing()) colors.error else if (record.broken) colors.outline else colors.tertiary, androidx.compose.foundation.shape.CircleShape))
+        Text(summary, style = MaterialTheme.typography.bodyMedium, color = if (record.failing()) colors.error else colors.onSurfaceVariant)
     }
 }
 

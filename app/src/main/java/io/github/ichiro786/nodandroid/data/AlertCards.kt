@@ -91,7 +91,8 @@ private fun Message.pendingAlert(): Alert? {
     val request = approval
     if (request?.state == "pending") {
         val key = "approval:${interaction?.id?.takeIf(actionId::matches) ?: request.id.takeIf(actionId::matches) ?: id}"
-        if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id, body = "Review an approval on your computer")
+        if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id,
+            body = listOfNotNull("Review an approval on your computer.", reviewBlock?.reason).joinToString(" "))
         return Alert(key, NEEDS, bot = botId, message = id, actions = actions,
             title = request.title.preview(100), body = (request.cardQuestion ?: text.takeIf { request.questionOnly && it.previewable() }
                 ?: "${request.app.ifBlank { "Nod" }} · Review the full action before deciding.").preview(),
@@ -142,8 +143,9 @@ internal fun Snapshot.completedReply(bot: String?, page: List<Message>, since: I
 }
 
 internal fun alerts(tasks: List<Task>, messages: List<Message>, ongoing: Boolean): List<Alert> {
-    val cards = messages.mapNotNull { it.pendingAlert() }
     val chats = messages.groupBy { it.botId }
+    val open = messages.filter { it.pending && it.interaction?.open != false }.groupBy { it.botId }
+    val cards = open.values.flatMap { it.newestRequests() }.mapNotNull { it.pendingAlert() }
     return (cards + tasks.mapNotNull { task ->
         if (!actionId.matches(task.id) || (task.botId != null && !actionId.matches(task.botId))) return@mapNotNull null
         val (channel, status) = when (task.status) {
@@ -153,7 +155,9 @@ internal fun alerts(tasks: List<Task>, messages: List<Message>, ongoing: Boolean
             "working" -> if (ongoing) ONGOING to "In progress" else return@mapNotNull null
             else -> return@mapNotNull null
         }
-        if (channel == NEEDS && cards.any { it.bot == task.botId && it.message == task.questionMessageId }) return@mapNotNull null
+        // Include older copies and cards too broken to alert for. The task is still the same single request.
+        if (channel == NEEDS && open[task.botId].orEmpty().any { it.id == task.questionMessageId || it.work?.kind == "task" && it.work.id == task.id })
+            return@mapNotNull null
         val page = chats[task.botId].orEmpty()
         // messageId is often the *user's* request. Only a finishMessageId can authorize a follow-up.
         val finish = if (channel == DONE) page.singleOrNull { it.id == task.finishMessageId && it.role == "assistant" } else null

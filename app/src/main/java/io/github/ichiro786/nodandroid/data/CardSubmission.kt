@@ -8,8 +8,15 @@ internal data class CardSubmission(val path: String, val body: JsonObject, val r
 
 internal fun Home.currentCard(reviewed: Message): Boolean = canAnswer(reviewed) &&
     actionId.matches(thread) && messages.singleOrNull { it.id == reviewed.id } == reviewed &&
-    (reviewed.approval == null || messages.count { it.approval?.id == reviewed.approval.id } == 1) &&
+    (reviewed.approval == null || messages.soleRequest(reviewed)) &&
     (reviewed.interaction == null || messages.count { it.interaction?.id == reviewed.interaction.id } == 1)
+
+/** Why a waiting approval that looks answerable isn't, or null. Without this the button would do nothing. */
+internal fun Home.answerConflict(reviewed: Message): String? = when {
+    reviewed.approval?.state != "pending" || !canAnswer(reviewed) || currentCard(reviewed) -> null
+    !actionId.matches(thread) || reviewed !in messages -> "This chat is still loading. Refresh it before you answer."
+    else -> "Nod sent copies of this request that don’t match, so this phone can’t tell which one you’d answer. Review it on your computer."
+}
 
 internal fun Home.approvalRequest(reviewed: Message, approved: Boolean): CardSubmission? {
     if (!currentCard(reviewed)) return null

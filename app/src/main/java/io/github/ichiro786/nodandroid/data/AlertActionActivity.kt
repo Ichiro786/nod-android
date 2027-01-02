@@ -82,6 +82,8 @@ class AlertActionActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            if (card.approval?.questionOnly == true) Text(io.github.ichiro786.nodandroid.ui.screens.questionDisclosure,
+                                style = MaterialTheme.typography.bodySmall)
                             Button(onClick = {
                                 sending = true
                                 scope.launch {
