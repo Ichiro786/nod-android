@@ -2,12 +2,13 @@
 
 ## 0.19.8 (36)
 
-- Answer plainly worded edits such as "Pin repository" in chat or from the notification when the title and question are complete. Nod's missing tool details are stated on the card. Sending, deleting, paying, sign-in, access, scheduling and unclear requests stay on the computer.
+- Pin, unpin, star or unstar a GitHub repository in chat or from the notification, when the question names it and asks for nothing else. Nod's missing tool details are stated on the card. Every other edit without details stays on the computer.
 - Say which rule sent an approval to the computer instead of one generic message. Hidden content is never repeated.
-- Count each waiting item once. A task and the card it waits on are one item, and a repeated request shows only its newest card. Each request still needs its own answer.
+- Count each waiting item once. A task and the card it waits on are one item. Similar requests each show and count, because details Nod withheld may differ.
+- Explain why an approval can't be answered when Nod sent copies that don't match.
 - Read older waiting approvals again on refresh, so settled ones stop asking. Show closed and working approvals as receipts.
 - Post a waiting notification again when its request changes, so its buttons keep working.
-- Stop showing an old timeout as a current model failure. Usage limits clear after a day, and a successful connection refresh clears sign-in errors and outages.
+- Stop showing an old timeout as a current model failure. Usage limits clear after a day, and a successful connection refresh clears earlier sign-in errors and outages for good.
 - Show the computer's own reason when a send or answer is refused, and stop calling every server error unreachable.
 - Show provider errors as readable lines instead of raw JSON, including schedule runs.
 

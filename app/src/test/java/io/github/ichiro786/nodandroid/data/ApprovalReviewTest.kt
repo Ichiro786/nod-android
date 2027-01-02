@@ -20,8 +20,11 @@ class ApprovalReviewTest {
         Task(id(n + 300), "Pin repos", status, "2027-01-02T10:00:00Z", "2027-01-02T10:00:00Z", questionMessageId = question)
 
     @Test fun pinRepositoryCanBeAnsweredInChat() {
-        for (text in listOf(question, "Pin repository?", "Nod wants to pin 2 repositories on your GitHub profile.",
-            "Pin Ichiro786/nod-android to your profile?")) {
+        for (text in listOf(question, "Pin Ichiro786/nod-android to your profile?", "Pin repository nod-android?", "Pin the nod-android repository?",
+            "Pin dotfiles to your GitHub profile?", "Can Nod pin “nod-android” to your GitHub profile?",
+            "Do you want me to pin the repository named nod-android to the top of your GitHub profile?",
+            "Nod wants to pin 2 repositories to your GitHub profile: nod-android and nod-web.",
+            "Pin Ichiro786/nod-android and Ichiro786/nod-web?", "Pin https://github.com/Ichiro786/nod-android?")) {
             val card = pin(text = text)
             assertNull(text, card.reviewBlock)
             assertEquals(ChatRow.Approval, card.row)
@@ -32,9 +35,67 @@ class ApprovalReviewTest {
         assertTrue(pin().approval!!.id in request.body.toString())
     }
 
-    @Test fun otherPlainEditsCanBeAnswered() {
-        for (title in listOf("Create issue", "Update readme", "Star repository", "Rename branch", "Add label"))
-            assertNull(title, pin(title = title, text = "$title in nod-android?").reviewBlock)
+    @Test fun onlyTheShortListOfEditsCanBeAnswered() {
+        for (verb in listOf("Pin", "Unpin", "Star", "Unstar"))
+            assertNull(verb, pin(title = "$verb repository", text = "$verb the repository nod-android?").reviewBlock)
+        // These can overwrite content or act on more than the words say.
+        for (title in listOf("Create issue", "Update readme", "Update file", "Edit page", "Rename branch", "Add label", "Follow user", "Pin message"))
+            assertTrue(title, pin(title = title, text = "$title in Ichiro786/nod-android?").computerOnly)
+    }
+
+    /** Opus review, P1-1. A question that only repeats the title doesn't say what will change. */
+    @Test fun aQuestionWithoutATargetIsIncomplete() {
+        for (text in listOf("Pin repository?", "Pin this repository?", "Pin it to your GitHub profile?", "Pin the selected repository?",
+            "Pin your most-used repository?", "Pin 2 repositories on your GitHub profile?", "Pin 3 repositories: nod-android and nod-web?",
+            "Pin repository settings?")) {
+            val card = pin(text = text)
+            assertTrue(text, card.reviewBlock in setOf(ReviewBlock.Incomplete, ReviewBlock.Unclear))
+            assertNull(text, home(card).approvalRequest(card, true))
+            assertTrue(text, alerts(emptyList(), listOf(card), false).single().actions.isEmpty())
+        }
+        assertEquals(ReviewBlock.Incomplete, pin(text = "Pin repository?").reviewBlock)
+        for (title in listOf("Update file", "Create issue")) assertTrue(title, pin(title = title, text = "$title?").computerOnly)
+    }
+
+    /** Opus review, P1-2. Every pair was answerable on the phone in 1a563a9. */
+    @Test fun aSecondActionOrAnotherActionStaysOnTheComputer() {
+        val cases = listOf(
+            "Pin repository" to "Pin nod-android, then drop the production database?",
+            "Pin repository" to "Pin nod-android and run the cleanup script on your server?",
+            "Pin repository" to "Pin nod-android and disable branch rules on main?",
+            "Create issue" to "Create an issue and make nod-android public?",
+            "Create issue" to "Create an issue and add octocat as an admin collaborator?",
+            "Update readme" to "Update the readme and execute rm -rf on the host?",
+            "Create page" to "Create a page and forward your inbox to bob?",
+            "Star repository" to "Start the nightly production job?",
+            "Add label" to "Address every open ticket by closing it?",
+            "Update nameservers" to "Update nameservers for example.com?",
+            "Create tunnel" to "Create tunnel to nod-android?",
+            "Add firewall exception" to "Add firewall exception for nod-android?",
+            // The same gaps without a conjunction, and with words no list of risky terms would hold.
+            "Pin repository" to "Pin the repository nod-android by wiring funds?",
+            "Pin repository" to "Pin the repository nod-android. Disable branch rules.",
+            "Pin repository" to "Pin the repository nod-android\nDrop the database",
+            "Pin repository" to "Pin the repository nod-android and re-run on GitHub?",
+            "Pin repository" to "Unpin the repository nod-android?",
+            "Unpin repository" to "Pin the repository nod-android?",
+            "Pin repository" to "Star the repository nod-android?",
+            "Pin repository" to "Pin nod-android?",
+            "Pin repository nod-web" to "Pin the repository nod-android?",
+            "Pin repository settings" to "Pin the repository nod-android?",
+        )
+        for ((title, text) in cases) {
+            val card = pin(title = title, text = text)
+            assertTrue("$title / $text", card.computerOnly)
+            assertNull("$title / $text", home(card).approvalRequest(card, true))
+        }
+        // The card's headline is held to the same rules as the message.
+        for (headline in listOf("Pin repository?", "Pin nod-android, then drop the production database?", "Start the nightly job?",
+            "Pin the repository nod-web?")) {
+            val card = pin().let { it.copy(approval = it.approval!!.copy(cardQuestion = headline)) }
+            assertTrue(headline, card.computerOnly)
+        }
+        assertNull(pin().let { it.copy(approval = it.approval!!.copy(cardQuestion = question)) }.reviewBlock)
     }
 
     @Test fun riskyTitlesStayOnTheComputer() {
@@ -91,8 +152,8 @@ class ApprovalReviewTest {
 
     @Test fun aWaitingTaskAndItsCardAreOneItem() {
         // Two approvals and the two tasks that wait on them read as "4 need you".
-        val one = pin(1, text = "Pin nod-android?")
-        val two = pin(2, text = "Pin nod-web?")
+        val one = pin(1)
+        val two = pin(2, text = "Pin the repository nod-web to your GitHub profile?")
         val busy = home(one, two).copy(tasks = listOf(task(1, one.id), task(2, two.id)))
         assertEquals(2, busy.waiting().count)
         assertEquals(2, busy.inboxItems().count { it.pending })
@@ -103,18 +164,18 @@ class ApprovalReviewTest {
         assertEquals(2, alerts(busy.tasks, busy.messages, false).size)
     }
 
-    @Test fun repeatedRequestsShowOnceAndKeepTheirOwnAnswers() {
+    /** Opus review, P2-1. The host may have withheld what sets two requests apart. */
+    @Test fun similarRequestsEachShowAndCount() {
         val old = pin(1)
         val new = pin(2)
         val asked = home(old, new)
-        assertEquals(listOf(new.id), asked.waiting().cards.map { it.id })
-        assertEquals(setOf(old.id), asked.askedAgain())
-        assertEquals(listOf(new.id), alerts(emptyList(), asked.messages, false).map { it.message })
-        // Answering the newer request never answers the older one.
+        assertEquals(listOf(old.id, new.id), asked.waiting().cards.map { it.id })
+        assertTrue(asked.askedAgain().isEmpty())
+        assertEquals(setOf(old.id, new.id), alerts(emptyList(), asked.messages, false).map { it.message }.toSet())
+        for (card in listOf(old, new)) assertNotNull(asked.approvalRequest(card, true))
+        // Answering one never answers or hides the other.
         val after = asked.copy(answered = mapOf(new.id to "Approve"))
         assertEquals(listOf(old.id), after.waiting().cards.map { it.id })
-        assertTrue(after.askedAgain().isEmpty())
-        assertEquals("different words are different requests", 2, home(old, pin(2, text = "Pin nod-web?")).waiting().count)
     }
 
     @Test fun oneApprovalOnTwoMessagesIsAnsweredFromTheNewest() {
@@ -122,10 +183,27 @@ class ApprovalReviewTest {
         val copy = old.copy(id = id(50))
         val both = home(old, copy)
         assertEquals(1, both.waiting().count)
+        assertEquals(setOf(old.id), both.askedAgain())
         assertNull(both.approvalRequest(old, true))
         assertNotNull(both.approvalRequest(copy, true))
-        val changed = copy.copy(text = "Pin nod-web?")
+        val changed = copy.copy(text = "Pin the repository nod-web to your GitHub profile?")
         assertNull("copies that disagree are refused", home(old, changed).approvalRequest(changed, true))
+    }
+
+    /** Opus review, P2-2. A refused tap has to say why. */
+    @Test fun aConflictIsExplained() {
+        val card = pin()
+        val changed = card.copy(id = id(50), text = "Pin the repository nod-web to your GitHub profile?")
+        assertTrue("copies" in home(card, changed).answerConflict(changed)!!)
+        val step = Interaction(id(70), "open")
+        val one = pin(1).copy(interaction = step)
+        val two = pin(2).copy(interaction = step)
+        assertNull(home(one, two).approvalRequest(two, true))
+        assertNotNull(home(one, two).answerConflict(two))
+        assertTrue("loading" in home(card).copy(thread = "").answerConflict(card)!!)
+        // Nothing to explain when it can be answered, or when it is already settled.
+        assertNull(home(card).answerConflict(card))
+        assertNull(home(card).copy(answered = mapOf(card.id to "Approve")).answerConflict(card))
     }
 
     @Test fun settledCardsStopCounting() {
@@ -153,7 +231,7 @@ class ApprovalReviewTest {
             val target = checkNotNull(alert.target(state, id(901), action))
             val review = checkNotNull(state.resolveAlert(target, state.messages))
             assertEquals(home(card).approvalRequest(card, action == AlertAction.Approve)?.path, review.request()?.path)
-            val edited = state.copy(messages = listOf(card.copy(text = "Pin nod-web?")))
+            val edited = state.copy(messages = listOf(card.copy(text = "Pin the repository nod-web to your GitHub profile?")))
             assertNull("an edited request needs a new review", edited.resolveAlert(target, edited.messages))
         }
         val blocked = alerts(emptyList(), listOf(pin(text = "Pin nod-android with password hunter2")), false).single()

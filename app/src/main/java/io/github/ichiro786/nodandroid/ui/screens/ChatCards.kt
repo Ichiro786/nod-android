@@ -143,7 +143,7 @@ internal fun ApprovalCard(message: Message, home: Home, repository: NodRepositor
 private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String?, home: Home, repository: NodRepository) {
     val id = message.id
     val colors = MaterialTheme.colorScheme
-    val enabled = approval.state == "pending" && home.canAnswer(message)
+    val enabled = approval.state == "pending" && home.currentCard(message)
     val task = message.work?.takeIf { work ->
         work.kind == "task" && home.tasks.any { it.id == work.id && it.botId == home.botId }
     }
@@ -203,6 +203,9 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
                 Text(if (approval.questionOnly) questionDisclosure
                     else if (approval.generic) "Approve only if you recognize this action." else "Nothing is sent until you nod.",
                     Modifier.align(Alignment.CenterHorizontally), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            home.answerConflict(message)?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error, style = MaterialTheme.typography.bodyMedium)
             }
             ProgressOrError(home, id)
         }

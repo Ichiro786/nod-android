@@ -5,16 +5,16 @@ internal data class Waiting(val cards: List<Message>, val tasks: List<Task>, val
     val count get() = cards.size + tasks.size + payments
 }
 
-/** What the owner would see. Two requests may differ only in details the host withheld, so each keeps its own ID. */
+/** What the owner would see. Only compares copies of one approval: two requests that read the same may still differ. */
 private fun Message.sameRequest(): Any? = approval?.takeIf { text.isNotBlank() }
     ?.let { listOf(botId, speakerBotId, it.copy(id = ""), text, displayText, work) }
 
-/** Newest copy of each waiting card. An older copy returns once the newer one is settled, and is never answered with it. */
+/** Newest copy of each waiting card. Only a shared ID makes two cards copies. Similar requests each show and count. */
 internal fun List<Message>.newestRequests(): List<Message> {
     val seen = mutableSetOf<Any>()
     return asReversed().filter { card ->
         val keys = listOfNotNull(card.approval?.id?.takeIf { it.isNotBlank() }?.let { "approval:$it" },
-            card.interaction?.id?.let { "interaction:$it" }, card.sameRequest())
+            card.interaction?.id?.let { "interaction:$it" })
         keys.none { it in seen }.also { seen.addAll(keys) }
     }.asReversed()
 }
@@ -42,7 +42,7 @@ internal fun Home.waiting(): Waiting {
     return Waiting(open.newestRequests(), waiting, verification.size)
 }
 
-/** Older copies of a request that is asked again further down. */
+/** Older copies of the same request, which is shown again further down. */
 internal fun Home.askedAgain(): Set<String> {
     val open = openCards()
     return if (open.size < 2) emptySet() else open.map { it.id }.toSet() - open.newestRequests().map { it.id }.toSet()

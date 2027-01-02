@@ -176,7 +176,7 @@ internal data class Message(
             if (words.isNotBlank()) textBlock(words)?.let { return it }
         }
         if (!request.questionOnly) return null
-        return request.questionBlock(text) ?: ReviewBlock.Mismatch.takeIf { request.questionWrite && !request.describedBy(text) }
+        return request.questionBlock(text) ?: request.editBlock(text)
     }
     val row get() = when {
         unsupported -> ChatRow.Unsupported
@@ -212,7 +212,7 @@ private val withheld = Regex(
 )
 // "Pin repository" is a verb with something to pin. Any other "pin", such as "enter your PIN" or "pin 1234", is a secret.
 private val pinVerb = Regex(
-    """(?:^|(?<=[\n.!?"“(])|(?<=\b(?:to|will|can|should|please|and)))[ \t]*[Pp]in(?=[ \t]+(?!(?i:code|number|entry|is|was|has|will|must|for|in|into|here|and|or|to|on|please|required|needed|verification|verified|changed|reset|expired|expires|incorrect|invalid|wrong|accepted)\b|\p{Nd}{3})[\p{L}\p{Nd}@`*'"“])"""
+    """(?:^|(?<=[\n.!?"“(])|(?<=\b(?:to|will|can|should|please|and))|(?<=\b(?:[Cc]an|[Mm]ay|[Ss]hould|[Ss]hall|[Cc]ould) (?:Nod|I)))[ \t]*[Pp]in(?=[ \t]+(?!(?i:code|number|entry|is|was|has|will|must|for|in|into|here|and|or|to|on|please|required|needed|verification|verified|changed|reset|expired|expires|incorrect|invalid|wrong|accepted)\b|\p{Nd}{3})[\p{L}\p{Nd}@`*'"“])"""
 )
 private fun textBlock(value: String): ReviewBlock? {
     if (value.length !in 1..MessageTextLimit || value.isBlank()) return ReviewBlock.Incomplete
@@ -238,7 +238,7 @@ internal enum class ReviewBlock(val reason: String) {
     Risky("This may delete, replace, send, publish, grant access or commit you to something."),
     Compound("This may do more than one thing."),
     Mismatch("The question doesn’t describe the action Nod named."),
-    Unclear("Nod sent no tool details, and the title isn’t a simple action this phone can approve."),
+    Unclear("Nod sent no tool details, and this isn’t a simple action this phone can check."),
     Destination("The recipient or message needs a full check."),
 }
 
@@ -253,11 +253,9 @@ private val compoundTitle = Regex("""(?i)[,;&+/|]|\b(?:and|then|to|or)\b""")
 private val questionRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|eras|overwrit|uninstall|revok|grant|permission|sell|for sale|remov)""" +
     // Writes described inside a read. Plural nouns such as "new posts" or "updates" stay readable.
     """|\b(?:post|posting|publish(?:ing)?|send(?:ing)?|submit(?:ting)?|creat(?:e|ing)|updat(?:e|ing)|chang(?:e|ing)|edit(?:ing)?|writ(?:e|ing)|replac(?:e|ing)|invit(?:e|ing)|upload(?:ing)?|install(?:ing)?|cancel(?:ing|ling)?|reply(?:ing)?|shar(?:e|ing)|booking|ordering|(?:book|order) (?:a|an|the|my|your|it))\b""")
-// A plainly worded, reversible edit. Sending, publishing, running, deleting and scheduling are not on this list.
-private val writeTitle = Regex("""(?i)^(?:pin|unpin|star|unstar|follow|create|add|update|edit|rename|reorder|label|assign|mark|bookmark)\s+\S.*""")
+// What can be edited from a question alone is decided by [repositoryEdit]. These two only name the reason for a refusal.
+private val editVerb = Regex("""(?i)^(?:pin|unpin|star|unstar)\b.*""")
 private val compoundWrite = Regex("""(?i)[,;&+|]|(?<![\w.-])/|/(?![\w.-])|\b(?:and|then|or|also|plus)\b""")
-// What a write title may not act on. The host's own settings and access approvals arrive in the same shape.
-private val writeTarget = Regex("""(?i)\b(?:settings?|preferences?|polic(?:y|ies)|rules?|approvals?|autonomy|automations?|schedules?|routines?|webhooks?|hooks?|keys?|access|roles?|admins?|owners?|members?|collaborators?|users?|people|teams?|groups?|visibility|public|private|protections?|domains?|dns|servers?|databases?|tables?|records?|production|deploy\w*|releases?|workflows?|scripts?|commands?|code|hosts?|computers?|browsers?|desktops?|connections?|integrations?|plugins?|extensions?|apps?|memor(?:y|ies)|messages?|comments?|posts?|tweets?|stor(?:y|ies)|events?|meetings?|calendars?|appointments?|drafts?|campaigns?|ads?|orders?|bookings?|reservations?|subscriptions?|memberships?|contracts?|agreements?|accounts?|contacts?|numbers?|bots?|skills?|models?|limits?|nod)\b""")
 // Consequences that stay on the computer wherever they are mentioned. Benign edits may be described in the question.
 private val writeRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|destr|eras|wip(?:e|ing)|purg|discard|overwrit|uninstall|revok|grant|permission|sell|for sale|remov|replac|reset|revert|irrevers|permanent|unpublish|archiv|transfer|deploy|merg|force[\s-]?push)|""" +
     """\b(?:post|posting|publish(?:ing|es)?|send(?:s|ing)?|submit(?:s|ting)?|e-?mail(?:s|ing)?|invit(?:e|es|ing)|upload(?:s|ing)?|install(?:s|ing)?|cancel(?:s|ing|ling)?|shar(?:e|es|ing)|booking|ordering|book (?:a|an|the|my|your|it)|order (?:a|an|the|my|your|it)|subscrib\w*|renew\w*|agree to|accept (?:the )?terms|sign (?:the|a|an|this|your)|make (?:it|them|this|these|the \w+) (?:public|private)|all (?:files|data|repos|repositories))\b""")
@@ -299,13 +297,28 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
     /** No tool details came with this approval. The message text is the whole question, as on the web. */
     val questionOnly get() = app.isEmpty() && slug.isEmpty() && fields == null && body == null && !bodyCut
 
-    /** The title names one reversible edit, such as "Pin repository". */
-    val questionWrite get() = questionOnly && writeTitle.matches(title)
+    /** The title names one edit on the short list, such as "Pin repository". */
+    val questionWrite get() = questionOnly && titleEdit != null
+    private val titleEdit get() = repositoryEdit(title)?.takeIf { it.namesObject }
 
-    /** The question must be about the named edit. "Create page" with a question about reading posts is not reviewable. */
-    fun describedBy(text: String): Boolean {
-        val verb = title.substringBefore(' ').lowercase().removeSuffix("e")
-        return Regex("\\b" + Regex.escape(verb), RegexOption.IGNORE_CASE).containsMatchIn(Normalizer.normalize(text, Normalizer.Form.NFKC))
+    /**
+     * For an edit, [text] and the card's headline must each be that one edit and name the same repositories.
+     * "Pin repository?" alone doesn't say what will change, and "Pin nod-android, then ..." asks for more.
+     */
+    fun editBlock(text: String): ReviewBlock? {
+        val edit = titleEdit?.takeIf { questionOnly } ?: return null
+        val asked = listOfNotNull(text, cardQuestion).map { words ->
+            val found = repositoryEdit(words) ?: return when {
+                !Regex("\\b${edit.verb}\\b", RegexOption.IGNORE_CASE).containsMatchIn(words) -> ReviewBlock.Mismatch
+                compoundWrite.containsMatchIn(words) -> ReviewBlock.Compound
+                else -> ReviewBlock.Unclear
+            }
+            if (found.verb != edit.verb) return ReviewBlock.Mismatch
+            if (found.targets.isEmpty()) return ReviewBlock.Incomplete
+            if (!found.namesObject) return ReviewBlock.Mismatch
+            found.targets
+        }
+        return ReviewBlock.Mismatch.takeIf { (asked + listOfNotNull(edit.targets.ifEmpty { null })).distinct().size != 1 }
     }
 
     /** Checks the words of a question that came without tool details. Reads and edits have separate lists. */
@@ -333,11 +346,8 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
         if (questionOnly) {
             for (words in listOfNotNull(title, cardQuestion, decline)) questionBlock(words)?.let { return it }
             return when {
-                questionWrite -> when {
-                    compoundWrite.containsMatchIn(title) -> ReviewBlock.Compound
-                    writeTarget.containsMatchIn(title.replace('_', ' ')) -> ReviewBlock.Risky
-                    else -> null
-                }
+                questionWrite -> null
+                editVerb.matches(title) && compoundWrite.containsMatchIn(title) -> ReviewBlock.Compound
                 !readTitle.matches(title) -> ReviewBlock.Unclear
                 compoundTitle.containsMatchIn(title) -> ReviewBlock.Compound
                 else -> null
