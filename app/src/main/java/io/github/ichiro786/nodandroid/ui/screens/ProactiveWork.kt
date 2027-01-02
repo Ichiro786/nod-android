@@ -77,7 +77,7 @@ internal fun proactiveFailure(e: Exception): String? = when {
 }
 
 @Composable
-internal fun ProactiveWork(online: Boolean) {
+internal fun ProactiveWork(online: Boolean, budget: PreparationLimit?) {
     val state = LocalPhoneSettings.current
     val read = phonePreferences(online)
     val saved = read.value
@@ -86,7 +86,8 @@ internal fun ProactiveWork(online: Boolean) {
     val detail = listOfNotNull(
         saved?.let { if (it.proactivePaused) "Paused" else "On" } ?: "Status unavailable",
         saved?.let { "Quiet hours: ${quietSummary(it)}" },
-        "Budget and next check unavailable from host.",
+        preparationSummaryText(budget) ?: "Budget unavailable",
+        "Next check unavailable globally. See individual prepared items.",
         reason,
     ).joinToString(" · ")
     SwitchRow("Proactive work", detail, saved?.proactivePaused == false, { enabled ->

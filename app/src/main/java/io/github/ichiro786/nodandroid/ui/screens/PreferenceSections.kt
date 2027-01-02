@@ -71,7 +71,7 @@ internal fun GeneralPreferences(repository: CompanionRepository, online: Boolean
 private val clocks = mapOf("auto" to "Automatic", "h12" to "12-hour", "h23" to "24-hour")
 
 @Composable
-internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, openAlerts: (() -> Unit)? = null) {
+internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, budget: PreparationLimit?, openAlerts: (() -> Unit)? = null) {
     val read = phonePreferences(online)
     val action = rememberWorkAction()
     val saved = read.value
@@ -81,7 +81,7 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         editor = null
     }
     SettingsGroup("Notifications") {
-        ProactiveWork(online)
+        ProactiveWork(online, budget)
         AlertOptions()
         SettingsRow("Telegram", "Alternative delivery for time-sensitive alerts.",
             Icons.Default.Info, openAlerts)
@@ -214,9 +214,10 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
 
 
 @Composable
-internal fun NotificationsScreen(repository: CompanionRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+internal fun NotificationsScreen(repository: CompanionRepository, work: WorkRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
+    val spend = workRead(work, online, keep = "trust") { work.trust() }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding) {
-        item { NotificationPreferences(repository, online, openAlerts) }
+        item { NotificationPreferences(repository, online, spend.value?.preparation, openAlerts) }
     }
 }
 @Composable

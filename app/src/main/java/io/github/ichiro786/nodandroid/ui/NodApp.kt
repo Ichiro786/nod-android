@@ -489,7 +489,7 @@ internal fun NodApp(
                     }
                     place<NodRoute.Notifications>(gate) {
                         key(currentCompanion) {
-                            NotificationsScreen(currentCompanion, home.online, padding) {
+                            NotificationsScreen(currentCompanion, currentWork, home.online, padding) {
                                 nav.navigate(NodRoute.Channel("telegram")) { launchSingleTop = true }
                             }
                         }

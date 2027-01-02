@@ -201,7 +201,7 @@ internal fun ActivityScreen(
                 }
             }
             if (rails != null && home.inboxItems().any { it.pending }) item(key = "inbox") {
-                Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+                Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work, view?.preparation)
             }
             if (view != null) item(key = "spend") {
                 SpendCard(view, home, usage = usage.value, usageError = usage.error, retryUsage = { usage.retry++ }) { editing = true }
@@ -271,7 +271,7 @@ internal fun ActivityScreen(
                 }
                 activityRails(home, rails)
                 if (home.inboxItems().none { it.pending }) item(key = "inbox") {
-                    Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work)
+                    Inbox(home, repository, rails.openTask, openChat, rails.openPrepared, { rails.openTasks(TaskSegment.Scheduled) }, work, view?.preparation)
                 }
             }
             if (rails == null && ((includeLedger && ledgerCursor != null) || (includeVault && vaultCursor != null))) item {

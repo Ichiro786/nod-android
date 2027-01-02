@@ -73,6 +73,7 @@ internal fun Inbox(
     openPrepared: ((String) -> Unit)? = null,
     openSchedule: (() -> Unit)? = null,
     work: WorkRepository? = null,
+    budget: PreparationLimit? = null,
 ) {
     val rows = remember(home.messages, home.tasks, home.runs, home.schedules, home.answered, home.hidden, home.verification, home.firstBriefIds) {
         home.inboxItems()
@@ -135,7 +136,7 @@ internal fun Inbox(
             RailCard(item.title, item.detail, moment(item.at), Modifier.onPlaced(spot::place), urgent = true, enabled = !action.busy,
                 mark = { Mark(item) }) { open(item, spot.origin()) }
         }
-        SettingsGroup(null) { ProactiveWork(home.online) }
+        SettingsGroup(null) { ProactiveWork(home.online, budget) }
         if (delivered.isNotEmpty()) Rail("Delivered", delivered.take(8), { it.id }, all = view) { item ->
             RailCard(item.title, item.detail, moment(item.at), enabled = !action.busy, mark = { Mark(item) }) { open(item, null) }
         }

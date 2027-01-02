@@ -167,7 +167,7 @@ internal fun SettingsScreen(
                             Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
                     }
                     SettingsBlock.Phone -> SettingsGroup("This phone") {
-                        ProactiveWork(home.online)
+                        ProactiveWork(home.online, spend.value?.preparation)
                         SettingsDivider()
                         SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
                             Icons.Outlined.Notifications, onOpenNotifications)
