@@ -1228,7 +1228,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
             } catch (e: Exception) {
                 ensureActive()
                 if (outgoing != null) {
-                    finishSend(e.explanation())
+                    finishSend(e.serverMessage() ?: e.explanation())
                     if (data.botId == botId) {
                         if (e is HttpFailure && e.code == 401) lost(e) else refresh()
                     }
@@ -1249,7 +1249,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
                 val reason = when {
                     path.endsWith("/pass") && e is HttpFailure && e.code == 409 -> "Open the other bot to resolve its pending question."
                     path.endsWith("/pass") && e is HttpFailure && e.code == 404 -> "This bot is no longer available."
-                    else -> e.explanation()
+                    else -> e.serverMessage() ?: e.explanation()
                 }
                 data = data.copy(failures = data.failures + (id to reason))
                 if (e is HttpFailure && e.code == 409) {

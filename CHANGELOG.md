@@ -8,6 +8,7 @@
 - Read older waiting approvals again on refresh, so settled ones stop asking. Show closed and working approvals as receipts.
 - Post a waiting notification again when its request changes, so its buttons keep working.
 - Stop showing an old timeout as a current model failure. Usage limits clear after a day, and a successful connection refresh clears sign-in errors and outages.
+- Show the computer's own reason when a send or answer is refused, and stop calling every server error unreachable.
 - Show provider errors as readable lines instead of raw JSON, including schedule runs.
 
 ## 0.19.7 (35)

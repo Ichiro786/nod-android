@@ -292,6 +292,9 @@ internal fun Exception.explanation() = when ((this as? HttpFailure)?.code) {
     409 -> "This conversation or request changed. Refresh and try again."
     400 -> "Nod couldn’t accept this answer. Check it and try again."
     503 -> "Check that Nod has a model configured on your computer."
+    404 -> "Your computer couldn’t find this. It may have been removed. Refresh and try again."
+    429 -> "Nod is getting too many requests. Wait a moment, then try again."
+    in 500..599 -> "Nod had a problem on your computer. Check the chat before trying again."
     else -> "Can’t reach your computer. Check the address and connection."
 }
 

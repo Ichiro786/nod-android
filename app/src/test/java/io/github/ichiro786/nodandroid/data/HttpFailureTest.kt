@@ -79,5 +79,8 @@ class HttpFailureTest {
         val failure = HttpFailure(413)
         assertNull(failure.serverMessage())
         assertEquals("That file is too large. Choose a smaller file.", failure.explanation())
+        // The computer answered, so never claim it can't be reached.
+        for (code in listOf(404, 429, 500, 502)) assertFalse("reach" in HttpFailure(code).explanation())
+        assertTrue("reach" in java.io.IOException().explanation())
     }
 }
