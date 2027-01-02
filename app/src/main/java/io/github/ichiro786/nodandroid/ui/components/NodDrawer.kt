@@ -181,7 +181,7 @@ internal fun NodDrawer(
                     trailingIcon = { Icon(Icons.Default.Close, "Clear filter", Modifier.size(18.dp)) })
             }
             if (searching && !filtered) item {
-                TextButton({ close { onSearch(term) } }, Modifier.padding(horizontal = 12.dp), enabled = home.online) {
+                TextButton({ close { onSearch(term) } }, Modifier.padding(horizontal = 12.dp)) {
                     Icon(Icons.Default.Search, null, Modifier.size(18.dp))
                     Text("Search messages in ${home.bot?.name ?: "Nod"}", Modifier.padding(start = 8.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

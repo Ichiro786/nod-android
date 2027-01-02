@@ -154,21 +154,34 @@ internal fun ChatPanel(
 private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(searchTerm) }
-    var hits by remember { mutableStateOf(emptyList<Message>()) }
-    var status by remember { mutableStateOf("") }
-    LaunchedEffect(query) {
-        hits = emptyList()
-        status = ""
-        if (query.isBlank()) return@LaunchedEffect
-        status = "Searching…"
+    val term = query.trim()
+    val chat = Triple(home.botId, home.thread, home.cleared)
+    var attempt by remember(chat, term) { mutableIntStateOf(0) }
+    var limit by remember(chat, term) { mutableIntStateOf(SearchPageSize) }
+    var remote by remember(chat, term, home.online, attempt) { mutableStateOf<List<Message>?>(null) }
+    var failure by remember(chat, term, home.online, attempt) { mutableStateOf<String?>(null) }
+    var jumpError by remember(chat, term) { mutableStateOf(false) }
+    LaunchedEffect(chat, term, home.online, attempt) {
+        if (term.isEmpty() || !home.online) return@LaunchedEffect
         delay(350)
         try {
-            hits = repository.search(query.trim(), home.botId)
-            status = if (hits.isEmpty()) "No matching messages" else ""
+            val result = repository.search(term, home.botId)
+            ensureActive()
+            remote = result
         } catch (e: Exception) {
             ensureActive()
-            status = e.explanation()
+            failure = e.explanation()
         }
+    }
+    val hits = remember(chat, term, remote, home.messages, home.hidden) {
+        home.searchMatches(term, remote.orEmpty())
+    }
+    val status = when {
+        term.isEmpty() -> ""
+        !home.online -> "Offline. Searching only messages on this phone."
+        failure != null -> "Host search failed: $failure Showing only messages on this phone."
+        remote == null -> "Searching host…"
+        else -> "Host results and loaded messages"
     }
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Search chat", style = MaterialTheme.typography.headlineLarge)
@@ -177,19 +190,35 @@ private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String
             shape = MaterialTheme.shapes.extraLarge, singleLine = true,
             leadingIcon = { Icon(Icons.Default.Search, null) })
         if (status.isNotBlank()) Text(status)
+        if (term.isNotEmpty() && (!home.online || failure != null)) {
+            TextButton({ if (home.online) attempt++ else repository.retry() }) {
+                Text(if (home.online) "Retry search" else "Reconnect and retry")
+            }
+        }
+        if (jumpError) Text("Message unavailable", color = MaterialTheme.colorScheme.error)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-            items(hits, key = { it.id }) { message ->
+            if (term.isNotEmpty() && hits.isEmpty() && (!home.online || failure != null || remote != null)) {
+                item { Text(if (remote == null) "No matches on this phone" else "No matching messages found") }
+            }
+            items(hits.take(limit), key = { it.id }) { message ->
                 Surface(onClick = {
                     scope.launch {
                         try { repository.jumpTo(message.id); close() }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: Exception) { status = "Message unavailable" }
+                        catch (_: Exception) { jumpError = true }
                     }
                 }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(message.dateLabel().orEmpty(), style = MaterialTheme.typography.labelMedium)
-                        Text(message.snippet?.ifBlank { message.text } ?: message.text)
+                        Text(message.searchPreview)
                     }
+                }
+            }
+            if (hits.size > limit) item {
+                TextButton({ limit += SearchPageSize }) { Text("Show more matches") }
+            } else if (term.isNotEmpty() && home.online && home.earlier) item {
+                TextButton(repository::history, enabled = !home.paging) {
+                    Text(if (home.paging) "Loading older messages…" else "Search older messages")
                 }
             }
         }
