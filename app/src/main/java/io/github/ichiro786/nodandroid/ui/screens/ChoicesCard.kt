@@ -264,7 +264,7 @@ private fun AskOption(
         }
         val caption = when (kind) {
             AskKind.Date -> java.time.LocalDate.parse(label).dayOfWeek.getDisplayName(
-                java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " · " + option.caption
+                java.time.format.TextStyle.SHORT, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]) + " · " + option.caption
             AskKind.Rating -> "${option.caption} (${label.length})"
             else -> option.caption
         }
