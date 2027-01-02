@@ -75,19 +75,3 @@ private fun DiagnosticRows(title: String, row: JsonObject) {
         row.diagnosticLines().forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
-
-@Composable
-internal fun LinkConsent(api: NodApi, origin: String, close: () -> Unit) {
-    val action = rememberWorkAction()
-    AlertDialog(onDismissRequest = close, title = { Text("Share this site with Nod?") }, text = {
-        Column {
-            Text("You opened $origin. Send just the site and link source to your paired computer this once? Sharing also requires usage data to be enabled.")
-            WorkError(action.error)
-        }
-    }, confirmButton = {
-        TextButton({ action.perform("Not confirmed. Check usage data settings.") {
-            api.reportOpenedLink(origin, true)
-            close()
-        } }, enabled = !action.busy) { Text("Share once") }
-    }, dismissButton = { TextButton(close) { Text("Don’t share") } })
-}

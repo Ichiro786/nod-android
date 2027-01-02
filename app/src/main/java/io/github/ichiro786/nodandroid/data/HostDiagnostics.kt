@@ -32,9 +32,44 @@ internal fun Pairing.linkOrigin(url: String): String? {
     if (uri.scheme != "https" || uri.host == null || uri.rawUserInfo != null) return null
     return strictOrigin("https://${uri.rawAuthority}")?.takeUnless { it == origin }
 }
-internal suspend fun NodApi.reportOpenedLink(origin: String, consent: Boolean) {
+
+internal data class LinkGates(val usageData: Boolean?, val analytics: Boolean?) {
+    val blocker: String? get() = listOfNotNull(
+        when (usageData) {
+            false -> "Account usage data is off."
+            null -> "The host didn’t report the usage data setting."
+            true -> null
+        },
+        when (analytics) {
+            false -> "Host analytics is off."
+            null -> "The host didn’t report its analytics status."
+            true -> null
+        },
+    ).joinToString(" ").ifEmpty { null }
+}
+
+internal suspend fun NodApi.linkGates(): LinkGates {
+    val session = get<JsonObject>("session")
+    fun flag(section: String, name: String) = when ((session[section] as? JsonObject)?.get(name)) {
+        JsonPrimitive(true) -> true
+        JsonPrimitive(false) -> false
+        else -> null
+    }
+    return LinkGates(flag("settings", "usageData"), flag("analytics", "enabled"))
+}
+
+internal suspend fun NodApi.enableLinkUsageData() {
+    request("account", campaignAccountPatch("usageData", true), "PATCH")
+}
+
+internal class LinkBlocked(val gates: LinkGates) : IllegalStateException(gates.blocker)
+
+// The chat UriHandler receives text URLs, not preview metadata. Never infer a source from URL contents.
+internal enum class LinkSource(val wireName: String) { ChatText("text") }
+
+internal suspend fun NodApi.reportOpenedLink(origin: String, consent: Boolean, source: LinkSource) {
     require(consent && pair.linkOrigin(origin) == origin)
-    val session = get<CampaignSession>("session")
-    require(session.settings?.usageData == true && session.analytics?.enabled == true)
-    request("link-preview/opened", buildJsonObject { put("source", "text"); put("url", origin) })
+    val gates = linkGates()
+    if (gates.blocker != null) throw LinkBlocked(gates)
+    request("link-preview/opened", buildJsonObject { put("source", source.wireName); put("url", origin) })
 }

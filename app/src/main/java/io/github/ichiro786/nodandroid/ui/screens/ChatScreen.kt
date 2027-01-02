@@ -120,7 +120,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val showPrepared by rememberUpdatedState(openPrepared)
     val linkApi = repository.remote
     var openedSite by remember(linkApi) { mutableStateOf<String?>(null) }
-    if (linkApi != null) openedSite?.let { LinkConsent(linkApi, it) { openedSite = null } }
+    if (linkApi != null) openedSite?.let { LinkConsent(linkApi, it, LinkSource.ChatText) { openedSite = null } }
     val links = remember(systemLinks, origin, linkApi) {
         object : UriHandler {
             override fun openUri(uri: String) {
