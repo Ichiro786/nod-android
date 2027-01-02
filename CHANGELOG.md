@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.8 (36)
+
+- Answer plainly worded edits such as "Pin repository" in chat or from the notification when the title and question are complete. Nod's missing tool details are stated on the card. Sending, deleting, paying, sign-in, access, scheduling and unclear requests stay on the computer.
+- Say which rule sent an approval to the computer instead of one generic message. Hidden content is never repeated.
+- Count each waiting item once. A task and the card it waits on are one item, and a repeated request shows only its newest card. Each request still needs its own answer.
+- Read older waiting approvals again on refresh, so settled ones stop asking. Show closed and working approvals as receipts.
+- Post a waiting notification again when its request changes, so its buttons keep working.
+- Stop showing an old timeout as a current model failure. Usage limits clear after a day, and a successful connection refresh clears sign-in errors and outages.
+- Show provider errors as readable lines instead of raw JSON, including schedule runs.
+
 ## 0.19.7 (35)
 
 - Check account usage data and host analytics before sharing a site. Enable usage data in the dialog or remember a refusal until reset in Settings.

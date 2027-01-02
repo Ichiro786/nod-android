@@ -163,13 +163,20 @@ internal data class Message(
         (interaction == null || interaction.open))
     val unsupported get() = kind != null || role !in listOf("user", "assistant")
     // Never infer permission from chat text. For a tool, conflicting sensitive context can only veto it.
-    val computerOnly get() = approval != null && (role != "assistant" || !approval.allowed || answerChoices != null ||
-        answerChoicesPending || choiceAnswer != null || !actionId.matches(id) || (botId != null && !actionId.matches(botId)) ||
-        (approval.state == "pending" && interaction?.open == false) ||
-        (approval.questionOnly && (text.isBlank() || approval.riskyQuestion(text))) ||
-        listOfNotNull(text, displayText, work?.title, speakerName).any {
-            it.length > 4_000 || (it.isNotBlank() && !safeApprovalText(it))
-        })
+    val computerOnly get() = reviewBlock != null
+    /** The first rule that keeps this approval off the phone. It never carries the words that tripped it. */
+    val reviewBlock: ReviewBlock? get() {
+        val request = approval ?: return null
+        if (role != "assistant" || answerChoices != null || answerChoicesPending || choiceAnswer != null ||
+            !actionId.matches(id) || (botId != null && !actionId.matches(botId))) return ReviewBlock.Malformed
+        if (request.state == "pending" && interaction?.open == false) return ReviewBlock.Closed
+        request.block?.let { return it }
+        for (words in listOfNotNull(text, displayText, work?.title, speakerName)) {
+            if (words.length > 4_000) return ReviewBlock.Incomplete
+            if (words.isNotBlank()) textBlock(words)?.let { return it }
+        }
+        return if (request.questionOnly) request.questionBlock(text) else null
+    }
     val row get() = when {
         unsupported -> ChatRow.Unsupported
         computerOnly -> ChatRow.ComputerOnly
@@ -202,11 +209,35 @@ private val controlChars = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007
 private val withheld = Regex(
     """(?i)\b(?:redacted|truncated|withheld)\b| and \d+ more\b|[•*]{3,}|bearer\s|basic\s+\S{8}|authorization|\bcookies?\b|session[ _-]?(?:id|token|cookie)|passwd|\bpwd\b|nodpair:|\b(sk-|gh[pousr]_|github_pat_|xox[baprs]-|glpat-|AKIA|ASIA|AIza|eyJ)[\w-]{8,}|[?&#](code|key|sig|signature)=|[a-zA-Z0-9_-]{40,}"""
 )
-internal fun safeApprovalText(value: String): Boolean {
-    if (value.length !in 1..MessageTextLimit || value.isBlank() || controlChars.containsMatchIn(value)) return false
+// "Pin repository" is a verb with something to pin. Any other "pin", such as "enter your PIN" or "pin 1234", is a secret.
+private val pinVerb = Regex(
+    """(?:^|(?<=[\n.!?"“(])|(?<=\b(?:to|will|can|should|please|and)))[ \t]*[Pp]in(?=[ \t]+(?!(?i:code|number|entry|is|was|has|will|must|for|in|into|here|and|or|to|on|please|required|needed|verification|verified|changed|reset|expired|expires|incorrect|invalid|wrong|accepted)\b|\p{Nd}{3})[\p{L}\p{Nd}@`*'"“])"""
+)
+private fun textBlock(value: String): ReviewBlock? {
+    if (value.length !in 1..MessageTextLimit || value.isBlank()) return ReviewBlock.Incomplete
+    if (controlChars.containsMatchIn(value)) return ReviewBlock.Malformed
     val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC)
     val words = normalized.replace('_', ' ')
-    return !sensitiveAction.containsMatchIn(words) && !withheld.containsMatchIn(words) && !withheld.containsMatchIn(normalized)
+    return when {
+        withheld.containsMatchIn(words) || withheld.containsMatchIn(normalized) -> ReviewBlock.Withheld
+        sensitiveAction.containsMatchIn(pinVerb.replace(words, " attach")) -> ReviewBlock.Sensitive
+        else -> null
+    }
+}
+internal fun safeApprovalText(value: String) = textBlock(value) == null
+
+/** Why an approval is finished on the computer. Names the rule, never the withheld words. */
+internal enum class ReviewBlock(val reason: String) {
+    Malformed("Nod sent this request in a form this phone can’t check."),
+    Closed("This request is no longer open. Ask Nod again if you still want it."),
+    Incomplete("Nod didn’t send the full preview to this phone."),
+    Withheld("Nod hid or shortened part of this request."),
+    Sensitive("This mentions a sign-in, payment, code or other sensitive detail."),
+    Money("This may involve money."),
+    Risky("This may delete, replace, send, publish, grant access or commit you to something."),
+    Compound("This may do more than one thing."),
+    Unclear("Nod sent no tool details, and the title isn’t a simple action this phone can approve."),
+    Destination("The recipient or message needs a full check."),
 }
 
 // src/shared/answer-choices.ts and src/server/audio-messages.ts use z.uuid(), not arbitrary strings.
@@ -220,6 +251,16 @@ private val compoundTitle = Regex("""(?i)[,;&+/|]|\b(?:and|then|to|or)\b""")
 private val questionRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|eras|overwrit|uninstall|revok|grant|permission|sell|for sale|remov)""" +
     // Writes described inside a read. Plural nouns such as "new posts" or "updates" stay readable.
     """|\b(?:post|posting|publish(?:ing)?|send(?:ing)?|submit(?:ting)?|creat(?:e|ing)|updat(?:e|ing)|chang(?:e|ing)|edit(?:ing)?|writ(?:e|ing)|replac(?:e|ing)|invit(?:e|ing)|upload(?:ing)?|install(?:ing)?|cancel(?:ing|ling)?|reply(?:ing)?|shar(?:e|ing)|booking|ordering|(?:book|order) (?:a|an|the|my|your|it))\b""")
+// A plainly worded, reversible edit. Sending, publishing, running, deleting and scheduling are not on this list.
+private val writeTitle = Regex("""(?i)^(?:pin|unpin|star|unstar|follow|create|add|update|edit|rename|reorder|label|assign|mark|bookmark)\s+\S.*""")
+private val compoundWrite = Regex("""(?i)[,;&+|]|(?<![\w.-])/|/(?![\w.-])|\b(?:and|then|or|also|plus)\b""")
+// What a write title may not act on. The host's own settings and access approvals arrive in the same shape.
+private val writeTarget = Regex("""(?i)\b(?:settings?|preferences?|polic(?:y|ies)|rules?|approvals?|autonomy|automations?|schedules?|routines?|webhooks?|hooks?|keys?|access|roles?|admins?|owners?|members?|collaborators?|users?|people|teams?|groups?|visibility|public|private|protections?|domains?|dns|servers?|databases?|tables?|records?|production|deploy\w*|releases?|workflows?|scripts?|commands?|code|hosts?|computers?|browsers?|desktops?|connections?|integrations?|plugins?|extensions?|apps?|memor(?:y|ies)|messages?|comments?|posts?|tweets?|stor(?:y|ies)|events?|meetings?|calendars?|appointments?|drafts?|campaigns?|ads?|orders?|bookings?|reservations?|subscriptions?|memberships?|contracts?|agreements?|accounts?|contacts?|numbers?|bots?|skills?|models?|limits?|nod)\b""")
+// Consequences that stay on the computer wherever they are mentioned. Benign edits may be described in the question.
+private val writeRisk = Regex("""(?i)\b(?:signed|logged)[\s.-]*(?:in|on)\b|\bsaved (?:account|session|details)|\b(?:delet|destr|eras|wip(?:e|ing)|purg|discard|overwrit|uninstall|revok|grant|permission|sell|for sale|remov|replac|reset|revert|irrevers|permanent|unpublish|archiv|transfer|deploy|merg|force[\s-]?push)|""" +
+    """\b(?:post|posting|publish(?:ing|es)?|send(?:s|ing)?|submit(?:s|ting)?|e-?mail(?:s|ing)?|invit(?:e|es|ing)|upload(?:s|ing)?|install(?:s|ing)?|cancel(?:s|ing|ling)?|shar(?:e|es|ing)|booking|ordering|book (?:a|an|the|my|your|it)|order (?:a|an|the|my|your|it)|subscrib\w*|renew\w*|agree to|accept (?:the )?terms|sign (?:the|a|an|this|your)|make (?:it|them|this|these|the \w+) (?:public|private)|all (?:files|data|repos|repositories))\b""")
+private val cutOff = Regex("""…|\.{3}""")
+private val mixedScript = Regex("""\p{IsLatin}[\p{IsCyrillic}\p{IsGreek}]|[\p{IsCyrillic}\p{IsGreek}]\p{IsLatin}""")
 private val destinationApps = setOf("gmail", "outlook", "slack")
 private fun String.reviewLabel(limit: Int) = length <= limit && trim() == this &&
     none { it.isISOControl() || it == '\u2028' || it == '\u2029' } && safeApprovalText(this)
@@ -256,37 +297,65 @@ private val channelTarget = Regex("""^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$""")
     /** No tool details came with this approval. The message text is the whole question, as on the web. */
     val questionOnly get() = app.isEmpty() && slug.isEmpty() && fields == null && body == null && !bodyCut
 
-    fun riskyQuestion(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).replace('_', ' ')
-        .let { toolRisk.containsMatchIn(it) || questionRisk.containsMatchIn(it) }
+    /** The title names one reversible edit, such as "Pin repository". */
+    val questionWrite get() = questionOnly && writeTitle.matches(title)
 
-    val allowed: Boolean get() {
-        if (!actionId.matches(id) || !title.reviewLabel(160) ||
-            state !in listOf("pending", "working", "done", "declined", "expired", "uncertain") ||
-            (failure != null && state != "expired" && state != "uncertain") ||
-            !validReviewMetadata() ||
-            decline?.reviewLabel(48) == false ||
-            (cardQuestion != null && (cardQuestion.length > 1000 || !safeApprovalText(cardQuestion)))) return false
-        if (questionOnly) return readTitle.matches(title) && !compoundTitle.containsMatchIn(title) &&
-            listOfNotNull(title, cardQuestion, decline).none(::riskyQuestion)
+    /** Checks the words of a question that came without tool details. Reads and edits have separate lists. */
+    fun questionBlock(words: String): ReviewBlock? {
+        if (words.isBlank()) return ReviewBlock.Incomplete
+        val plain = Normalizer.normalize(words, Normalizer.Form.NFKC).replace('_', ' ')
+        return when {
+            toolRisk.containsMatchIn(plain) -> ReviewBlock.Money
+            !questionWrite -> ReviewBlock.Risky.takeIf { questionRisk.containsMatchIn(plain) }
+            cutOff.containsMatchIn(words) -> ReviewBlock.Incomplete
+            mixedScript.containsMatchIn(plain) -> ReviewBlock.Malformed
+            writeRisk.containsMatchIn(plain) -> ReviewBlock.Risky
+            else -> null
+        }
+    }
 
-        val preview = fields ?: return false
-        if (!appSlug.matches(slug) || !safeApprovalText(slug) || !app.reviewLabel(80) ||
-            bodyCut || body.isNullOrBlank() || body.length > 4000 || !safeApprovalText(body) ||
-            preview.size !in 1..6 || preview.any { !it.label.reviewLabel(48) ||
-                it.value.length > 1000 || !safeApprovalText(it.value) } ||
-            preview.distinctBy { Normalizer.normalize(it.label, Normalizer.Form.NFKC).lowercase() }.size != preview.size) return false
+    val allowed: Boolean get() = block == null
+
+    val block: ReviewBlock? get() {
+        if (!actionId.matches(id) || state !in listOf("pending", "working", "done", "declined", "expired", "uncertain") ||
+            (failure != null && state != "expired" && state != "uncertain") || !validReviewMetadata()) return ReviewBlock.Malformed
+        if (title.length > 160 || (cardQuestion?.length ?: 0) > 1000 || bodyCut) return ReviewBlock.Incomplete
+        for (words in listOfNotNull(title, cardQuestion, decline)) textBlock(words)?.let { return it }
+        if (!title.reviewLabel(160) || decline?.reviewLabel(48) == false) return ReviewBlock.Malformed
+        if (questionOnly) {
+            for (words in listOfNotNull(title, cardQuestion, decline)) questionBlock(words)?.let { return it }
+            return when {
+                questionWrite -> when {
+                    compoundWrite.containsMatchIn(title) -> ReviewBlock.Compound
+                    writeTarget.containsMatchIn(title.replace('_', ' ')) -> ReviewBlock.Risky
+                    else -> null
+                }
+                !readTitle.matches(title) -> ReviewBlock.Unclear
+                compoundTitle.containsMatchIn(title) -> ReviewBlock.Compound
+                else -> null
+            }
+        }
+
+        val preview = fields ?: return ReviewBlock.Incomplete
+        if (body.isNullOrBlank() || body.length > 4000 || preview.size !in 1..6 || app.isEmpty() || slug.isEmpty() ||
+            preview.any { it.value.isBlank() || it.value.length > 1000 }) return ReviewBlock.Incomplete
+        for (words in listOf(app, slug, body) + preview.flatMap { listOf(it.label, it.value) }) textBlock(words)?.let { return it }
+        if (!appSlug.matches(slug) || !app.reviewLabel(80) || preview.any { !it.label.reviewLabel(48) } ||
+            preview.distinctBy { Normalizer.normalize(it.label, Normalizer.Form.NFKC).lowercase() }.size != preview.size) return ReviewBlock.Malformed
 
         return when {
-            slug == "slack" && app == "Slack" -> title in slackTitles && preview.singleOrNull()?.let {
-                it.label == "Channel" && channelTarget.matches(it.value)
-            } == true
-            (slug == "gmail" && app == "Gmail") || (slug == "outlook" && app == "Outlook") ->
+            slug == "slack" && app == "Slack" -> ReviewBlock.Destination.takeUnless {
+                title in slackTitles && preview.singleOrNull()?.let { it.label == "Channel" && channelTarget.matches(it.value) } == true
+            }
+            (slug == "gmail" && app == "Gmail") || (slug == "outlook" && app == "Outlook") -> ReviewBlock.Destination.takeUnless {
                 title in mailTitles && preview.any { it.label == "To" } && preview.all { field ->
                     field.label == "Subject" || (field.label in listOf("To", "Cc", "Bcc") &&
                         field.value.split(',').all { emailTarget.matches(it.trim()) })
                 }
-            else -> generic && (listOfNotNull(app, slug, title, body, cardQuestion, decline) +
-                preview.flatMap { listOf(it.label, it.value) }).none { toolRisk.containsMatchIn(Normalizer.normalize(it, Normalizer.Form.NFKC)) }
+            }
+            !generic -> ReviewBlock.Destination
+            else -> ReviewBlock.Money.takeIf { (listOfNotNull(app, slug, title, body, cardQuestion, decline) +
+                preview.flatMap { listOf(it.label, it.value) }).any { toolRisk.containsMatchIn(Normalizer.normalize(it, Normalizer.Form.NFKC)) } }
         }
     }
     // Reuse Nod's idempotency key after a lost response, even across a restart.

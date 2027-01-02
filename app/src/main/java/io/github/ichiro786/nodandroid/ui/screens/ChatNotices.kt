@@ -17,9 +17,9 @@ internal const val unsupportedMessage = "Open this on your computer"
 internal data class NoticeText(val title: String, val reason: String? = null)
 
 internal val paymentNotice = NoticeText("This payment needs your computer", "Enter the card security code there.")
-internal fun approvalNotice(title: String) =
+internal fun approvalNotice(title: String, block: io.github.ichiro786.nodandroid.data.ReviewBlock?) =
     NoticeText(title.ifBlank { "Review this approval on your computer" },
-        "The preview is incomplete or may contain sensitive details. Open your paired Nod site to review the full action.")
+        listOfNotNull(block?.reason, "Review the full action on your computer.").joinToString(" "))
 internal val unsupportedNotice = NoticeText(unsupportedMessage, "This message can’t be shown on your phone.")
 @Composable
 internal fun ChatNotice(

@@ -197,7 +197,8 @@ private fun ActivityModel(models: ModelsRepository, health: ModelHealth) {
     val record = if (connection != null && choice != null) health.of(connection, choice.modelId) else null
     val colors = MaterialTheme.colorScheme
     val (dot, status) = when {
-        record?.broken == true -> colors.error to "Last request failed"
+        record?.failing() == true -> colors.error to "Last request failed"
+        record?.broken == true -> colors.outline to "Not tried since an earlier failure"
         record?.okAt != null -> colors.tertiary to "Last request succeeded"
         else -> colors.outline to "No recent result"
     }

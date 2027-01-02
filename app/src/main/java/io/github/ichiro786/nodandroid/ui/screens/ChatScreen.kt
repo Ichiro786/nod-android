@@ -188,6 +188,7 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
     val messages = remember(home.messages, home.outgoing, home.failedSends, home.retryRoots, home.liveLines, home.thread, home.botId, home.cleared) {
         timeline(home.displayMessages(), home.outgoing, home.failedSends, home.retryRoots)
     }
+    val askedAgain = remember(home.messages, home.answered, home.hidden, home.verification) { home.askedAgain() }
     val structure = home.streams
     val entries = remember(messages, structure, home.retryRoots) { chatEntries(messages, structure, home.retryRoots) }
     // Working is this chat's own turn. It has a row of its own until the reply starts to arrive.
@@ -336,11 +337,11 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                     ChatSpeech(text, complete = current?.streaming == false) { speaking = null }
                 } else LaunchedEffect(target) { speaking = null }
             }
-            val pending = entries.indexOfFirst { it.message.pending && it.message.id !in home.answered && it.message.id !in home.hidden }
-            val waiting = messages.count { it.pending && it.id !in home.answered && it.id !in home.hidden } + home.verification.size
-            val waitingTasks = home.tasks.count { it.status == "needs_you" }
             // Only what waits on the owner. Work in progress shows where it happens: in the chat, and behind the avatar.
-            val needs = waiting + waitingTasks
+            val waiting = home.waiting()
+            val cards = waiting.cards.map { it.id }.toSet()
+            val pending = entries.indexOfFirst { it.message.id in cards }
+            val needs = waiting.count
             val motion = MaterialTheme.motionScheme
             val warning = remember(snapshot, chosen, health) { snapshot?.warning(chosen, health) }
             val notices = home.context
@@ -575,13 +576,20 @@ internal fun ChatScreen(home: Home, repository: NodRepository, padding: PaddingV
                                 if (message.text.length <= 4000 && safeApprovalText(message.text)) Text(message.text)
                                 val approval = message.approval
                                 val safeTitle = approval?.title?.takeIf { it.length <= 160 && safeApprovalText(it) }.orEmpty()
-                                val settled = approval?.takeIf { it.state !in setOf("pending", "working") }
-                                    ?.let { approvalReceipt(it.state, null, null) }
+                                val settled = when {
+                                    approval == null -> null
+                                    approval.state != "pending" -> approvalReceipt(approval.state, null, null)
+                                    message.reviewBlock == ReviewBlock.Closed -> ApprovalReceipt(message.interaction?.statusLabel() ?: "Closed", ReceiptKind.Expired)
+                                    message.id in askedAgain -> ApprovalReceipt("Asked again below", ReceiptKind.Computer)
+                                    else -> null
+                                }
                                 if (settled != null) ApprovalReceiptRow(safeTitle, settled)
-                                else ChatNotice(approvalNotice(safeTitle), actionLabel = "Open Nod on the web",
+                                else ChatNotice(approvalNotice(safeTitle, message.reviewBlock), actionLabel = "Open Nod on the web",
                                     action = origin?.let { paired -> { links.openUri(paired) } })
                             }
-                            ChatRow.Approval -> ApprovalCard(message, home, repository)
+                            ChatRow.Approval -> if (message.id in askedAgain)
+                                ApprovalReceiptRow(message.approval?.title.orEmpty(), ApprovalReceipt("Asked again below", ReceiptKind.Computer))
+                                else ApprovalCard(message, home, repository)
                             ChatRow.User -> {
                                 val text = message.displayText ?: message.text
                                 Actions {

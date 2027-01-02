@@ -1,4 +1,4 @@
-# Daily agent audit · Android 0.19.7 (35)
+# Daily agent audit · Android 0.19.8 (36)
 
 2027-01-02 · Reassessment of [PARITY](PARITY.md), not a live host, device or CI verdict. Evidence names are Kotlin file stems under `app/src/main` and `app/src/test`. **Done** means a client path, an error or refusal path and relevant test coverage exist. It does not mean this build passed. **Shallow** means partial coverage or functionality. **Missing** means absent on the client. **Host-blocked** means the paired protocol lacks the required operation. Checked boxes cover the stated scope only. All device behavior remains unverified.
 
@@ -10,7 +10,7 @@ PR A adds two-gate analytics consent, account opt-in and per-site refusal memory
 |---|---|---|---|
 | [x] | Chat, streaming, quote, queue, steer, stop and retry | Done | `ChatScreen`, `NodRepository`, `ConversationTest`, `FailureCardTest`, `OfflineSendTest`: held messages and failure cards instead of blind resend. Retry is not editing. |
 | [x] | Links, reactions, media and upload tray | Done | `ChatLinksTest`, `ReactionFlowTest`, `MediaPickerTest`, `UploadTrayTest`: bounded links and pending/failed uploads. Check camera/provider permissions on device. |
-| [x] | Approvals, asks and AGUI | Done | `AnswerSafetyTest`, `AskKindTest`, `PresentationSafetyTest`, [AGUI](AGUI.md): invalid/expired choices blocked, incomplete reviews routed out. Title-based read hints cannot prove a tool is read-only. |
+| [x] | Approvals, asks and AGUI | Done, device unverified | `ApprovalReviewTest`, `AnswerSafetyTest`, `AskKindTest`, `PresentationSafetyTest`, [AGUI](AGUI.md): invalid and expired choices blocked. Plain reads and a short list of reversible edits can be answered from title and question alone. The host withholds their arguments, so the card says so and word rules cannot prove what a tool does. |
 | [x] | Tasks and delegation | Done | `ListScreen`, `TaskDetailScreen`, `TaskDetailTest`, `TaskRoutingTest`: stale list guard, retry and offline snapshot. |
 | [x] | Schedules, runs and routines | Done | `ListScreen`, `ScheduleScreen`, `WorkTest`, `ListSyncTest`: load/error/empty, revision-gated changes, failed run details. |
 | [x] | Activity, spend, ledger and export | Done | `ActivityScreen`, `SpendingTest`, `WorkWireTest`: spend unavailable, retry failed reads, export disabled during verification. |
@@ -23,7 +23,7 @@ PR A adds two-gate analytics consent, account opt-in and per-site refusal memory
 | [x] | Browser watch and offered handoff | Done, device unverified | `AgentSheet`, `BrowserAgentTest`, `HandoffTest`: foreground polling, private frame suppression and verified handoff. Missing metadata is not authorization. |
 | [x] | Vault, sign-in, payment review | Done, device unverified | `VaultCardsTest`, `VaultWriteTest`, `VaultPaymentTest`: stale or uncertain writes, biometric and one-shot review paths. Verify lock, clipboard expiry and screenshot protection. |
 | [x] | Desktop and local file access | Done | `ComputerAccessTest`, `LocalFilesTest`: read existing limits and gate unsupported controls. |
-| [x] | Chat models, effort, routing | Done | `ModelsRepository`, `ChatModels`, `ModelsTest`: failed load retry and last request health. Activity opens the same picker, not a separate selection. |
+| [x] | Chat models, effort, routing | Done | `ModelsRepository`, `ChatModels`, `ModelsTest`, `RunFailureTest`: failed load retry and last request health. Old timeouts stop reading as current failures. Health is inferred from chat replies, since the host reports no live model status. |
 | [ ] | Gemini and compatible bridge | Shallow | `ModelProviders`, `ModelForm`, `ModelsTest`: Google provider and compatible endpoint validation. No authenticated Gemini bridge round trip proved. A chat provider is not a voice credential. |
 | [x] | Rich notifications and inline reply | Done, device unverified | `AlertReplyReceiver`, `AlertNotificationTest`, `AlertTargetTest`: recheck target and unlock, report uncertainty without automatic resend. |
 | [x] | Recorded voice and spoken replies | Done, device unverified | `VoiceScreen`, `VoiceParityTest`, `SpeechTextTest`: voice message and playback paths. The composer mic submits a recording, not a draft-only transcript. Check denied mic and absent voice. |

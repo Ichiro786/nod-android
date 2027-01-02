@@ -8,7 +8,7 @@ internal data class CardSubmission(val path: String, val body: JsonObject, val r
 
 internal fun Home.currentCard(reviewed: Message): Boolean = canAnswer(reviewed) &&
     actionId.matches(thread) && messages.singleOrNull { it.id == reviewed.id } == reviewed &&
-    (reviewed.approval == null || messages.count { it.approval?.id == reviewed.approval.id } == 1) &&
+    (reviewed.approval == null || messages.soleRequest(reviewed)) &&
     (reviewed.interaction == null || messages.count { it.interaction?.id == reviewed.interaction.id } == 1)
 
 internal fun Home.approvalRequest(reviewed: Message, approved: Boolean): CardSubmission? {

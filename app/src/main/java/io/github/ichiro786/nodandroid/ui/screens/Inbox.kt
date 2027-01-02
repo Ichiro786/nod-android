@@ -34,9 +34,10 @@ internal enum class DigestTab(val label: String) {
 }
 
 internal fun Home.inboxItems(): List<InboxItem> {
-    val rows = inbox()
+    val open = waiting()
+    val cards = open.cards.map { it.id }.toSet()
+    val rows = inbox().filter { !it.pending || it.id in cards }
     val name = bot?.name ?: "Nod"
-    val asked = rows.map { it.id }.toSet()
     val runByMessage = runs.mapNotNull { run -> run.messageId?.let { it to run } }.toMap()
     val scheduleTitles = schedules.associate { it.id to it.title }
     val messages = rows.map { message ->
@@ -59,8 +60,7 @@ internal fun Home.inboxItems(): List<InboxItem> {
         ).distinct().joinToString(" · ")
         InboxItem(message.id, title, detail, message.createdAt, message = message)
     }
-    val waiting = tasks.filter { it.status == "needs_you" && it.questionMessageId !in asked }
-        .map { InboxItem(it.id, it.title, it.question ?: it.now, it.updatedAt, task = it) }
+    val waiting = open.tasks.map { InboxItem(it.id, it.title, it.question ?: it.now, it.updatedAt, task = it) }
     return (messages.filter { it.pending } + waiting) + messages.filterNot { it.pending }
 }
 

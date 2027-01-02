@@ -134,7 +134,8 @@ internal fun RunRowCard(
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        val preview = if (run.modelFailed) run.error ?: run.messagePreview else run.messagePreview ?: run.error
+        val error = run.error?.let(::plainFailure)
+        val preview = if (run.modelFailed) error ?: run.messagePreview else run.messagePreview ?: error
         when {
             !preview.isNullOrBlank() -> Text(preview)
             run.quiet -> Text(

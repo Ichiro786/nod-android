@@ -1,4 +1,4 @@
-# Android 0.19.7 (35) against Nod 0.11.4
+# Android 0.19.8 (36) against Nod 0.11.4
 
 Checked GitHub `releases/latest` and [the tag](https://github.com/n8n-io/nod/releases/tag/nod-v0.11.4) on 2026-12-30: `06ac45b156f514ab4f60ff5d8f19924de22c90ce`. This is a source and fixture audit, not a claim about a particular paired server. The [180-method register](HOST-ROUTES.md) is separate from the feature counts below. A supported operation does not imply all optional fields, policy cases or device paths work.
 
@@ -52,7 +52,7 @@ Done = principal client path exists. Shallow = partial. Missing = not implemente
 
 ### Required host extensions (not in Nod 0.11.4)
 
-Android 0.19.7 includes clients, disabled controls and synthetic tests, **not** server implementations. Except for the separate [browser handshake](BROWSER.md), advertise the exact string in `GET /api/state` → `configuration.androidCapabilities` (array of strings). Example: `{"configuration":{"androidCapabilities":["bot-grants-v1"]}}`. No inference from server version, untrusted chat content or probing. Require bearer authentication, current owner and thread, UUIDs for resource identities, and nonnegative integer revisions. Paths below are relative to `/api/`. Mutations require an explicit `{"ok":true}` response. Reject stale revisions with 409 and unauthorized requests with 403, never partially apply a write. `HostExtensionsTest` exercises missing, stale and enabled cases. See `HostTools` in Settings and revision controls in message details.
+Android 0.19.8 includes clients, disabled controls and synthetic tests, **not** server implementations. Except for the separate [browser handshake](BROWSER.md), advertise the exact string in `GET /api/state` → `configuration.androidCapabilities` (array of strings). Example: `{"configuration":{"androidCapabilities":["bot-grants-v1"]}}`. No inference from server version, untrusted chat content or probing. Require bearer authentication, current owner and thread, UUIDs for resource identities, and nonnegative integer revisions. Paths below are relative to `/api/`. Mutations require an explicit `{"ok":true}` response. Reject stale revisions with 409 and unauthorized requests with 403, never partially apply a write. `HostExtensionsTest` exercises missing, stale and enabled cases. See `HostTools` in Settings and revision controls in message details.
 
 1. **`message-revisions-v1`**: include `revision` with stored messages. PATCH `messages/:id` with `{expectedRevision,text}`, DELETE with `{expectedRevision}`, POST `turns/:turnId/regenerate` with `{expectedRevision}` referring to the displayed assistant message. Authorize original role and chat. Do not replay tools, purchases or approvals implicitly.
 2. **`bot-grants-v1`**: GET `bots/:id/grants` → `{botId,revision,services,available}`. Both lists contain service IDs. PUT `{expectedRevision,services}` replaces this bot’s grants only. Enforce at MCP invocation, not just in UI.

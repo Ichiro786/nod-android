@@ -38,7 +38,7 @@ class PillNavModelTest {
         val stale = Home(Connection.Connected, botId = "b", bots = listOf(Bot("b", "Nod", status = "needs_you")),
             messages = listOf(approval), answered = mapOf("a" to "Yes"))
         assertTrue(navBadges(stale, null).isEmpty())
-        val another = approval.copy(id = "a2")
+        val another = approval.copy(id = "a2", approval = Approval("y", "pending", "Send email"))
         assertEquals(NavBadge(1), navBadges(stale.copy(messages = listOf(approval, another)), null)[NodTab.Chat])
     }
 

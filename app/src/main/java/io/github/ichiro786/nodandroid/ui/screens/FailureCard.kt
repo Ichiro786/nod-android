@@ -168,7 +168,8 @@ internal val FailureKind.short get() = when (this) {
 internal fun ModelRecord.summary(): String? {
     fun time(ms: Long) = moment(java.time.Instant.ofEpochMilli(ms).toString())
     return when {
-        broken -> "${kind?.short ?: "Failed"} · ${time(checkNotNull(failedAt))}"
+        failing() -> "${kind?.short ?: "Failed"} · ${time(checkNotNull(failedAt))}"
+        broken -> "Last tried ${time(checkNotNull(failedAt))} · ${(kind?.short ?: "Failed").replaceFirstChar(Char::lowercase)}"
         okAt != null -> "Answered · ${time(okAt)}"
         else -> null
     }

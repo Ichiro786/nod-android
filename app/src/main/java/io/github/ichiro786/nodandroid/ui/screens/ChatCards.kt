@@ -67,6 +67,8 @@ internal fun Brief(time: String?, content: @Composable ColumnScope.() -> Unit) {
 
 internal enum class ReceiptKind { Approved, Skipped, Expired, Answered, Computer }
 
+internal const val questionDisclosure = "Nod sent no tool details with this question. Approve only if you recognize it."
+
 /** What became of an approval, for its receipt row. */
 internal data class ApprovalReceipt(val label: String, val kind: ReceiptKind)
 
@@ -198,7 +200,7 @@ private fun ApprovalPrompt(message: Message, approval: Approval, speaker: String
                     (if (task != null && !approval.generic) "Skip this step" else approval.label(false)) to { repository.approve(message, false) },
                     ("Stop the task" to { repository.stopTask(message) }).takeIf { task != null })
                 ConnectedActions(rest, enabled)
-                Text(if (approval.questionOnly) "Nod sent no tool details with this question. Approve only if you recognize it."
+                Text(if (approval.questionOnly) questionDisclosure
                     else if (approval.generic) "Approve only if you recognize this action." else "Nothing is sent until you nod.",
                     Modifier.align(Alignment.CenterHorizontally), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
