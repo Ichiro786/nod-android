@@ -114,7 +114,7 @@ internal fun SettingsScreen(
     val colors = MaterialTheme.colorScheme
     val dynamicAvailable = Build.VERSION.SDK_INT >= 31
     // Live summaries. Each row falls back to a plain description while loading, offline or on error.
-    val phone = workRead(companion, home.online, keep = "phonePreferences") { companion.preferences() }
+    val phone = phonePreferences(home.online)
     val speech = workRead(companion, home.online, keep = "speech") { companion.speech() }
     val memory = workRead(trust, home.online, keep = "memory") { trust.memory() }
     val vault = workRead(trust, home.online, keep = "vault") { trust.vault() }
@@ -167,6 +167,8 @@ internal fun SettingsScreen(
                             Icons.Outlined.Lock) { onOpenTrust(TrustSegment.Vault) }
                     }
                     SettingsBlock.Phone -> SettingsGroup("This phone") {
+                        ProactiveWork(home.online)
+                        SettingsDivider()
                         SettingsRow("Notifications", phone.value?.let(::notificationSummary) ?: "Check-ins and alerts",
                             Icons.Outlined.Notifications, onOpenNotifications)
                         SettingsDivider()

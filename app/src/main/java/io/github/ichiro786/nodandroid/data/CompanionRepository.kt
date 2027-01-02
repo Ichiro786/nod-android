@@ -1,13 +1,41 @@
 package io.github.ichiro786.nodandroid.data
 
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal class CompanionRepository(private val api: NodApi) {
     fun safeInput(value: String) = api.pair.safeInput(value)
-    suspend fun preferences() = api.get<PhonePreferences>("preferences")
-    suspend fun updatePreferences(fields: JsonObject): PhonePreferences {
+    private val preferenceLock = Mutex()
+    private var lastPreferences = PhonePreferences()
+
+    private fun mergePreferences(base: PhonePreferences, fields: JsonObject): PhonePreferences {
+        val previous = wire.encodeToJsonElement(PhonePreferences.serializer(), base).jsonObject
+        return wire.decodeFromJsonElement(JsonObject(previous + fields))
+    }
+
+    suspend fun preferences() = preferenceLock.withLock {
+        mergePreferences(lastPreferences, api.get<JsonObject>("preferences")).also { lastPreferences = it }
+    }
+
+    suspend fun updatePreferences(fields: JsonObject): PhonePreferences = preferenceLock.withLock {
         require(safeInput(fields.toString()))
-        return wire.decodeFromString(api.request("preferences", fields, "PATCH"))
+        val response = wire.parseToJsonElement(api.request("preferences", fields, "PATCH")).jsonObject
+        val accepted = mergePreferences(lastPreferences, JsonObject(fields + response))
+        lastPreferences = accepted
+        if (!response.keys.containsAll(fields.keys)) {
+            // A successful write may return only an acknowledgement. Never turn an
+            // unavailable verification read into a rollback of an accepted write.
+            try {
+                lastPreferences = mergePreferences(accepted, api.get<JsonObject>("preferences"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep accepted fields until the next successful refresh.
+            }
+        }
+        lastPreferences
     }
 
     suspend fun configuration() = api.get<HostConfiguration>("configuration")

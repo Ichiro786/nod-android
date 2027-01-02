@@ -305,7 +305,8 @@ internal fun NodApp(
     val dock = rememberDock(safe, keyboard, chat,
         drawer.isOpen || drawer.isAnimationRunning || picker.request != null || popout.current != null ||
             agent.visible || voice.recording != null || chatPanel != null || handoff != null)
-    CompositionLocalProvider(LocalDock provides dock, LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads,
+    val phoneSettings = key(companion) { rememberPhoneSettings(companion, home.online) }
+    CompositionLocalProvider(LocalPhoneSettings provides phoneSettings, LocalDock provides dock, LocalVoicePose provides voice, LocalConnection provides home.connection, LocalChrome provides (entry?.id to chromePadding), LocalPopout provides popout, LocalPicker provides picker, LocalReads provides reads,
         io.github.ichiro786.nodandroid.ui.components.LocalAgentSheet provides agent) {
     Box(Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
@@ -527,7 +528,7 @@ internal fun NodApp(
                     }
                     place<NodRoute.Prepared>(gate) { page ->
                         key(currentCompanion) {
-                            PreparedScreen(page.toRoute<NodRoute.Prepared>().id, home, currentCompanion, padding)
+                            PreparedScreen(page.toRoute<NodRoute.Prepared>().id, home, currentCompanion, padding, repository)
                         }
                     }
                 }

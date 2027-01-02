@@ -72,7 +72,7 @@ private val clocks = mapOf("auto" to "Automatic", "h12" to "12-hour", "h23" to "
 
 @Composable
 internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, openAlerts: (() -> Unit)? = null) {
-    val read = workRead(repository, online) { repository.preferences() }
+    val read = phonePreferences(online)
     val action = rememberWorkAction()
     val saved = read.value
     var editor by remember { mutableStateOf<String?>(null) }
@@ -81,6 +81,7 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         editor = null
     }
     SettingsGroup("Notifications") {
+        ProactiveWork(online)
         AlertOptions()
         SettingsRow("Telegram", "Alternative delivery for time-sensitive alerts.",
             Icons.Default.Info, openAlerts)
@@ -89,8 +90,6 @@ internal fun NotificationPreferences(repository: CompanionRepository, online: Bo
         if (saved == null && !read.error) WorkLoading()
         if (saved != null) {
             val canEdit = online && !action.busy && !read.error
-            SwitchRow("Automatic preparation", "Nod can prepare work before you ask.", !saved.proactivePaused,
-                { enabled -> save(buildJsonObject { put("proactivePaused", !enabled) }) }, canEdit)
             SwitchRow("Quiet hours", "Delay proactive check-ins during these hours.", saved.quietHoursEnabled,
                 { enabled -> save(buildJsonObject { put("quietHoursEnabled", enabled) }) }, canEdit)
             SettingsRow("Quiet hours schedule", "${saved.quietStart}–${saved.quietEnd} · ${saved.timeZone ?: "UTC"}",
