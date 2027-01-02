@@ -141,6 +141,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
         retention = false
     }
     SettingsGroup("Privacy & data") {
+        LinkSharingReset()
         WorkError(action.error)
         WorkError("Couldn’t load account preferences.".takeIf { read.error }) { read.retry++ }
         if (read.value == null && !read.error) WorkLoading()
