@@ -91,7 +91,7 @@ private fun Message.pendingAlert(): Alert? {
     val request = approval
     if (request?.state == "pending") {
         val key = "approval:${interaction?.id?.takeIf(actionId::matches) ?: request.id.takeIf(actionId::matches) ?: id}"
-        if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id, 
+        if (actions.isEmpty()) return Alert(key, NEEDS, bot = botId, message = id,
             body = listOfNotNull("Review an approval on your computer.", reviewBlock?.reason).joinToString(" "))
         return Alert(key, NEEDS, bot = botId, message = id, actions = actions,
             title = request.title.preview(100), body = (request.cardQuestion ?: text.takeIf { request.questionOnly && it.previewable() }

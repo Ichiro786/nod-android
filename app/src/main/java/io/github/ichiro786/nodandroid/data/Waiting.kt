@@ -15,7 +15,7 @@ internal fun List<Message>.newestRequests(): List<Message> {
     return asReversed().filter { card ->
         val keys = listOfNotNull(card.approval?.id?.takeIf { it.isNotBlank() }?.let { "approval:$it" },
             card.interaction?.id?.let { "interaction:$it" }, card.sameRequest())
-        keys.none { it in seen }.also { seen += keys }
+        keys.none { it in seen }.also { seen.addAll(keys) }
     }.asReversed()
 }
 
