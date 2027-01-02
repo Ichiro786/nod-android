@@ -1,8 +1,10 @@
-# Daily agent audit · Android 0.19.4 (32)
+# Daily agent audit · Android 0.19.7 (35)
 
-2026-12-31 · Reassessment of [PARITY](PARITY.md), not a live host, device or CI verdict. Evidence names are Kotlin file stems under `app/src/main` and `app/src/test`. **Done** means a client path, an error or refusal path and relevant test coverage exist. It does not mean this build passed. **Shallow** means partial coverage or functionality. **Missing** means absent on the client. **Host-blocked** means the paired protocol lacks the required operation. Checked boxes cover the stated scope only. All device behavior remains unverified.
+2027-01-02 · Reassessment of [PARITY](PARITY.md), not a live host, device or CI verdict. Evidence names are Kotlin file stems under `app/src/main` and `app/src/test`. **Done** means a client path, an error or refusal path and relevant test coverage exist. It does not mean this build passed. **Shallow** means partial coverage or functionality. **Missing** means absent on the client. **Host-blocked** means the paired protocol lacks the required operation. Checked boxes cover the stated scope only. All device behavior remains unverified.
 
-## Surface checklist
+## Surface checklist: 20 Done / 6 Shallow / 1 Missing
+
+PR A adds two-gate analytics consent, account opt-in and per-site refusal memory (`HostDiagnosticsTest`), shared Proactive work controls, partial-write verification and honest queue/search limits. Grades stay conservative pending host and device proof.
 
 | Check | Surface | Grade | Evidence and boundary |
 |---|---|---|---|
@@ -15,7 +17,7 @@
 | [x] | Avatar Activity, Browser and Work tabs | Done, device unverified | `AgentSheet`, `AgentSheetMorphTest`, `AgentShots`: offline explanations, shared 50dp mark endpoint, guarded close, model health and picker on main chat. Back gesture and frame continuity still require filming. |
 | [x] | Artifacts, search and versions | Done | `ArtifactsScreen`, `ArtifactTest`: retry loads, distinguish empty library from filtered misses, clear filters. |
 | [x] | Memory review, archive, settings, import/export | Done | `MemoryScreen`, `TrustWireTest`, `SecondaryShots`: read failures, offline write guards, clear search and filters, failed imports/exports. Not thread-private. |
-| [ ] | Proactivity | Shallow | `PreparedScreen`, `InboxTest`, `CompanionWireTest`: check-ins, scheduled watches and linked prepared items, not a browsable issue queue. |
+| [ ] | Proactivity | Shallow | `PreparedScreen`, `InboxTest`, `CompanionWireTest`: shared optimistic switch in Settings, Notifications and Inbox. Prepared searches main and bot history, limited to host matches and loaded links. Unlinked items and item-specific feedback require `proactive-v1` (`HostExtensionsTest`). No global next-check or proactive budget is inferred from general spend. |
 | [x] | Quiet hours and local alerts | Done, device unverified | `PhoneAlerts`, `PhoneAlertsTest`, `CompanionWireTest`: quiet-hours patch and notification eligibility. Check permission denial and overnight boundaries on phone. |
 | [x] | Apps, channels and account MCP | Done, device unverified | `AppsScreen`, `LibraryWireTest`, `CompanionWireTest`: catalog retry, filtered misses, sign-in resume, failed MCP setup. Browser authentication still needs a real account. |
 | [x] | Browser watch and offered handoff | Done, device unverified | `AgentSheet`, `BrowserAgentTest`, `HandoffTest`: foreground polling, private frame suppression and verified handoff. Missing metadata is not authorization. |
@@ -25,16 +27,16 @@
 | [ ] | Gemini and compatible bridge | Shallow | `ModelProviders`, `ModelForm`, `ModelsTest`: Google provider and compatible endpoint validation. No authenticated Gemini bridge round trip proved. A chat provider is not a voice credential. |
 | [x] | Rich notifications and inline reply | Done, device unverified | `AlertReplyReceiver`, `AlertNotificationTest`, `AlertTargetTest`: recheck target and unlock, report uncertainty without automatic resend. |
 | [x] | Recorded voice and spoken replies | Done, device unverified | `VoiceScreen`, `VoiceParityTest`, `SpeechTextTest`: voice message and playback paths. The composer mic submits a recording, not a draft-only transcript. Check denied mic and absent voice. |
-| [ ] | Call, route and transcription | Shallow | `CallStage`, `CallAudio`, `CallRoute`, `CallService`, `GeminiTranscribe`, `CallModelTest`, `CallServiceTest`: separate client voice path. The key is Gemini **transcription** into Nod chat with Android speech output. A direct Gemini audio conversation is deferred: it cannot use Nod's tools. Leaving the chat screen, rotating or switching chats ends the call and releases the mic. Barge-in is tap-to-interrupt because the Android recognizer exposes no echo cancellation session. No verified physical audio, key-backed session, lock-screen or interruption verdict. Never infer a successful connection from elapsed time. |
+| [ ] | Call, route and transcription | Shallow | `CallStage`, `CallAudio`, `CallRoute`, `CallService`, `GeminiTranscribe`, `CallModelTest`, `CallServiceTest`: separate client voice path. The key is Gemini **transcription** into Nod chat with Android speech output. Direct Gemini Live is also available with a key and host-routed actions. Leaving the chat screen, rotating or switching chats ends the call and releases the mic. Test barge-in separately for each call mode. No verified physical audio, key-backed session, lock-screen or interruption verdict. Never infer a successful connection from elapsed time. |
 | [x] | Profile and photo grid | Done, device unverified | `ProfileSheet`, `ProfilePreferencesTest`, `ProfileShots`: failed picker launch, photo update or name save reports recovery. |
 | [x] | Pair, reconnect and offline send | Done | `Connection`, `PairLinkTest`, `ReopenTest`, `OutboxTest`: bad pair links, saved state and held send recovery. |
 | [ ] | Background continuation | Shallow | `ReplyService`, `RunLifecycleTest`: owner-started transfers only. Service stops on denied promotion or timeout. OEM restrictions and process death not proved. |
-| [ ] | Message search and jump | Shallow | `ChatPanel.SearchChat`, `NodRepository.search`: debounced host query, empty result, fetch/jump error. Dedicated offline/retry and stale-result UI coverage missing. |
+| [ ] | Message search and jump | Shallow | `ChatPanel.SearchChat`, `NodRepository.search`: debounced query, reconnect/retry and paged matches from host plus loaded messages (`MessageSearchTest`). Offline coverage depends on cached chat history. No server search cursor or exhaustive device verdict. |
 | [x] | Settings, appearance and navigation | Done | `SettingsScreen`, `SettingsModelTest`, `SettingsChromeTest`, `ThemeShots`: offline summary fallback and destination-level errors. Verify large type and contrast. |
 | [ ] | Localisation | Shallow | `AgentSheet`, `WorkUi` and other Compose screens still have literal English copy. Full resource migration needs translation and layout QA. |
-| [ ] | Baseline profile for new interactions | Missing | `StreamCostTest` is not a compiled baseline profile. Collect scroll, settle and call-start traces on representative hardware first. |
+| [ ] | Baseline profile for new interactions | Missing | `StreamCostTest` is not a compiled baseline profile. No profile producer module, managed emulator or collection workflow exists. No attached device or KVM here. Collect scroll, settle and call-start traces on a device before packaging a measured profile. |
 
-## Host-blocked checklist
+## Host-blocked checklist (at least 11)
 
 These are not client toggles. See [host routes](HOST-ROUTES.md), [parity gaps](PARITY.md) and [card contracts](CARDS.md). Keep unsupported actions absent or explicitly unavailable.
 
@@ -46,6 +48,11 @@ These are not client toggles. See [host routes](HOST-ROUTES.md), [parity gaps](P
 - [ ] **Host-blocked: remote push.** Requires authenticated device registration, revocation and sender. Local notifications are not remote delivery.
 - [ ] **Host-blocked: forced browser takeover.** Request/pause only when advertised. Require the offered handoff and verified origin, never bypass private/payment policy.
 - [ ] **Host-blocked: draft-only host transcription and native live-call transport.** Posting a voice message is not transcribe-only. Phone recognition or Google transcription plus host chat and playback is not a duplex host audio stream.
+
+- [ ] **Host-blocked: Google owner sign-in.** App OAuth is not owner authentication.
+- [ ] **Host-blocked: native questionnaire feed.** Consent opens web questionnaires.
+- [ ] **Host-blocked: raw withheld approval arguments.** Do not infer missing details.
+- [ ] **Host-blocked: Claude plan sign-in off desktop.** Use the supported desktop flow.
 
 ## Release checks still open
 

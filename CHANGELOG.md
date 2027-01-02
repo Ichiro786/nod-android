@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.7 (35)
+
+- Check account usage data and host analytics before sharing a site. Enable usage data in the dialog or remember a refusal until reset in Settings.
+- Control Proactive work in Settings and Inbox. See quiet hours, reconnect guidance and host errors. Verify partial saves without resetting the switch.
+- Search main and bot history for prepared links. Show the queue, feedback and snooze choices only where supported by the host.
+- Search cached chat offline, retry failed searches and page through matches or older messages.
+
 ## 0.19.6 (34) — first public release line
 
 - Full-ring Nod mark everywhere: launcher (light/dark/themed), splash,
