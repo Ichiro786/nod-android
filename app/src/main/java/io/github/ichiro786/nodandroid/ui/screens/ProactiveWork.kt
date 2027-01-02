@@ -98,8 +98,10 @@ internal val LocalPhoneSettings = staticCompositionLocalOf<PhoneSettings> { erro
 internal fun rememberPhoneSettings(repository: CompanionRepository, online: Boolean): PhoneSettings {
     val action = rememberWorkAction()
     val state = remember(repository) { PhoneSettings(repository, action) }
-    LaunchedEffect(state, online, state.entries, state.read.retry) {
-        if (online && state.entries > 0) state.reload()
+    // Use the composed count: an entry made before this effect starts already has its own restart coming.
+    val entries = state.entries
+    LaunchedEffect(state, online, entries, state.read.retry) {
+        if (online && entries > 0) state.reload()
     }
     return state
 }

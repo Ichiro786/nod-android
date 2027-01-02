@@ -35,6 +35,10 @@ class HomeShots : ScreenRig() {
     @Test fun aCardUseIsNotModelSpend() {
         launch(); activity(); rule.onNodeWithText("Card uses").performClick(); settle(); down("Card used at Lumen")
         rule.onNodeWithText("${'$'}86.40, your purchase", substring = true).assertExists()
+        // The row can stop under the floating navigation, which would take the tap.
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollToNodeAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 400f) }
+        settle()
         shot("activity-cards")
         rule.onNodeWithText("Card used at Lumen Lighting").performClick(); await("Not part of model spend")
     }
