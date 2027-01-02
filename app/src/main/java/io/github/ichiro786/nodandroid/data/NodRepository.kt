@@ -396,7 +396,7 @@ internal class NodRepository(private val store: PairingStore, private val connec
         models = next?.let { ModelsRepository(it, session, setup == PhoneSetup.Model, store) }
         library = next?.let { LibraryRepository(it, session, store) }
         trust = next?.let(::TrustRepository)
-        companion = next?.let(::CompanionRepository)
+        companion = next?.let { CompanionRepository(it, store) }
         again = false
         data = if (next == null) Home(Connection.Unpaired) else Home(Connection.Checking, next.pair.origin, phoneSetup = setup, retryRoots = roots)
             .let { fresh -> if (chat == null) fresh else fresh.restore(chat) }
