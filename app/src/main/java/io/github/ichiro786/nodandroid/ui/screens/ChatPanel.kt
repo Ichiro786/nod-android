@@ -173,7 +173,7 @@ private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String
             failure = e.explanation()
         }
     }
-    val hits = remember(chat, term, remote, home.messages, home.hidden) {
+    val hits = remember(chat, term, remote, home.messages, home.hidden, home.verification) {
         home.searchMatches(term, remote.orEmpty())
     }
     val status = when {
