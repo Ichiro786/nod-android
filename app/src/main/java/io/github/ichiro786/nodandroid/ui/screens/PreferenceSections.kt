@@ -72,7 +72,7 @@ private val clocks = mapOf("auto" to "Automatic", "h12" to "12-hour", "h23" to "
 
 @Composable
 internal fun NotificationPreferences(repository: CompanionRepository, online: Boolean, budget: PreparationLimit?, openAlerts: (() -> Unit)? = null) {
-    val read = phonePreferences(online)
+    val read = LocalPhoneSettings.current.read
     val action = rememberWorkAction()
     val saved = read.value
     var editor by remember { mutableStateOf<String?>(null) }
@@ -216,6 +216,7 @@ internal fun PrivacyPreferences(repository: CompanionRepository, online: Boolean
 @Composable
 internal fun NotificationsScreen(repository: CompanionRepository, work: WorkRepository, online: Boolean, padding: PaddingValues, openAlerts: () -> Unit) {
     val spend = workRead(work, online, keep = "trust") { work.trust() }
+    phonePreferences()
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding) {
         item { NotificationPreferences(repository, online, spend.value?.preparation, openAlerts) }
     }

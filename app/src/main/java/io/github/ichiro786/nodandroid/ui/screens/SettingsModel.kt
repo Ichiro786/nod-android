@@ -77,9 +77,13 @@ internal fun skillsSummary(view: MemoryView) =
 internal fun quietSummary(preferences: PhonePreferences) =
     if (!preferences.quietHoursEnabled) "Off" else "${preferences.quietStart}–${preferences.quietEnd} · ${preferences.timeZone ?: "UTC"}"
 
-internal fun notificationSummary(preferences: PhonePreferences) = listOf(
+internal fun notificationSummary(preferences: PhonePreferences, unconfirmed: Boolean = false) = listOf(
     if (preferences.notificationRule.isBlank()) "Default check-ins" else "Custom instructions",
-    if (preferences.proactivePaused) "Proactive work paused" else "Proactive work on",
+    when {
+        unconfirmed -> "Proactive work unconfirmed"
+        preferences.proactivePaused -> "Proactive work paused"
+        else -> "Proactive work on"
+    },
 ).joinToString(" · ")
 
 internal fun voiceSummary(settings: SpeechSettings): String = when {

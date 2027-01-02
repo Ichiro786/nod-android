@@ -31,6 +31,8 @@ internal class FakeHost : Interceptor {
     var failureText = "Unavailable"
     var overrides = mutableMapOf<String, String>()
     var audioResponseGate: java.util.concurrent.CountDownLatch? = null
+    /** Holds requests for paths matching the first value until the latch opens. */
+    @Volatile var gate: Pair<Regex, java.util.concurrent.CountDownLatch>? = null
 
     /** Paths that answer with a picture instead of JSON. */
     val pictures = mutableMapOf<String, ByteArray>()
@@ -43,6 +45,7 @@ internal class FakeHost : Interceptor {
         val sent = request.body?.let { body -> Buffer().also(body::writeTo).readUtf8() }.orEmpty()
         requests += "${request.method} $path" to sent
         if (path == "messages/audio") audioResponseGate?.await(20, TimeUnit.SECONDS)
+        gate?.let { (match, latch) -> if (path.matches(match)) latch.await(20, TimeUnit.SECONDS) }
         val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
         if (path == "events") return builder.code(200).message("OK").body(stream()).build()
         pictures[path]?.let { return builder.code(200).message("OK").body(it.toResponseBody("image/png".toMediaType())).build() }

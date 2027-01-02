@@ -4,6 +4,8 @@
 
 - Check account usage data and host analytics before sharing a site. Enable usage data in the dialog or remember a refusal until reset in Settings.
 - Control Proactive work in Settings and Inbox. See quiet hours, reconnect guidance and host errors. Verify partial saves without resetting the switch.
+- Reload proactive state on each visit and after returning to the app. If a save loses its reply, show what the host kept or say it is unconfirmed. Show budget pauses.
+- Skip the site sharing prompt when the host cannot share.
 - Search main and bot history for prepared links. Show the queue, feedback and snooze choices only where supported by the host.
 - Search cached chat offline, retry failed searches and page through matches or older messages.
 

@@ -65,6 +65,12 @@ internal fun preparationSummaryText(preparation: PreparationLimit?): String? {
     return "Proactive budget: ${parts.joinToString(" · ")} of ${dollars(preparation.monthlyUsd).removeSuffix(".00")}"
 }
 
+internal fun preparationPauseText(preparation: PreparationLimit?): String? = when {
+    preparation?.exhausted == true -> "Proactive work is paused until next month."
+    preparation?.reached == true -> "Some proactive work is paused because it doesn’t fit what’s left this month."
+    else -> null
+}
+
 internal fun spend(view: TrustView, tasks: List<Task>, schedules: List<Schedule>, zone: ZoneId = ZoneId.systemDefault()): Spend? {
     val month = view.month ?: return null
     val limit = view.limit?.monthlyUsd?.takeIf { it > 0 }
@@ -101,11 +107,7 @@ internal fun spendNotes(view: TrustView): List<String> {
         month.forecastUsd?.takeIf { it > month.spentUsd }?.let { "Heading for about ${dollars(it)} by the end of the month" },
         planEstimate,
         preparationSummaryText(view.preparation?.takeIf { it.reservedUsd != null }),
-        when {
-            view.preparation?.exhausted == true -> "Proactive work is paused until next month."
-            view.preparation?.reached == true -> "Some proactive work is paused because it doesn’t fit what’s left this month."
-            else -> null
-        },
+        preparationPauseText(view.preparation),
         if (month.unpriced) "Doesn’t include usage Nod can’t price. Your provider may still charge for it."
         else "Usage on your plan has no recorded API cost.".takeIf { month.planUsage && month.spentUsd > 0 },
         weekSummaryText(view.week),

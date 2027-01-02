@@ -5,6 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** [pausedReported] is false when the host left the switch out and [value] only holds what this phone remembers. */
+internal data class PreferenceReading(val value: PhonePreferences, val pausedReported: Boolean)
+
 internal class CompanionRepository(private val api: NodApi, private val store: PairingStore? = null) {
     fun safeInput(value: String) = api.pair.safeInput(value)
     private val preferenceLock = Mutex()
@@ -31,15 +34,18 @@ internal class CompanionRepository(private val api: NodApi, private val store: P
         return wire.decodeFromJsonElement(JsonObject(previous + fields))
     }
 
-    suspend fun preferences() = preferenceLock.withLock {
+    suspend fun preferences() = readPreferences().value
+
+    suspend fun readPreferences(): PreferenceReading = preferenceLock.withLock {
         val fields = api.get<JsonObject>("preferences")
         if ("proactivePaused" !in fields && knownPaused == null) {
             knownPaused = store?.signIn(proactiveKey)?.toBooleanStrictOrNull()
         }
         val base = knownPaused?.let { lastPreferences.copy(proactivePaused = it) } ?: lastPreferences
         lastPreferences = mergePreferences(base, fields)
-        if ("proactivePaused" in fields) rememberPaused(lastPreferences.proactivePaused)
-        lastPreferences
+        val reported = "proactivePaused" in fields
+        if (reported) rememberPaused(lastPreferences.proactivePaused)
+        PreferenceReading(lastPreferences, reported)
     }
 
     suspend fun updatePreferences(fields: JsonObject): PhonePreferences = preferenceLock.withLock {

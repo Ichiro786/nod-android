@@ -94,6 +94,8 @@ internal fun ActivityScreen(
             .forEach { add(ActivityRecord(it.at, "vault:${it.id}", use = it)) }
     }.sortedByDescending { instant(it.at) }
     val selected = ledger.find { it.id == picked }
+    // The Inbox below lives in a lazy item, which comes and goes while scrolling.
+    if (rails != null) phonePreferences()
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val hostZone = view?.month?.timeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
