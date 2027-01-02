@@ -148,9 +148,16 @@ internal data class ModelRecord(
     }
 }
 
+/** When the host last reached [connection] again after a refresh or sign-in. Epoch ms. */
+@Serializable
+internal data class RefreshMark(val provider: String, val connection: String, val at: Long)
+
+/** A refresh of the connection settles these. A plan's access and usage don't change with it. */
+private val FailureKind?.clearable get() = this != FailureKind.AccessDenied && this != FailureKind.UsageLimit
+
 /** The one store behind the error card, the composer warning and Models. */
 @Serializable
-internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
+internal data class ModelHealth(val records: List<ModelRecord> = emptyList(), val refreshes: List<RefreshMark> = emptyList()) {
     fun of(connection: ModelConnection, model: String) = records.filter {
         it.provider == connection.provider && it.model == model && (it.connection == null || it.connection == connection.id)
     }.maxByOrNull { maxOf(it.failedAt ?: 0, it.okAt ?: 0) }
@@ -161,18 +168,30 @@ internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
     fun blocked(connection: ModelConnection, model: String, now: Long = System.currentTimeMillis()) =
         of(connection, model)?.let { it.failing(now) && it.kind?.blocks == true } == true
 
-    /** The host just reached [connection] again. That settles a bad sign-in or an outage, not a plan's access or usage. */
-    fun refreshed(connection: ModelConnection) = ModelHealth(records.filterNot {
-        it.provider == connection.provider && (it.connection == null || it.connection == connection.id) && it.broken &&
-            it.kind !in setOf(FailureKind.AccessDenied, FailureKind.UsageLimit)
-    })
+    /**
+     * The host just reached [connection] again. That settles a bad sign-in or an outage, not a plan's access or usage.
+     * The time is kept because the old failure is still in the chat, and [learn] will read it again.
+     */
+    fun refreshed(connection: ModelConnection, now: Long = System.currentTimeMillis()): ModelHealth {
+        val settled = records.filter {
+            it.provider == connection.provider && (it.connection == null || it.connection == connection.id) && it.broken && it.kind.clearable
+        }
+        // The host stamps failures with its own clock, which may run ahead of this phone's.
+        val at = maxOf(now, settled.maxOfOrNull { it.failedAt ?: 0 } ?: 0)
+        val mark = RefreshMark(connection.provider, connection.id, at)
+        return copy(records = records - settled.toSet(), refreshes = (listOf(mark) + refreshes.filterNot { it.connection == connection.id }).take(40))
+    }
+
+    /** A failure tied to no connection is settled by a refresh of any connection of its provider, as in [refreshed]. */
+    private fun settled(failure: RunFailure, connection: String?, time: Long) = failure.kind.clearable &&
+        refreshes.any { it.provider == failure.provider && (connection == null || it.connection == connection) && time <= it.at }
 
     private fun put(record: ModelRecord): ModelHealth {
         val old = records.find { it.provider == record.provider && it.model == record.model && it.connection == record.connection }
         val newer = if (old == null) record else record.copy(
             failedAt = listOfNotNull(old.failedAt, record.failedAt).maxOrNull(), okAt = listOfNotNull(old.okAt, record.okAt).maxOrNull(),
         ).let { if ((record.failedAt ?: 0) >= (old.failedAt ?: 0) && record.kind != null) it else it.copy(kind = old.kind, message = old.message) }
-        return if (newer == old) this else ModelHealth((listOf(newer) + (records - setOfNotNull(old))).take(40))
+        return if (newer == old) this else copy(records = (listOf(newer) + (records - setOfNotNull(old))).take(40))
     }
 
     /**
@@ -189,6 +208,7 @@ internal data class ModelHealth(val records: List<ModelRecord> = emptyList()) {
             if (failure.provider == null || failure.model == null || failure.kind == FailureKind.Offline) continue
             val account = connections.find { it.id == selection?.connectionId }
                 ?.takeIf { it.provider == failure.provider && selection?.modelId == failure.model }?.id
+            if (settled(failure, account, time)) continue
             next = next.put(ModelRecord(failure.provider, failure.model, account, time, failure.kind, failure.title))
         }
         val answer = replies.lastOrNull()?.takeIf { it.failure() == null } ?: return next

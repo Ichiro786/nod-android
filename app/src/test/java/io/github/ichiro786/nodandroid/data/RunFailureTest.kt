@@ -104,7 +104,32 @@ class RunFailureTest {
         assertTrue(slow.copy(kind = FailureKind.SignIn).failing(Long.MAX_VALUE / 2))
         assertTrue(ModelHealth(listOf(slow)).refreshed(openai).records.isEmpty())
         val limit = ModelHealth(listOf(slow.copy(kind = FailureKind.UsageLimit)))
-        assertEquals("a refresh says nothing about usage", limit, limit.refreshed(openai))
+        assertEquals("a refresh says nothing about usage", limit.records, limit.refreshed(openai).records)
+    }
+
+    /** Opus review, P1-3. The failed message stays in the chat and is read again on every snapshot. */
+    @Test fun aRefreshedSignInStaysClearedWhenTheOldFailureIsReadAgain() {
+        fun ms(at: String) = java.time.Instant.parse(at).toEpochMilli()
+        val chosen = ModelSelection(openai.id, "gpt-main", "medium")
+        fun failed(reason: String, at: String = "2026-12-29T10:00:00Z") =
+            listOf(message("I couldn't finish this. The model request failed: openai / gpt-main: $reason", at = at))
+        val signIn = failed("Incorrect key (HTTP 401)")
+        val broken = ModelHealth().learn(signIn, chosen, models.connections)
+        assertTrue(broken.blocked(openai, "gpt-main"))
+        val fixed = broken.refreshed(openai, ms("2026-12-29T11:00:00Z"))
+        assertEquals("the old message teaches nothing new", fixed, fixed.learn(signIn, chosen, models.connections))
+        assertEquals("nor with another model chosen", fixed, fixed.learn(signIn, null, models.connections))
+        val saved = wire.decodeFromString<ModelHealth>(wire.encodeToString(ModelHealth.serializer(), fixed))
+        assertFalse("nor after a restart", saved.learn(signIn, chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("a failure after the refresh counts",
+            fixed.learn(failed("Incorrect key (HTTP 401)", "2026-12-29T12:00:00Z"), chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("a usage limit isn't settled by a refresh",
+            fixed.learn(failed("insufficient_quota (HTTP 429)"), chosen, models.connections).records.single().kind == FailureKind.UsageLimit)
+        val behind = broken.refreshed(openai, ms("2026-12-29T09:00:00Z"))
+        assertTrue("a phone clock behind the host", behind.learn(signIn, chosen, models.connections).records.isEmpty())
+        val other = ModelHealth().refreshed(models.connections.first { it.provider != "openai" }, ms("2026-12-29T11:00:00Z"))
+        assertTrue("another provider's refresh", other.learn(signIn, chosen, models.connections).blocked(openai, "gpt-main"))
+        assertTrue("records saved by an older version", wire.decodeFromString<ModelHealth>("""{"records":[]}""").refreshes.isEmpty())
     }
 
     @Test fun anAnswerBeforeTheModelWasChosenProvesNothing() {
