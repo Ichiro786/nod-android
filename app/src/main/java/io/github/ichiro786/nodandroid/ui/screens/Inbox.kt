@@ -209,7 +209,9 @@ private fun DigestCenterSheet(
     } else null
     val issues = client?.let { workRead(it, Unit) { it.issues() } }
     val history = if (selectedTab == DigestTab.Prepared && api != null && home.online) {
-        key(home.thread, home.botId, home.bots, home.hidden, home.verification) {
+        // Bot status and order change while work runs. Only a different set of chats needs another scan.
+        val chats = remember(home.bots) { home.bots.map { it.id }.toSet() }
+        key(home.thread, home.botId, chats, home.hidden, home.verification) {
             workRead(api, Unit) { api.preparedHistory(home) }
         }
     } else null

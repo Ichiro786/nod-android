@@ -160,7 +160,7 @@ private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String
     var limit by remember(chat, term) { mutableIntStateOf(SearchPageSize) }
     var remote by remember(chat, term, home.online, attempt) { mutableStateOf<List<Message>?>(null) }
     var failure by remember(chat, term, home.online, attempt) { mutableStateOf<String?>(null) }
-    var jumpError by remember(chat, term) { mutableStateOf(false) }
+    var jumpError by remember(chat, term, home.online, attempt) { mutableStateOf(false) }
     LaunchedEffect(chat, term, home.online, attempt) {
         if (term.isEmpty() || !home.online) return@LaunchedEffect
         delay(350)
@@ -202,6 +202,7 @@ private fun SearchChat(home: Home, repository: NodRepository, searchTerm: String
             }
             items(hits.take(limit), key = { it.id }) { message ->
                 Surface(onClick = {
+                    jumpError = false
                     scope.launch {
                         try { repository.jumpTo(message.id); close() }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
