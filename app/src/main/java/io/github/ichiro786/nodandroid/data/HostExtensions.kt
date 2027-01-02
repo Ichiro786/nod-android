@@ -131,11 +131,15 @@ internal class HostExtensions(private val api: NodApi, private val current: () -
         requireFeature(Extension.Issues)
         val result = api.get<IssueList>("proactive").issues
         requireFeature(Extension.Issues)
-        return result.filter { wireUuid.matches(it.id) }
+        return result.filter { wireUuid.matches(it.id) }.distinctBy { it.id }
     }
-    suspend fun feedback(issue: ProactiveIssue, until: Instant?) {
-        val action = if (until == null) "dismiss" else "snooze"
-        require(wireUuid.matches(issue.id) && action in issue.actions && (until == null || until.isAfter(Instant.now())))
+    suspend fun feedback(issue: ProactiveIssue, action: String, until: Instant? = null) {
+        require(wireUuid.matches(issue.id) && action in issue.actions)
+        require(when (action) {
+            "snooze" -> until != null && until.isAfter(Instant.now())
+            "dismiss", "useful", "not_useful" -> until == null
+            else -> false
+        })
         write(Extension.Issues, "prepared/${issue.id}/feedback", buildJsonObject {
             put("action", action)
             until?.let { put("until", it.toString()) }

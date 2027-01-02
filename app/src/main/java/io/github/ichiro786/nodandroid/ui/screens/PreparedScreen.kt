@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -19,9 +19,16 @@ internal fun PreparedScreen(
     home: Home,
     repository: CompanionRepository,
     padding: PaddingValues,
+    nod: NodRepository,
 ) {
     val read = workRead(repository, id to home.online) { repository.prepared(id) }
     val data = read.value
+    val api = nod.remote
+    val client = if (api != null && home.offers(Extension.Issues)) remember(api, home.thread) {
+        HostExtensions(api) { nod.home.value }
+    } else null
+    val issues = client?.let { workRead(it, id) { it.issues() } }
+    var confirmed by remember(id) { mutableStateOf(false) }
     val context = LocalContext.current
     val links = rememberWorkAction()
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = padding.workContent(16),
@@ -29,7 +36,8 @@ internal fun PreparedScreen(
         item {
             Text("Prepared work", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
             WorkError("Couldn’t load this prepared work.".takeIf { read.error }) { read.retry++ }
-            if (data == null && !read.error) WorkLoading()
+            if (!home.online) Text("Reconnect to load prepared work and check available actions.")
+            else if (data == null && !read.error) WorkLoading()
         }
         if (data != null) {
             item {
@@ -80,6 +88,25 @@ internal fun PreparedScreen(
                     }
                     data.summary?.takeIf { it.isNotBlank() }?.let { summary ->
                         SelectionContainer { Text(summary, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            }
+            item {
+                Panel {
+                    if (confirmed) Text("Feedback saved.")
+                    val issue = issues?.value?.firstOrNull { it.id == id }
+                    when {
+                        !home.online -> Unit
+                        client == null || issues == null -> Text("Feedback and snooze · Needs host support (proactive-v1).")
+                        issues.error -> WorkError("Couldn’t check available actions.") { issues.retry++ }
+                        issues.value == null -> WorkLoading()
+                        issue == null -> Text("No actions offered for this item.")
+                        else -> IssueActions(client, issue) {
+                            confirmed = true
+                            issues.value = null
+                            issues.retry++
+                            read.retry++
+                        }
                     }
                 }
             }

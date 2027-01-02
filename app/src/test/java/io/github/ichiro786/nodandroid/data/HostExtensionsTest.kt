@@ -96,9 +96,9 @@ class HostExtensionsTest {
         assertTrue(runCatching { client.exclude(Extension.Files, "/Users/../") }.isFailure)
         response = """{"issues":[{"id":"$id","title":"Due","actions":["snooze"]}]}"""
         val issue = client.issues().single()
-        assertTrue(runCatching { client.feedback(issue, null) }.isFailure)
+        assertTrue(runCatching { client.feedback(issue, "dismiss") }.isFailure)
         response = """{"ok":true}"""
-        client.feedback(issue, Instant.now().plusSeconds(300))
+        client.feedback(issue, "snooze", Instant.now().plusSeconds(300))
         assertTrue(calls.last().second.contains("snooze"))
         client.bind(id, "example-token")
         client.bind(id, null)
@@ -107,5 +107,41 @@ class HostExtensionsTest {
         assertTrue(wakeAllowed(id, wake))
         assertFalse(wakeAllowed(turn, wake))
         assertFalse(wakeAllowed(id, wake + ("action" to "approve")))
+    }
+
+    @Test fun feedbackRequiresCurrentCapabilityAndExactAdvertisedAction() = runBlocking {
+        val issue = ProactiveIssue(id, "Review", listOf("dismiss", "snooze", "useful", "not_useful", "unknown"))
+        val later = Instant.now().plusSeconds(14400)
+        assertTrue(runCatching { client.feedback(issue, "dismiss") }.isFailure)
+        enable()
+        assertTrue(runCatching { client.feedback(issue.copy(id = "bad"), "dismiss") }.isFailure)
+        assertTrue(runCatching { client.feedback(issue, "unknown") }.isFailure)
+        assertTrue(runCatching { client.feedback(issue, "dismiss", later) }.isFailure)
+        assertTrue(runCatching { client.feedback(issue, "snooze", Instant.EPOCH) }.isFailure)
+        assertTrue(runCatching { client.feedback(issue, "snooze") }.isFailure)
+        assertTrue(calls.isEmpty())
+        for (name in listOf("useful", "not_useful", "dismiss")) {
+            client.feedback(issue, name)
+            assertEquals("POST /api/prepared/$id/feedback" to """{"action":"$name"}""", calls.last())
+        }
+        client.feedback(issue, "snooze", later)
+        assertEquals("""{"action":"snooze","until":"$later"}""", calls.last().second)
+    }
+
+    @Test fun preparedHistoryScansMainAndBotsWithoutCrossChatJumps() = runBlocking {
+        response = """[
+            {"id":"m1","role":"assistant","text":"/prepared/$id"},
+            {"id":"m2","role":"assistant","text":"/prepared/$id"},
+            {"id":"m3","role":"assistant","botId":"$id","text":"/prepared/$turn"},
+            {"id":"m4","role":"assistant","botId":"$turn","text":"/prepared/$thread"},
+            {"id":"hidden","role":"assistant","text":"/prepared/$thread"},
+            {"id":"private","role":"assistant","text":"/prepared/$thread","displayText":"Hidden"},
+            {"id":"payment","role":"assistant","text":"/prepared/$thread","turnId":"sensitive"}
+        ]"""
+        val result = api.preparedHistory(home.copy(hidden = setOf("hidden"), verification = setOf("sensitive")))
+        assertEquals(2, calls.size)
+        assertEquals(0, result.failures)
+        assertEquals(listOf(id, turn), result.links.map { it.id })
+        assertNull(result.links.last().messageId)
     }
 }
