@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.ichiro786.nodandroid.data.*
+import kotlinx.coroutines.CancellationException
 
 private fun Context.linkChoices() = getSharedPreferences("declined_link_origins", Context.MODE_PRIVATE)
 
@@ -34,6 +35,7 @@ internal fun LinkConsent(api: NodApi, origin: String, source: LinkSource, close:
     key(api, origin, source) {
         val action = rememberWorkAction()
         var gates by remember { mutableStateOf<LinkGates?>(null) }
+        var asking by remember { mutableStateOf(false) }
         fun checkSettings(enable: Boolean = false) {
             gates = null
             var step = if (enable) "enabling account usage data" else "checking sharing settings"
@@ -45,9 +47,22 @@ internal fun LinkConsent(api: NodApi, origin: String, source: LinkSource, close:
                 gates = api.linkGates()
             }
         }
-        LaunchedEffect(Unit) { checkSettings() }
+        // Check before showing anything. Opening a link must not lead to a prompt that cannot end in sharing.
+        LaunchedEffect(Unit) {
+            val found = try {
+                api.linkGates()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (found?.askable == true) {
+                gates = found
+                asking = true
+            } else close()
+        }
         val current = gates
-        AlertDialog(onDismissRequest = { if (!action.busy) close() }, title = { Text("Share this site for analytics?") }, text = {
+        if (asking) AlertDialog(onDismissRequest = { if (!action.busy) close() }, title = { Text("Share this site for analytics?") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Send $origin and the link source (${source.wireName}) to your paired host as analytics telemetry once. No path, query or fragment is sent.")
                 current?.blocker?.let { Text(it) }

@@ -33,6 +33,7 @@ class HostDiagnosticsTest {
         assertEquals(listOf("/api/session"), calls)
         analytics = false
         assertEquals(LinkGates(false, false), blocked().gates)
+        assertEquals("Account usage data is off.", blocked().message)
         enabled = true
         assertEquals("Host analytics is off.", blocked().message)
         assertTrue(calls.all { it == "/api/session" })
@@ -40,6 +41,14 @@ class HostDiagnosticsTest {
         assertNull(api.linkGates().blocker)
         api.reportOpenedLink(origin, true, LinkSource.ChatText)
         assertEquals("""{"source":"text","url":"https://example.org"}""", calls.last())
+    }
+
+    @Test fun sharingIsOfferedOnlyWhenThisPhoneCanMakeItWork() {
+        assertTrue(LinkGates(true, true).askable)
+        assertTrue(LinkGates(false, true).askable)
+        assertTrue(LinkGates(false, false).askable)
+        for (gates in listOf(LinkGates(true, false), LinkGates(true, null), LinkGates(false, null), LinkGates(null, true), LinkGates(null, null)))
+            assertFalse("$gates", gates.askable)
     }
 
     @Test fun enableDoesNotGrantConsentOrAssumeHostAnalytics() = runBlocking {

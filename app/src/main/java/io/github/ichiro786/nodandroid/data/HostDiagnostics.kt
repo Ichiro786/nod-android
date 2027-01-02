@@ -34,12 +34,16 @@ internal fun Pairing.linkOrigin(url: String): String? {
 }
 
 internal data class LinkGates(val usageData: Boolean?, val analytics: Boolean?) {
-    val blocker: String? get() = listOfNotNull(
-        when (usageData) {
-            false -> "Account usage data is off."
-            null -> "The host didn’t report the usage data setting."
-            true -> null
-        },
+    /** False when nothing on this phone could make sharing work, so asking would be a dead end. */
+    val askable get() = when (usageData) {
+        true -> analytics == true
+        // The host may report analytics as off only because usage data is off.
+        false -> analytics != null
+        null -> false
+    }
+    // Usage data off also turns the host's analytics flag off, so only the cause is worth naming.
+    val blocker: String? get() = if (usageData == false) "Account usage data is off." else listOfNotNull(
+        "The host didn’t report the usage data setting.".takeIf { usageData == null },
         when (analytics) {
             false -> "Host analytics is off."
             null -> "The host didn’t report its analytics status."
